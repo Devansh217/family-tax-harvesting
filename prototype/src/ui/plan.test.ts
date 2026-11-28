@@ -30,6 +30,12 @@ describe('what the plan is missing', () => {
   });
   const fam = computeFamily({ members: [m('d'), m('r')], securities: secs, txns: [lot('d', 'INF1', 1000), lot('d', 'INF2', 10), lot('r', 'INE1', 50)] }, '2026-11-22', FY_2026_27);
 
+  it('a gold bond to check asks for no fund pick: it has no tax type to pick yet, and no moves either way', () => {
+    const sgb: Security = { isin: 'IN0020230085', name: 'SGB EXAMPLE', taxType: 'check', listed: true, price: 12_000_00 };
+    const f = computeFamily({ members: [m('d')], securities: [sgb], txns: [lot('d', 'IN0020230085', 4)] }, '2026-11-22', FY_2026_27);
+    expect(planGaps(f, []).map((g) => g.key)).not.toContain('funds_to_check');
+  });
+
   it('names each member’s gaps with the file that fixes it', () => {
     const gaps = planGaps(fam, [{ memberId: 'r', isin: 'INE1', qty: 50 * 10_000, ltQty: 50 * 10_000, source: 'Zerodha holdings' }]);
     const d = gaps.filter((g) => g.memberId === 'd').map((g) => g.key);

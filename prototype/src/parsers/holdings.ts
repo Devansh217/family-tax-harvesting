@@ -1,4 +1,4 @@
-import { isShareIsin } from '../engine/isin';
+import { isBondLike, isShareIsin } from '../engine/isin';
 import { HOLDINGS_FILE_PREFIX } from '../engine/openingLots';
 import { datesUnits, findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty, type ParsedPrice, type ParseResult } from './common';
 import { brokerIn, type CellSheet } from './soldLots';
@@ -63,8 +63,7 @@ function findTables(sheets: CellSheet[]): Table[] {
   return tables;
 }
 
-/** A gold bond, bond or other security that is neither a share nor a fund: shown as held, never given moves. */
-const isOther = (isin: string) => !isin.startsWith('INF') && !isShareIsin(isin);
+const isOther = isBondLike;
 
 /**
  * Reads a table's rows; a row with figures that doesn't read is counted, never dropped silently. A gold bond or bond
@@ -132,8 +131,11 @@ export function readHoldings(sheets: CellSheet[]): HoldingsRead {
   if (prices.some((p) => isOther(p.isin))) {
     warnings.push("Gold bonds and bonds are shown as held, but get no moves: their tax isn't worked out yet.");
   }
-  if (prices.some((p) => isShareIsin(p.isin) && p.ltQty == null)) {
+  if (prices.some((p) => datesUnits(p.isin) && p.ltQty == null)) {
     warnings.push('This file gives no long-term units for its shares. Import the tradebooks to date them.');
+  }
+  if (prices.some((p) => p.isin.startsWith('SYM:') && isShareIsin(p.isin))) {
+    warnings.push('Some shares have no ISIN in this file, so their units are not dated from it. Import the tradebooks to date them.');
   }
   return { confidence: 'high', result: { format: `${HOLDINGS_FILE_PREFIX}${broker}`, txns: [], prices, warnings, skipped: unpriced } };
 }

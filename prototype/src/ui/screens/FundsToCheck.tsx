@@ -1,3 +1,4 @@
+import { isBondLike } from '../../engine/isin';
 import type { TaxType } from '../../engine/types';
 import { useApp } from '../app-context';
 import { UnknownTermRow, useOpenUnknownTerms } from './UnknownTerms';
@@ -22,14 +23,17 @@ const CHOICES: Array<[TaxType, string, string]> = [
 export function FundsToCheck({ memberId }: { memberId: string }) {
   const { fam, update } = useApp();
   const v = fam.members.find((x) => x.member.id === memberId);
-  const list = (v?.holdings ?? []).filter((h) => h.taxType === 'check');
+  const toCheck = (v?.holdings ?? []).filter((h) => h.taxType === 'check');
+  // Gold bonds and bonds have no factsheet to pick from: they are listed, never given the fund picker.
+  const list = toCheck.filter((h) => !isBondLike(h.isin));
+  const bonds = toCheck.filter((h) => isBondLike(h.isin));
   // Sales with an unknown buy date are listed here too while this area shows (spec §5, "Needs checking").
   const unknown = useOpenUnknownTerms(memberId);
-  if (!list.length) return null;
+  if (!toCheck.length) return null;
   return (
     <section className="sheet pad stack" aria-labelledby="check-h" style={{ borderColor: 'var(--time)' }}>
-      <h2 id="check-h">Funds to check</h2>
-      <p className="small muted">How these funds are taxed depends on what they hold. Until you pick, their gains are taxed at slab rate here and they get no moves. The fund&rsquo;s factsheet shows its equity share.</p>
+      <h2 id="check-h">{list.length ? 'Funds to check' : 'Gold bonds and bonds'}</h2>
+      {list.length > 0 && <p className="small muted">How these funds are taxed depends on what they hold. Until you pick, their gains are taxed at slab rate here and they get no moves. The fund&rsquo;s factsheet shows its equity share.</p>}
       {list.map((h) => {
         const sec = fam.securities.get(h.isin);
         return (
@@ -46,6 +50,12 @@ export function FundsToCheck({ memberId }: { memberId: string }) {
           </div>
         );
       })}
+      {bonds.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          {list.length > 0 && <strong>Gold bonds and bonds</strong>}
+          <p className="small muted">{bonds.map((h) => h.name).join(', ')}: shown as held. Their tax isn&rsquo;t worked out here yet, so they get no moves, and any gain on them this year is taxed at slab rate for now.</p>
+        </div>
+      )}
       {unknown.length > 0 && (
         <div className="sheet" aria-label="Sales to check">
           {unknown.map((s) => <UnknownTermRow key={`${s.account}|${s.isin}|${s.sellDate}`} sale={s} needsChecking />)}

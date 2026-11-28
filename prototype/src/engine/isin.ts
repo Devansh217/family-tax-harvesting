@@ -21,3 +21,9 @@ export function isShareIsin(isin: string): boolean {
   if (!INDIAN_ISIN.test(isin)) return !isin.startsWith('INF') && !GOLD_BOND_NAME.test(isin);
   return EQUITY_SHARE.test(isin) || PARTLY_PAID.test(isin);
 }
+
+/**
+ * A gold bond, bond or government security: neither a share nor a fund. It is held with tax type `check` and gets no
+ * moves; there is no fund factsheet to pick from, and an Equity pick would spend ₹1.25 L room it does not have.
+ */
+export const isBondLike = (isin: string): boolean => !isin.startsWith('INF') && !isShareIsin(isin);

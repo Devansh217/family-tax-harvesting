@@ -42,6 +42,14 @@ describe('withFunds repairs a non-share saved as a share', () => {
   it('a real share is left alone', () => {
     expect(withFunds([saved('INE000A01011')], null, {})[0]).toEqual(saved('INE000A01011'));
   });
+  it('an Equity pick on a gold bond or bond is ignored: it would spend room the bond does not have (guardrail review, round 2)', () => {
+    const plain = (isin: string): Security => ({ isin, name: 'X', taxType: 'check', listed: true });
+    expect(withFunds([plain('IN0020230085')], null, { IN0020230085: 'equity' })[0]).toMatchObject({ taxType: 'check' });
+    expect(withFunds([plain('INE000A07011')], null, { INE000A07011: 'equity' })[0]).toMatchObject({ taxType: 'check' });
+    expect(withFunds([plain('SYM:SGBAUG28V')], null, { 'SYM:SGBAUG28V': 'equity' })[0]).toMatchObject({ taxType: 'check' });
+    // A fund's Equity pick is the picker's whole point.
+    expect(withFunds([plain('INF000A01AB1')], null, { INF000A01AB1: 'equity' })[0]).toMatchObject({ taxType: 'equity', taxTypeSource: 'user' });
+  });
   it("the user's own tax type still wins", () => {
     expect(withFunds([saved('IN0020230085')], null, { IN0020230085: 'other_lt' })[0]).toMatchObject({ taxType: 'other_lt', taxTypeSource: 'user' });
   });

@@ -9,6 +9,7 @@ import { FirstRunNotice } from './About';
 import { SinceClose } from './SinceClose';
 import { isLaterBenefit, isMarked } from '../../engine/family';
 import { visibleGapCount } from '../warnings';
+import { isBondLike } from '../../engine/isin';
 
 export function SampleBanner() {
   const { state, update, go, toast } = useApp();
@@ -49,7 +50,7 @@ export function Home({ days }: { days: number }) {
   const openLater = open.filter(isLaterBenefit).reduce((a, m) => a + m.saving, 0);
   const openNow = open.filter((m) => !isLaterBenefit(m)).reduce((a, m) => a + m.saving, 0);
   const uncertain = fam.totals.uncertainLots;
-  const toCheck = new Set(fam.members.flatMap((v) => v.holdings.filter((h) => h.taxType === 'check').map((h) => h.isin))).size;
+  const toCheck = new Set(fam.members.flatMap((v) => v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).map((h) => h.isin))).size;
   const unchecked = fam.members.reduce((a, v) => a + v.year.unchecked, 0);
   const adjusted = new Set(fam.brokerAdjustments.map((a) => a.memberId)).size;
   // Only the gaps the member pages show: this year's, not covered by a Tax P&L, one per share.
@@ -138,7 +139,7 @@ export function Home({ days }: { days: number }) {
       {(toCheck > 0 || unchecked > 0) && (
         <div className="banner warn" role="status">
           <span className="grow">
-            {toCheck > 0 && <>{toCheck} {toCheck === 1 ? 'holding needs' : 'holdings need'} a tax type checked before they get moves. </>}
+            {toCheck > 0 && <>{toCheck} {toCheck === 1 ? 'fund needs' : 'funds need'} a tax type checked before they get moves. </>}
             {unchecked > 0 && <>Includes gains on holdings still to check, taxed at slab rate for now. </>}
             Open the member pages to check them.
           </span>

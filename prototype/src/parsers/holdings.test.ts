@@ -108,6 +108,9 @@ describe('readHoldings: a broker holdings workbook', () => {
       ['SYM:SGBAUG28V', undefined], ['SYM:EXAMPLEIND', undefined], ['INF000A01AB1', undefined], ['INE000A01011', 50_000],
     ]);
     expect(read.result.warnings.join(' ')).toMatch(/2 shares, 1 gold bond and 1 fund read/);
+    // The no-ISIN share is why its units aren't dated, not a missing long-term column.
+    expect(read.result.warnings.join(' ')).toMatch(/Some shares have no ISIN in this file/);
+    expect(read.result.warnings.join(' ')).not.toMatch(/gives no long-term units/);
   });
 
   it('a file with no date is not read on its own: undated units could not decide what is held', () => {

@@ -1,5 +1,5 @@
 import { classifyFund } from './categories';
-import { isShareIsin } from './isin';
+import { isBondLike, isShareIsin } from './isin';
 import overridesFile from './fund-overrides.json';
 import type { ISODate, Paise, Security, TaxType } from './types';
 
@@ -42,8 +42,9 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
     }
     const repo = REPO_OVERRIDES.get(s.isin);
     if (repo) out = { ...out, taxType: repo.taxType, listed: repo.listed ?? out.listed, taxTypeSource: 'override' };
+    // An Equity pick never sticks to a gold bond or bond (one saved from the fund picker before it left them out).
     const mine = userOverrides[s.isin];
-    if (mine) out = { ...out, taxType: mine, taxTypeSource: 'user' };
+    if (mine && !(mine === 'equity' && isBondLike(s.isin))) out = { ...out, taxType: mine, taxTypeSource: 'user' };
     return out;
   });
 }
