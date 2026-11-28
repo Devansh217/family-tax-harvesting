@@ -74,7 +74,8 @@ export function cellText(c: unknown): string {
 export const toQty = (units: number): Qty => Math.round(units * QTY_SCALE);
 export const toPaise = (rupees: number): Paise => Math.round(rupees * 100);
 
-const ISIN_RE = /\b(IN[EF][A-Z0-9]{9})\b/;
+// A company or fund (INE, INF), or a government security or gold bond (IN0…IN9, ending in its check digit).
+const ISIN_RE = /\b(IN[EF][A-Z0-9]{9}|IN\d[A-Z0-9]{8}\d)\b/;
 export const findIsin = (s: string) => s.match(ISIN_RE)?.[1] ?? null;
 
 /**

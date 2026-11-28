@@ -482,3 +482,61 @@ describe('a fund statement’s period end', () => {
     expect(good.imports[0]).toMatchObject({ statementTo: '2026-11-15', accounts: ['Folio 1/2'] });
   });
 });
+
+describe('a broker holdings file read by the generic reader (B3)', () => {
+  // Made-up rows as `readHoldings` gives them for an Angel One "Your Holding Details" workbook.
+  const angel = {
+    format: 'Broker holdings · Angel One', txns: [], warnings: [], skipped: 0,
+    prices: [
+      { isin: 'INE000A01011', name: 'EXAMPLE INDUSTRIES LTD', price: 2000_00, priceDate: '2026-11-22', qty: 500_0000, ltQty: 500_0000, cost: 5_00_000_00 },
+      { isin: 'IN0020230085', name: 'SGB EXAMPLE SERIES I', price: 12_000_00, priceDate: '2026-11-22', qty: 40_0000, cost: 2_40_000_00 },
+      { isin: 'INF000A01AB1', name: 'Example Flexi Cap Fund', price: 40_00, priceDate: '2026-11-22', qty: 100_0000, cost: 3_000_00 },
+    ],
+  };
+  const oldBuy = (isin: string, units: number, account = 'Angel One') => ({
+    format: 'Trade history · Angel One · x', warnings: [], skipped: 0, prices: [],
+    txns: [{ isin, name: isin, date: '2024-01-10', side: 'buy' as const, qty: units * QTY_SCALE, amount: units * 1000_00 }], account,
+  });
+  // The import screen asks for a buy date for units with none (`openingDate`).
+  const at = (s: AppState, file: string, r: typeof angel | ReturnType<typeof oldBuy>, account = 'Angel One') => applyImport(s, 'a', file, r, { account, openingDate: '2025-11-22' });
+  const fam = (s: AppState) => computeFamily(s, '2026-11-22', FY_2026_27);
+
+  it('its share rows decide what is held, like a Zerodha file: dated long-term units give a usable lot and moves', () => {
+    const s = at(withMember(), 'h.xlsx', angel);
+    expect(s.positions.filter((p) => p.isin.startsWith('INE')).map((p) => p.canTrim)).toEqual([true]);
+    const f = fam(s);
+    const share = f.members[0]!.holdings.find((h) => h.isin === 'INE000A01011')!;
+    expect(share.lots.map((l) => l.certain || l.approx)).toEqual([true]);
+    expect(f.moves.some((m) => m.kind === 'harvest_gain' && m.isin === 'INE000A01011')).toBe(true);
+  });
+
+  it('trims units the trade history holds that the file no longer lists', () => {
+    const s = at(at(withMember(), 'tb.xlsx', oldBuy('INE000B01019', 10)), 'h.xlsx', angel);
+    const held = fam(s).members[0]!.holdings.find((h) => h.isin === 'INE000B01019');
+    expect(held?.lots.reduce((a, l) => a + l.qty, 0) ?? 0).toBe(0);
+  });
+
+  it('a gold bond is shown as held with tax type check, and gets no moves', () => {
+    const s = at(withMember(), 'h.xlsx', angel);
+    expect(s.securities.find((x) => x.isin === 'IN0020230085')).toMatchObject({ taxType: 'check', listed: true });
+    const f = fam(s);
+    expect(f.members[0]!.holdings.some((h) => h.isin === 'IN0020230085')).toBe(true);
+    expect(f.moves.filter((m) => 'isin' in m && m.isin === 'IN0020230085')).toEqual([]);
+  });
+
+  it('its fund rows are a snapshot the CAS folios explain: never counted twice', () => {
+    const cas = { ...oldBuy('INF000A01AB1', 100, 'Folio 1/1'), format: 'Mutual fund CAS (CAMS / KFintech)' };
+    const units = (s: AppState) => fam(s).members[0]!.holdings.find((h) => h.isin === 'INF000A01AB1')!.lots.reduce((a, l) => a + l.qty, 0);
+    expect(units(at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.xlsx', angel))).toBe(100 * QTY_SCALE);
+    expect(units(at(at(withMember(), 'h.xlsx', angel), 'cas.pdf', cas, 'Folio 1/1'))).toBe(100 * QTY_SCALE);
+  });
+
+  it('a long-term count the history disagrees with is flagged', () => {
+    // The history bought all 500 four months ago; the file calls all 500 long-term.
+    const recent = { ...oldBuy('INE000A01011', 500), txns: oldBuy('INE000A01011', 500).txns.map((t) => ({ ...t, date: '2026-07-10' })) };
+    const s = at(at(withMember(), 'tb.xlsx', recent), 'h.xlsx', angel);
+    const f = fam(s);
+    const holdings = f.members[0]!.holdings.map((h) => ({ isin: h.isin, qty: h.qty, ltQty: h.lots.filter((l) => l.term === 'lt').reduce((x, l) => x + l.qty, 0), lots: h.lots }));
+    expect(unitMismatches('a', holdings, s.txns, f.positions.filter((p) => p.memberId === 'a')).find((m) => m.isin === 'INE000A01011')).toMatchObject({ lt: { statement: 500 * QTY_SCALE, history: 0 } });
+  });
+});

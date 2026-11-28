@@ -42,31 +42,3 @@ export function parseAngelTrades(sheets: Sheet[]): ParseResult {
     warnings: txns.length ? [] : ['No share trades found in this Angel One file.'],
   };
 }
-
-const FUND_HEAD = ['Fund Name', 'ISIN', 'Units', 'Invested Value'];
-export const isAngelFundHoldings = (sheets: Sheet[]) => sheets.some((s) => headerRow(s, FUND_HEAD) >= 0);
-
-/** Angel One mutual fund holdings statement: units, amount invested and NAV per fund on the statement date. */
-export function parseAngelFundHoldings(sheets: Sheet[]): ParseResult {
-  const prices: ParseResult['prices'] = [];
-  let skipped = 0;
-  for (const s of sheets) {
-    const hi = headerRow(s, FUND_HEAD);
-    if (hi < 0) continue;
-    const head = s.data[hi]!.map(text);
-    const col = (n: string) => head.indexOf(n);
-    const iNav = head.findIndex((h) => /^NAV as on/i.test(h));
-    const asOf = parseDate(head[iNav]?.replace(/^NAV as on\s*/i, '')) ?? undefined;
-    for (const r of s.data.slice(hi + 1)) {
-      const isin = text(r[col('ISIN')]).toUpperCase();
-      const name = text(r[col('Fund Name')]);
-      const units = num(r[col('Units')]), invested = num(r[col('Invested Value')]), nav = iNav >= 0 ? num(r[iNav]) : null;
-      if (!/^INF[A-Z0-9]{9}$/.test(isin) || !units || units <= 0 || nav == null) { if (name) skipped++; continue; }
-      prices.push({ isin, name, price: toPaise(nav), priceDate: asOf, qty: toQty(units), ...(invested != null ? { cost: toPaise(invested) } : {}) });
-    }
-  }
-  return {
-    format: 'Angel One fund holdings', txns: [], prices, skipped,
-    warnings: ['Fund holdings give units and the amount invested, but no purchase dates. Import the CAS from CAMS or KFintech for every purchase.'],
-  };
-}

@@ -17,6 +17,14 @@ export interface HeldPosition {
 
 /** Holdings files that list every unit held: the engine fills in every row on each compute and may trim lots to match. */
 export const TRIMMING_HOLDINGS_SOURCES = ['Zerodha holdings'];
+/**
+ * How the generic holdings reader's format names start (`Broker holdings · <broker>`). Its non-fund rows decide what is
+ * held like Zerodha's file; its fund rows are a fund snapshot (`isFundSnapshot`). Saved families hold it: don't change it.
+ */
+export const HOLDINGS_FILE_PREFIX = 'Broker holdings · ';
+/** A row of a holdings file that decides what is held in its account (and may fill in or trim lots there). */
+export const isHoldingsFileRow = (source: string, isin: string) =>
+  TRIMMING_HOLDINGS_SOURCES.includes(source) || (source.startsWith(HOLDINGS_FILE_PREFIX) && !isin.startsWith('INF'));
 
 /**
  * Lots built from a holdings file's average cost are sized so their gain times (1 + this) fits the room: the average
@@ -48,14 +56,14 @@ export interface DecidingFile { importId: string; asOf: ISODate; canTrim: boolea
 export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFile> {
   const best = new Map<string, { importId: string; asOf: ISODate }>();
   for (const p of positions) {
-    if (!TRIMMING_HOLDINGS_SOURCES.includes(p.source) || !p.asOf) continue;
+    if (!isHoldingsFileRow(p.source, p.isin) || !p.asOf) continue;
     const k = `${p.memberId}|${normAccount(p.account)}`;
     const b = best.get(k);
     if (!b || p.asOf >= b.asOf) best.set(k, { importId: p.importId ?? '', asOf: p.asOf });
   }
   const out = new Map<string, DecidingFile>();
   for (const [k, b] of best) {
-    const mine = positions.filter((p) => TRIMMING_HOLDINGS_SOURCES.includes(p.source) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === b.importId && p.asOf === b.asOf);
+    const mine = positions.filter((p) => isHoldingsFileRow(p.source, p.isin) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === b.importId && p.asOf === b.asOf);
     out.set(k, { ...b, canTrim: !k.endsWith('|') && mine.every((p) => p.canTrim === true), positions: mine });
   }
   return out;
@@ -69,7 +77,7 @@ export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFi
  */
 export function countingPositions<P extends HeldPosition>(positions: P[], files: Map<string, DecidingFile> = decidingFiles(positions)): P[] {
   const acctKey = (p: HeldPosition) => `${p.memberId}|${normAccount(p.account)}`;
-  const isHoldingsFile = (p: HeldPosition) => TRIMMING_HOLDINGS_SOURCES.includes(p.source);
+  const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
   // Per share and account, one holdings-file position at most: the newest (latest date, undated oldest; on a tie the
   // last import), so several files listing the same share never fill it in twice.
   const newest = new Map<string, HeldPosition>();
@@ -129,7 +137,7 @@ export function effectiveTxnsWithNotes(
   let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${t.account ?? ''}`) && !(t.buyback && t.side === 'sell')));
 
   const files = decidingFiles(positions);
-  const isHoldingsFile = (p: HeldPosition) => TRIMMING_HOLDINGS_SOURCES.includes(p.source);
+  const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
   const counting = countingPositions(positions, files);
   // Holdings files fill in every row; other statements only rows with cost and long-term units.
   const fills = counting.filter((p) => p.qty > 0 && (isHoldingsFile(p) || (p.cost != null && p.ltQty != null)));
@@ -401,7 +409,9 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
 // Shares (INE…) saved from a combined CAS before its demat rows were marked are demat rows too: a fund folio holds no shares.
 const isDematSnapshot = (p: HeldPosition) => p.source.startsWith('Demat CAS') || (p.source.startsWith('Combined CAS') && p.isin.startsWith('INE'));
 /** A platform's fund statement (Angel One) lists units held in folios; the fund CAS's folio purchases explain them. */
-const isFundSnapshot = (p: HeldPosition) => p.source.startsWith('Angel One fund holdings');
+// A broker holdings file's fund rows (`Broker holdings · …`) are such a snapshot too: never the broker account's units.
+const isFundSnapshot = (p: HeldPosition) =>
+  p.source.startsWith('Angel One fund holdings') || (p.source.startsWith(HOLDINGS_FILE_PREFIX) && p.isin.startsWith('INF'));
 const isSnapshot = (p: HeldPosition) => isDematSnapshot(p) || isFundSnapshot(p);
 const SNAPSHOT_ACCOUNT = 'Demat (CAS)';
 /** Units in a fund folio (from a fund CAS): a demat CAS never lists them, so they explain none of its units. */

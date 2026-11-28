@@ -1,4 +1,4 @@
-import { normAccount, TRIMMING_HOLDINGS_SOURCES } from '../engine/openingLots';
+import { normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import type { ISODate, Qty, Txn } from '../engine/types';
 
 export interface UnitMismatch {
@@ -31,7 +31,7 @@ export function unitMismatches(
     if (p.memberId !== memberId) continue;
     if (p.asOf && oversold.some((w) => w.memberId === memberId && w.isin === p.isin && w.date > p.asOf!)) continue;
     const whole = holdings.find((x) => x.isin === p.isin);
-    const oneAccount = p.source != null && TRIMMING_HOLDINGS_SOURCES.includes(p.source) && whole?.lots != null;
+    const oneAccount = p.source != null && isHoldingsFileRow(p.source, p.isin) && whole?.lots != null;
     const inAccount = (a?: string) => !oneAccount || normAccount(a) === normAccount(p.account);
     const lots = whole?.lots?.filter((l) => inAccount(l.account)) ?? [];
     const h = oneAccount

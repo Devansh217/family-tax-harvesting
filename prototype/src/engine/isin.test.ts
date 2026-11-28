@@ -9,6 +9,10 @@ describe('isShareIsin', () => {
     expect(isShareIsin('INE000A01011')).toBe(true);
     expect(isShareIsin('SYM:EXAMPLE INDUSTRIES')).toBe(true);
   });
+  it('is true for listed REIT and InvIT units: §112A taxes business-trust units like shares', () => {
+    expect(isShareIsin('INE000A25011')).toBe(true); // a REIT
+    expect(isShareIsin('INE000A23013')).toBe(true); // an InvIT
+  });
   it('is false for gold bonds, government securities, bonds, partly paid shares and funds', () => {
     expect(isShareIsin('IN0020230085')).toBe(false); // a sovereign gold bond
     expect(isShareIsin('IN1520180050')).toBe(false); // a state development loan

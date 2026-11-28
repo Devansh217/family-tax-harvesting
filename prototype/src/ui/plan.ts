@@ -1,6 +1,6 @@
 import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
-import { APPROX_MARGIN, normAccount, TRIMMING_HOLDINGS_SOURCES } from '../engine/openingLots';
+import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { dateLabel, possessive } from './format';
 import { currentPnls, hasYearPnl, preBuybackPnls, type ImportLike } from './warnings';
@@ -144,7 +144,7 @@ export function planGaps(
     }
     // A holdings file saved before files were dated never trims: importing it again lets sold or moved shares drop out.
     // Not when a dated file for that account decides instead, or another gap already asks for the file again.
-    const holdingsFile = positions.filter((p) => p.memberId === id && p.source != null && TRIMMING_HOLDINGS_SOURCES.includes(p.source));
+    const holdingsFile = positions.filter((p) => p.memberId === id && p.source != null && isHoldingsFileRow(p.source, p.isin ?? ''));
     const datedAccounts = new Set(holdingsFile.filter((p) => p.asOf).map((p) => normAccount(p.account)));
     if (!askedAgain && holdingsFile.some((p) => !p.asOf && !datedAccounts.has(normAccount(p.account)))) {
       const whose = possessive(name);

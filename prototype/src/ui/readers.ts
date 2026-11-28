@@ -1,5 +1,5 @@
 import type { SharesFile } from '../prices/parse';
-import { cellText, extractItems, isAngelFundHoldings, linesOf, parseCSV, readSoldLots, isAngelTrades, isEncryptedOffice, parseAngelFundHoldings, parseAngelTrades, resolveNames, isZerodhaHoldings, isZerodhaTaxPnl, parseZerodhaHoldings, parseZerodhaTaxPnl, previewRows, previewTable, type ParseResult, type CellSheet, type PdfJsLike, type PdfWord, type TablePreview } from '../parsers';
+import { cellText, extractItems, linesOf, parseCSV, readHoldings, readSoldLots, isAngelTrades, isEncryptedOffice, parseAngelTrades, resolveNames, isZerodhaHoldings, isZerodhaTaxPnl, parseZerodhaHoldings, parseZerodhaTaxPnl, previewRows, previewTable, type ParseResult, type CellSheet, type PdfJsLike, type PdfWord, type TablePreview } from '../parsers';
 
 let pdfjsPromise: Promise<PdfJsLike> | null = null;
 
@@ -74,19 +74,28 @@ export async function readSpreadsheet(file: File): Promise<SheetRead> {
     if (isZerodhaTaxPnl(sheets)) return { kind: 'statement', result: parseZerodhaTaxPnl(sheets) };
     if (isZerodhaHoldings(sheets)) return { kind: 'statement', result: parseZerodhaHoldings(sheets) };
     if (isAngelTrades(sheets)) return { kind: 'statement', result: resolveNames(parseAngelTrades(sheets), await loadShares()) };
-    if (isAngelFundHoldings(sheets)) return { kind: 'statement', result: parseAngelFundHoldings(sheets) };
-    const sold = soldLots(sheets.map((s) => ({ sheet: s.sheet, rows: s.data.map((r) => r.map(cellText)) })));
-    if (sold) return sold;
+    const cells = sheets.map((s) => ({ sheet: s.sheet, rows: s.data.map((r) => r.map(cellText)) }));
+    const known = soldLots(cells) ?? holdings(cells);
+    if (known) return known;
     const previews = sheets.map((s) => previewRows(s.data));
     return { kind: 'table', preview: previews.find((p) => p.kind !== 'unknown') ?? previews[0] ?? previewRows([]) };
   }
   const text = await file.text();
-  return soldLots([{ sheet: '', rows: parseCSV(text) }]) ?? { kind: 'table', preview: previewTable(text) };
+  const cells = [{ sheet: '', rows: parseCSV(text) }];
+  return soldLots(cells) ?? holdings(cells) ?? { kind: 'table', preview: previewTable(text) };
 }
 
 /** Any broker's Tax P&L: read on its own when sure, else its table on the column screen; null when it isn't one. */
 function soldLots(sheets: CellSheet[]): SheetRead | null {
   const read = readSoldLots(sheets);
+  if (read.confidence === 'high') return { kind: 'statement', result: read.result };
+  if (read.confidence === 'medium') return { kind: 'table', preview: read.preview };
+  return null;
+}
+
+/** Any broker's holdings export (every sheet's holdings tables): read on its own when sure, else the column screen. */
+function holdings(sheets: CellSheet[]): SheetRead | null {
+  const read = readHoldings(sheets);
   if (read.confidence === 'high') return { kind: 'statement', result: read.result };
   if (read.confidence === 'medium') return { kind: 'table', preview: read.preview };
   return null;

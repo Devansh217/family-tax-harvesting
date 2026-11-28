@@ -354,9 +354,18 @@ describe('Zerodha steps', () => {
 });
 
 describe('member and family guide', () => {
-  const angelFunds = (asOf = '2026-11-20') => add('r', 'angel.xlsx', {
+  // Angel's "Your Holding Details": a share (none of it long-term) and a fund.
+  const angelHoldings = (asOf = '2026-11-20') => add('r', 'angel.xlsx', {
+    format: 'Broker holdings · Angel One', txns: [], skipped: 0, warnings: [],
+    prices: [
+      { isin: 'INE2', name: 'INE2', price: 120_00, priceDate: asOf, qty: 5 * QTY_SCALE, ltQty: 0, cost: 500_00 },
+      { isin: 'INF9', name: 'INF9', price: 100_00, priceDate: asOf, qty: 50 * QTY_SCALE },
+    ],
+  }, 'Angel One');
+  // Saved before B3, when only the file's funds were read.
+  const angelFundsOnly = add('r', 'angel.xlsx', {
     format: 'Angel One fund holdings', txns: [], skipped: 0, warnings: [],
-    prices: [{ isin: 'INF9', name: 'INF9', price: 100_00, priceDate: asOf, qty: 50 * QTY_SCALE }],
+    prices: [{ isin: 'INF9', name: 'INF9', price: 100_00, priceDate: '2026-11-20', qty: 50 * QTY_SCALE }],
   }, 'Angel One');
   const angelTrades = add('r', 'angel-tb.xlsx', tradebook([['INE2', '2026-11-10', 'buy', 5, 100]], 'Trade history · Angel One · x'), 'Angel One');
   const g = (s: AppState, m = 'r') => memberGuide(s, fam(s), m, ASOF);
@@ -368,75 +377,75 @@ describe('member and family guide', () => {
     expect(familyRow(r)).toEqual({ holdings: 'Start', pnl: '—', tradebooks: '—', usable: '—' });
   });
 
-  it("Angel's Tax P&L is a step like Zerodha's, and the member is done once it is in", () => {
+  it("Angel's holdings file decides what's held, and the member is done once the Tax P&L is in", () => {
     // The funds' buy dates come from a CAS: without one the CAS gap keeps the member from done (tested below).
     const angelCas = add('r', 'cas.pdf', tradebook([['INF9', '2026-06-01', 'buy', 50, 100]], 'Mutual fund CAS (CAMS / KFintech)'), 'Folio 1/1');
-    const without = g(family(angelFunds(), angelTrades, angelCas));
-    expect(statuses(without)).toEqual(['done', 'next', 'suggestion']);
+    const without = g(family(angelHoldings(), angelTrades, angelCas));
+    expect(statuses(without)).toEqual(['done', 'next', 'done']);
     expect(without.done).toBe(false);
     expect(familyRow(without).pnl).toBe('Next');
-    const r = g(family(angelFunds(), angelTrades, angelCas, add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2027-03-31'), 'Angel One')));
+    const r = g(family(angelHoldings(), angelTrades, angelCas, add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2027-03-31'), 'Angel One')));
     expect(r.accounts.map((a) => a.broker)).toEqual(['Angel One', 'Mutual funds']);
-    expect(statuses(r)).toEqual(['done', 'done', 'suggestion']);
+    expect(statuses(r)).toEqual(['done', 'done', 'done']);
     expect(r.done).toBe(true);
     expect(r.first).toBe(false);
     const [h, p, t] = r.accounts[0]!.steps;
     expect(h).toMatchObject({
-      kind: 'holdings', doneLine: "Funds read. Shares and SGBs in this file aren't read yet: they come from your tradebooks for now.",
+      kind: 'holdings', asOf: '2026-11-20', doneLine: 'Angel One holdings · as on 20 Nov 2026 · 1 share and 1 fund, ₹5,600',
       where: 'Open "Your Holding Details" with its password, save a copy as .xlsx, import the copy.',
     });
     expect(p).toMatchObject({
       kind: 'pnl', title: 'Tax P&L, FY 2026-27', where: 'Reports → Tax P&L → FY 2026-27 → download Excel (PDF also works)',
       unlocks: "Exact gains booked this year, so the room matches Angel One's figures.", doneLine: 'Tax P&L · 1 Apr 2026 – 31 Mar 2027',
     });
-    expect(t).toMatchObject({
-      kind: 'tradebook', title: 'Trade history, every year', where: 'Reports → Trade history (Excel), one per tax year',
-      unlocks: 'Back to the year of your first purchase. In: FY 2026-27.',
-    });
-    expect(r.accounts[0]!.notes).toContain("Angel shares are counted from your tradebooks only until Angel's holdings file can be read.");
-    expect(familyRow(r)).toMatchObject({ holdings: 'Funds only', pnl: '✓', tradebooks: 'Optional' });
-    // Shares only, no funds seen: funds bought before the oldest trade history leave no trace, so the holdings file
-    // (which reads funds) is offered as optional, with somewhere to add it, and the member is done once the P&L is in.
+    expect(t).toMatchObject({ kind: 'tradebook', title: 'Tradebooks', doneLine: 'Tradebooks · FY 2026-27', where: 'Reports → Trade history (Excel), one per tax year' });
+    expect(r.accounts[0]!.notes).toEqual([]);
+    expect(familyRow(r)).toMatchObject({ holdings: '✓ 20 Nov', pnl: '✓', tradebooks: '✓ 1 year' });
+  });
+
+  it("Angel's short-term units with no trade history ask for the tax year that can date them", () => {
+    const r = g(family(angelHoldings(), add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2027-03-31'), 'Angel One')));
+    const t = r.accounts[0]!.steps[2]!;
+    expect(t).toMatchObject({ kind: 'tradebook', status: 'suggestion', title: 'Trade history, FY 2026-27', fy: 'FY 2026-27', where: 'Reports → Trade history (Excel) → FY 2026-27' });
+  });
+
+  it('no Angel holdings file: it is the next step, and the member is not done', () => {
     const noFile = g(family(angelTrades, add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2027-03-31'), 'Angel One')));
-    expect(statuses(noFile)).toEqual(['suggestion', 'done', 'suggestion']);
-    expect(noFile.accounts[0]!.steps[0]).toMatchObject({ kind: 'holdings', title: 'Holdings file', unlocks: "Hold mutual funds at Angel? Add the holdings file: its funds are read. Shares come from your trade history for now." });
-    expect(noFile.done).toBe(true);
-    expect(familyRow(noFile).holdings).toBe('Optional');
-    expect(noFile.accounts[0]!.notes).toContain("Angel shares are counted from your tradebooks only until Angel's holdings file can be read.");
-    expect(g(family(angelFunds())).accounts[0]!.notes).toEqual([]);
+    expect(statuses(noFile)).toEqual(['next', 'done', 'suggestion']);
+    expect(noFile.accounts[0]!.steps[0]).toMatchObject({ kind: 'holdings', title: 'Holdings file', unlocks: "What's held today, long-term units and average cost: enough for a first plan." });
+    expect(noFile.accounts[0]!.steps[2]).toMatchObject({ title: 'Trade history, every year', where: 'Reports → Trade history (Excel), one per tax year' });
+    expect(noFile.done).toBe(false);
+    expect(familyRow(noFile).holdings).toBe('Next');
   });
 
-  it("Angel funds all redeemed: the holdings file is optional, so the member can be done", () => {
-    const s = family(add('r', 'angel-tb.xlsx', tradebook([
-      ['INE2', '2026-11-10', 'buy', 5, 100], ['INF9', '2026-06-01', 'buy', 5, 100], ['INF9', '2026-10-01', 'sell', 5, 110],
-    ], 'Trade history · Angel One · x'), 'Angel One'), add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2027-03-31'), 'Angel One'));
-    const r = g(s);
-    expect(statuses(r)).toEqual(['suggestion', 'done', 'suggestion']);
-    expect(r.accounts[0]!.steps[0]).toMatchObject({ kind: 'holdings', unlocks: "Hold mutual funds at Angel? Add the holdings file: its funds are read. Shares come from your trade history for now." });
-    expect(r.done).toBe(true);
+  it("a family saved when only Angel's funds were read is asked to add the file again, its funds still shown", () => {
+    const r = g(family(angelFundsOnly, angelTrades));
+    expect(r.accounts[0]!.steps[0]).toMatchObject({
+      kind: 'holdings', status: 'next', refresh: true, title: 'Holdings file: add again', doneLine: 'Funds read', asOf: '2026-11-20',
+      unlocks: "Its shares are read now too: add the file again so the plan sees what's held today.",
+    });
+    expect(familyRow(r).holdings).toBe('Refresh');
+    // Its funds still count as held, so the plan never reads them as gone.
+    expect(usableShare(fam(family(angelFundsOnly)), 'r').total).toBe(5000_00);
   });
 
-  it('old Angel trade history shows its date and asks for a refresh, without keeping the member stuck', () => {
+  it("old Angel data shows its date and asks for today's holdings file", () => {
     const oldTrades = add('r', 'angel-tb.xlsx', tradebook([['INE2', '2026-09-01', 'buy', 5, 100]], 'Trade history · Angel One · x'), 'Angel One');
     // A Tax P&L downloaded on the same day as the trade history: the account's newest data stays 1 Sep.
     const pnl = add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2026-09-01'), 'Angel One');
     const r = g(family(oldTrades, pnl));
     expect(r.accounts[0]).toMatchObject({ newest: '2026-09-01', stale: true });
     expect(r.accounts[0]!.notes).toContain('Newest data from 1 Sep 2026.');
-    const t = r.accounts[0]!.steps.find((st) => st.kind === 'tradebook')!;
-    expect(t).toMatchObject({
-      status: 'suggestion', refresh: true, title: 'Trade history: refresh',
-      unlocks: "Download today's: your newest data is from 1 Sep 2026. Sales since then aren't counted until it's in.",
-    });
-    expect(familyRow(r).tradebooks).toBe('Refresh');
-    // A buy-and-hold member's newer download has no new trades, so the ask can't move the date: it never blocks done.
-    expect(r.done).toBe(true);
+    // Today's holdings file moves the date, whatever was traded: it is asked for.
+    expect(r.accounts[0]!.steps[0]).toMatchObject({ kind: 'holdings', status: 'next', unlocks: "Download today's: your newest data is from 1 Sep 2026." });
+    expect(r.accounts[0]!.steps.find((st) => st.kind === 'tradebook')!.refresh).toBeUndefined();
+    expect(r.done).toBe(false);
     // Trades from 26 Oct: 29 days, not old.
     const fresh = g(family(add('r', 'angel-tb.xlsx', tradebook([['INE2', '2026-10-26', 'buy', 5, 100]], 'Trade history · Angel One · x'), 'Angel One')));
     expect(fresh.accounts[0]!.stale).toBe(false);
     expect(fresh.accounts[0]!.steps.find((st) => st.kind === 'tradebook')!.refresh).toBeUndefined();
-    // With funds, the holdings file can move the date: old fund holdings still reopen the step and block done.
-    const withFunds = g(family(angelFunds('2026-09-01'), oldTrades));
+    // An old holdings file reopens its step as a refresh.
+    const withFunds = g(family(angelHoldings('2026-09-01'), oldTrades));
     expect(withFunds.accounts[0]).toMatchObject({ stale: true });
     expect(withFunds.accounts[0]!.steps[0]).toMatchObject({ status: 'next', refresh: true });
     expect(withFunds.done).toBe(false);
@@ -445,13 +454,13 @@ describe('member and family guide', () => {
   it('two brokers, two sections', () => {
     const s = family(
       add('r', 'h.xlsx', zHoldings('2026-11-20', [['INE1', 100, 100, 100, 150]]), 'Zerodha'),
-      angelFunds(), angelTrades,
+      angelHoldings(), angelTrades,
     );
     const r = g(s);
     expect(r.accounts.map((a) => [a.label, a.broker])).toEqual([['Zerodha', 'Zerodha'], ['Angel One', 'Angel One']]);
     expect(statuses(r, 0)).toEqual(['done', 'next']);
     expect(r.done).toBe(false);
-    expect(familyRow(r)).toMatchObject({ holdings: 'Funds only', pnl: 'Next', tradebooks: 'Optional' });
+    expect(familyRow(r)).toMatchObject({ holdings: '✓ 20 Nov', pnl: 'Next' });
   });
 
   it('other broker', () => {
@@ -612,7 +621,7 @@ describe('member and family guide', () => {
     }, account);
     const shareTrade = (account: string) => add('r', 'tb.xlsx', tradebook([['INE2', '2026-11-10', 'buy', 5, 100]], `Trade history · ${account}`), account);
     const casGap = (r: ReturnType<typeof g>) => r.otherGaps.find((x) => x.key === 'funds_no_dates');
-    for (const [format, account] of [['Angel One fund holdings', 'Angel One'], ['Groww holdings', 'Groww']] as const) {
+    for (const [format, account] of [['Broker holdings · Angel One', 'Angel One'], ['Groww holdings', 'Groww']] as const) {
       it(`${account}: the CAS gap shows and the member isn't done`, () => {
         for (const s of [family(fundsFile(format, account)), family(fundsFile(format, account), shareTrade(account))]) {
           const r = g(s);
@@ -625,7 +634,7 @@ describe('member and family guide', () => {
     it('a Zerodha account beside them does not hide the gap', () => {
       const z = add('r', 'z.xlsx', zHoldings('2026-11-20', [['INE1', 100, 100, 100, 150]]), 'Zerodha');
       const zPnlR = add('r', 'p.xlsx', zPnl('2026-04-01', '2026-11-20'), 'Zerodha');
-      for (const [format, account] of [['Angel One fund holdings', 'Angel One'], ['Groww holdings', 'Groww']] as const) {
+      for (const [format, account] of [['Broker holdings · Angel One', 'Angel One'], ['Groww holdings', 'Groww']] as const) {
         const r = g(family(z, zPnlR, fundsFile(format, account)));
         expect(r.accounts.map((a) => a.broker)).toContain('Zerodha');
         expect(casGap(r)).toBeDefined();
@@ -638,7 +647,7 @@ describe('member and family guide', () => {
     it('a CAS for the funds clears it', () => {
       const cas = add('r', 'cas.pdf', tradebook([['INF9', '2026-06-01', 'buy', 50, 100]], 'Mutual fund CAS (CAMS / KFintech)'), 'Folio 1/1');
       const pnl = add('r', 'pnl.xlsx', angelPnl('2026-04-01', '2027-03-31'), 'Angel One');
-      const r = g(family(fundsFile('Angel One fund holdings', 'Angel One'), shareTrade('Angel One'), cas, pnl));
+      const r = g(family(fundsFile('Broker holdings · Angel One', 'Angel One'), shareTrade('Angel One'), cas, pnl));
       expect(casGap(r)).toBeUndefined();
       expect(r.done).toBe(true);
     });
@@ -648,7 +657,7 @@ describe('member and family guide', () => {
     // An Angel account with fund trades and no holdings file: the file can add the funds held today.
     const fundTrade = add('r', 'angel-tb.xlsx', tradebook([['INF9', '2026-11-10', 'buy', 5, 100]], 'Trade history · Angel One · x'), 'Angel One');
     const h = g(family(fundTrade, angelTrades)).accounts[0]!.steps[0]!;
-    expect(h).toMatchObject({ status: 'next', unlocks: 'The funds held today, so the plan can see them.' });
+    expect(h).toMatchObject({ status: 'next', unlocks: "What's held today, long-term units and average cost: enough for a first plan." });
   });
 
   describe('cushion', () => {
@@ -685,7 +694,7 @@ describe('member and family guide', () => {
       add('r', 'p.xlsx', zPnl('2026-04-01', '2026-11-20'), 'Zerodha'),
       add('r', 'tb26.csv', tradebook([['INE2', '2026-07-01', 'buy', 5, 100], ['INE1', '2026-08-01', 'buy', 10, 100]]), 'Zerodha'),
       add('r', 'tb25.csv', tradebook([['INE2', '2025-09-01', 'buy', 5, 100], ['INE1', '2025-10-01', 'buy', 10, 100]]), 'Zerodha'),
-      angelFunds(),
+      angelHoldings(),
     ];
     const perms = <T,>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
     const all = perms(files);
