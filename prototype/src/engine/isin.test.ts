@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { isShareIsin } from './isin';
+import { withFunds } from './market';
+import type { Security } from './types';
+
+// Made-up ISINs in the real shapes: IN + issuer type + four issuer characters + two-digit security code + serial + check.
+describe('isShareIsin', () => {
+  it('is true for an equity share (INE, security code 01) and for a share named without an ISIN', () => {
+    expect(isShareIsin('INE000A01011')).toBe(true);
+    expect(isShareIsin('SYM:EXAMPLE INDUSTRIES')).toBe(true);
+  });
+  it('is false for gold bonds, government securities, bonds, partly paid shares and funds', () => {
+    expect(isShareIsin('IN0020230085')).toBe(false); // a sovereign gold bond
+    expect(isShareIsin('IN1520180050')).toBe(false); // a state development loan
+    expect(isShareIsin('INE000A07011')).toBe(false); // a company's debenture
+    expect(isShareIsin('INE000A08019')).toBe(false); // a company's bond
+    expect(isShareIsin('IN9000A01013')).toBe(false); // partly paid
+    expect(isShareIsin('INF000A01AB1')).toBe(false); // a fund
+  });
+});
+
+describe('withFunds repairs a non-share saved as a share', () => {
+  const saved = (isin: string): Security => ({ isin, name: 'X', taxType: 'equity', listed: true, taxTypeSource: 'share' });
+  it('a gold bond or bond saved as a listed share gets tax type check, so it never gets equity moves', () => {
+    const [sgb, bond] = withFunds([saved('IN0020230085'), saved('INE000A07011')], null, {});
+    expect(sgb).toMatchObject({ taxType: 'check', listed: true });
+    expect(sgb!.taxTypeSource).toBeUndefined();
+    expect(bond).toMatchObject({ taxType: 'check', listed: true });
+  });
+  it('a real share is left alone', () => {
+    expect(withFunds([saved('INE000A01011')], null, {})[0]).toEqual(saved('INE000A01011'));
+  });
+  it("the user's own tax type still wins", () => {
+    expect(withFunds([saved('IN0020230085')], null, { IN0020230085: 'other_lt' })[0]).toMatchObject({ taxType: 'other_lt', taxTypeSource: 'user' });
+  });
+});

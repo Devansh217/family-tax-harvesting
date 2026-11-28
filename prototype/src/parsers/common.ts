@@ -1,3 +1,4 @@
+import { isShareIsin } from '../engine/isin';
 import { QTY_SCALE, type ISODate, type Paise, type Qty, type Security } from '../engine/types';
 import type { BrokerSummary } from './zerodhaTaxPnl';
 
@@ -82,6 +83,8 @@ export const findIsin = (s: string) => s.match(ISIN_RE)?.[1] ?? null;
  */
 export function classifyByIsin(isin: string): Pick<Security, 'taxType' | 'listed' | 'taxTypeSource'> {
   if (isin.startsWith('INF')) return { taxType: 'check', listed: false };
+  // Gold bonds, bonds and other non-share securities: held and shown, but no moves until their tax type is known.
+  if (!isShareIsin(isin)) return { taxType: 'check', listed: true };
   return { taxType: 'equity', listed: true, taxTypeSource: 'share' };
 }
 
