@@ -184,7 +184,7 @@ export function planGaps(
     if (check > 0) {
       out.push({
         memberId: id, key: 'funds_to_check', href: `#member-${id}`, action: 'Pick',
-        text: `${name}: ${check} ${check === 1 ? 'fund needs' : 'funds need'} a tax type before they get moves.`,
+        text: `${name}: ${check} ${check === 1 ? 'holding needs' : 'holdings need'} a tax type before they get moves.`,
       });
     }
     // Accounts whose newest data is old: their moves are marked and left out of the headline.

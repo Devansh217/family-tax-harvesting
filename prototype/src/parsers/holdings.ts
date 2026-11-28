@@ -1,6 +1,6 @@
 import { isShareIsin } from '../engine/isin';
 import { HOLDINGS_FILE_PREFIX } from '../engine/openingLots';
-import { findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty, type ParsedPrice, type ParseResult } from './common';
+import { datesUnits, findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty, type ParsedPrice, type ParseResult } from './common';
 import { brokerIn, type CellSheet } from './soldLots';
 import { detectKind, guessMapping, normHeader, type Field, type Mapping, type TablePreview } from './table';
 
@@ -16,7 +16,7 @@ const TOTAL_ROW = /^(sub[\s_-]?total|total|grand[\s_-]?total)\b/i;
 const INVESTED = /^(invested[\s_]?(value|amount)|investment[\s_]?value|total[\s_]?(cost|investment))$/i;
 const DATE_LABEL = /^(date[\s_]?of[\s_]?download|download[\s_]?date|as[\s_]?on|as[\s_]?of|holdings?[\s_]?as[\s_]?(on|of)|statement[\s_]?date|report[\s_]?date)$/i;
 const AS_ON = /\bas\s+(?:on|of)\s*:?\s*(\S+)/i;
-const GOLD_BOND = /\bsgb\b|sovereign\s+gold|gold\s+bond/i;
+const GOLD_BOND = /\bsgb\b|^sgb[a-z]{3}\d{2}|sovereign\s+gold|gold\s+bond/i;
 
 /** A holdings header: units, a current price and a name or ISIN. A trade or sold-lots header is never one. */
 const isHoldingsHeader = (m: Mapping) => detectKind(m) === 'holdings' && m.ltp >= 0 && (m.isin >= 0 || m.symbol >= 0);
@@ -69,7 +69,7 @@ const isOther = (isin: string) => !isin.startsWith('INF') && !isShareIsin(isin);
 /**
  * Reads a table's rows; a row with figures that doesn't read is counted, never dropped silently. A gold bond or bond
  * the file prices at 0 or not at all (Angel shows illiquid bonds so) is left out and counted in `unpriced`: no price is
- * guessed, and it gets no moves either way.
+ * guessed, and it gets no moves either way. The result counts it as skipped, so the file never trims it away.
  */
 function readRows(t: Table, priceDate: string | null): { prices: ParsedPrice[]; skipped: number; unpriced: number } {
   const m = t.mapping;
@@ -87,7 +87,7 @@ function readRows(t: Table, priceDate: string | null): { prices: ParsedPrice[]; 
     const invested = t.invested >= 0 ? parseNumber(r[t.invested] ?? '') : null;
     const avg = parseNumber(cell(r, 'avgCost'));
     const cost = invested != null && invested > 0 ? toPaise(invested) : avg != null ? toPaise(avg * qty) : undefined;
-    const lt = m.ltQty >= 0 ? parseNumber(cell(r, 'ltQty')) : null;
+    const lt = m.ltQty >= 0 && datesUnits(isin) ? parseNumber(cell(r, 'ltQty')) : null;
     prices.push({
       isin, name: name || isin, price: toPaise(ltp), ...(priceDate ? { priceDate } : {}), qty: toQty(qty),
       ...(cost != null ? { cost } : {}), ...(lt != null && lt >= 0 ? { ltQty: toQty(Math.min(lt, qty)) } : {}),
@@ -135,5 +135,5 @@ export function readHoldings(sheets: CellSheet[]): HoldingsRead {
   if (prices.some((p) => isShareIsin(p.isin) && p.ltQty == null)) {
     warnings.push('This file gives no long-term units for its shares. Import the tradebooks to date them.');
   }
-  return { confidence: 'high', result: { format: `${HOLDINGS_FILE_PREFIX}${broker}`, txns: [], prices, warnings, skipped: 0 } };
+  return { confidence: 'high', result: { format: `${HOLDINGS_FILE_PREFIX}${broker}`, txns: [], prices, warnings, skipped: unpriced } };
 }

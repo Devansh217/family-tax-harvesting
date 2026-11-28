@@ -93,6 +93,13 @@ export function classifyByIsin(isin: string): Pick<Security, 'taxType' | 'listed
 /** A company name or symbol for matching: capitals and digits only, so "Ami Organics Ltd." and "AMI ORGANICS LTD" meet. */
 export const nameKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/**
+ * Whether a file's long-term count can date this security's units: only for a share with a real ISIN. A name with no
+ * ISIN may be a gold bond or bond under its exchange symbol, and a fund's units are a snapshot the CAS folios explain,
+ * so neither takes the count: their lots stay estimates, which never get moves.
+ */
+export const datesUnits = (isin: string) => !isin.startsWith('SYM:') && isShareIsin(isin);
+
 export const symbolKey = (symbol: string) => `SYM:${symbol.trim().toUpperCase().replace(/[-\s]+(EQ|BE|BZ)$/, '')}`;
 
 export interface ParsedTxn {

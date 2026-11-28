@@ -84,10 +84,30 @@ describe('readHoldings: a broker holdings workbook', () => {
     if (read.confidence !== 'high') return;
     expect(read.result.prices.map((p) => p.isin)).not.toContain('INE000A07011');
     expect(read.result.warnings).toContain("1 bond has no current price in this file, so it's left out.");
+    // Left out, it is still in the account: the file can't say what left, so it never trims.
+    expect(read.result.skipped).toBe(1);
     // A share with no price still sends the file to the column screen.
     const share = workbook();
     share[2]!.rows[8]![13] = '0';
     expect(readHoldings(share).confidence).toBe('medium');
+  });
+
+  it('a row with no ISIN, or a fund row, never takes a long-term count: only a share ISIN can date its units', () => {
+    const csv: CellSheet[] = [{ sheet: '', rows: [
+      ['Holdings as on 22-11-2026'],
+      ['Symbol', 'ISIN', 'Quantity', 'Avg Cost', 'LTP', 'LTCG Quantity'],
+      ['SGBAUG28V', '', '40', '4500', '12000', '40'],
+      ['EXAMPLEIND', '', '10', '100', '120', '10'],
+      ['Example Flexi Cap Fund', 'INF000A01AB1', '100', '30', '40', '100'],
+      ['EXAMPLE INDUSTRIES LTD', 'INE000A01011', '5', '100', '120', '5'],
+    ] }];
+    const read = readHoldings(csv);
+    expect(read.confidence).toBe('high');
+    if (read.confidence !== 'high') return;
+    expect(read.result.prices.map((p) => [p.isin, p.ltQty])).toEqual([
+      ['SYM:SGBAUG28V', undefined], ['SYM:EXAMPLEIND', undefined], ['INF000A01AB1', undefined], ['INE000A01011', 50_000],
+    ]);
+    expect(read.result.warnings.join(' ')).toMatch(/2 shares, 1 gold bond and 1 fund read/);
   });
 
   it('a file with no date is not read on its own: undated units could not decide what is held', () => {

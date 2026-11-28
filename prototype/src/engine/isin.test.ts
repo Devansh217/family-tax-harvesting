@@ -13,12 +13,20 @@ describe('isShareIsin', () => {
     expect(isShareIsin('INE000A25011')).toBe(true); // a REIT
     expect(isShareIsin('INE000A23013')).toBe(true); // an InvIT
   });
-  it('is false for gold bonds, government securities, bonds, partly paid shares and funds', () => {
+  it('is true for partly paid shares and DVRs (IN9…): §112A equity, so a booked gain on them uses the room', () => {
+    expect(isShareIsin('IN9000A01013')).toBe(true);
+  });
+  it('is false for a gold bond named without an ISIN (an exchange symbol like SGBAUG28V, or its name)', () => {
+    expect(isShareIsin('SYM:SGBAUG28V')).toBe(false);
+    expect(isShareIsin('SYM:SGBAUG28V-GB')).toBe(false);
+    expect(isShareIsin('SYM:SOVEREIGN GOLD BOND 2028 SERIES I')).toBe(false);
+    expect(isShareIsin('SYM:SGB EXAMPLE SERIES I')).toBe(false);
+  });
+  it('is false for gold bonds, government securities, bonds and funds', () => {
     expect(isShareIsin('IN0020230085')).toBe(false); // a sovereign gold bond
     expect(isShareIsin('IN1520180050')).toBe(false); // a state development loan
     expect(isShareIsin('INE000A07011')).toBe(false); // a company's debenture
     expect(isShareIsin('INE000A08019')).toBe(false); // a company's bond
-    expect(isShareIsin('IN9000A01013')).toBe(false); // partly paid
     expect(isShareIsin('INF000A01AB1')).toBe(false); // a fund
   });
 });

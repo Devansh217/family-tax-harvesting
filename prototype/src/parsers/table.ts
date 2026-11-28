@@ -1,5 +1,5 @@
 import {
-  findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty,
+  datesUnits, findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty,
   type ParsedPrice, type ParsedTxn, type ParseResult,
 } from './common';
 
@@ -143,7 +143,7 @@ export function parseTable(rows: string[][], headerIdx: number, m: Mapping, form
       const ltp = parseNumber(cell(r, 'ltp'));
       const avg = parseNumber(cell(r, 'avgCost'));
       if (ltp == null) { skipped++; continue; }
-      const lt = parseNumber(cell(r, 'ltQty'));
+      const lt = datesUnits(isin) ? parseNumber(cell(r, 'ltQty')) : null;
       prices.push({ isin, name: name || isin, price: toPaise(ltp), qty: toQty(qtyN), cost: avg != null ? toPaise(avg * qtyN) : undefined, ...(lt != null ? { ltQty: toQty(lt) } : {}) });
     }
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeFamily } from './engine/family';
 import { FY_2026_27 } from './engine/rules';
-import { parseTablePreview, previewTable } from './parsers';
+import { parseTablePreview, previewTable, readHoldings, type ParseResult } from './parsers';
 import { sampleState } from './sample';
 import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, RESTORE_ALERTS_NOTE, setTermAnswer, type AppState } from './store';
 import { ageOn } from './engine/dates';
@@ -498,7 +498,7 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     txns: [{ isin, name: isin, date: '2024-01-10', side: 'buy' as const, qty: units * QTY_SCALE, amount: units * 1000_00 }], account,
   });
   // The import screen asks for a buy date for units with none (`openingDate`).
-  const at = (s: AppState, file: string, r: typeof angel | ReturnType<typeof oldBuy>, account = 'Angel One') => applyImport(s, 'a', file, r, { account, openingDate: '2025-11-22' });
+  const at = (s: AppState, file: string, r: ParseResult, account = 'Angel One') => applyImport(s, 'a', file, r, { account, openingDate: '2025-11-22' });
   const fam = (s: AppState) => computeFamily(s, '2026-11-22', FY_2026_27);
 
   it('its share rows decide what is held, like a Zerodha file: dated long-term units give a usable lot and moves', () => {
@@ -529,6 +529,47 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     const units = (s: AppState) => fam(s).members[0]!.holdings.find((h) => h.isin === 'INF000A01AB1')!.lots.reduce((a, l) => a + l.qty, 0);
     expect(units(at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.xlsx', angel))).toBe(100 * QTY_SCALE);
     expect(units(at(at(withMember(), 'h.xlsx', angel), 'cas.pdf', cas, 'Folio 1/1'))).toBe(100 * QTY_SCALE);
+  });
+
+  it('a gold bond named only by its exchange symbol gets tax type check and no moves (guardrail review, round 1)', () => {
+    const read = readHoldings([{ sheet: '', rows: [
+      ['Holdings as on 22-11-2026'],
+      ['Symbol', 'Quantity', 'Avg Cost', 'LTP', 'LTCG Quantity'],
+      ['SGBAUG28V', '40', '4500', '12000', '40'],
+    ] }]);
+    expect(read.confidence).toBe('high');
+    if (read.confidence !== 'high') return;
+    const s = at(withMember(), 'h.csv', { ...read.result, format: 'Broker holdings · Angel One' });
+    expect(s.securities.find((x) => x.isin === 'SYM:SGBAUG28V')).toMatchObject({ taxType: 'check' });
+    expect(fam(s).moves.filter((m) => 'isin' in m && m.isin === 'SYM:SGBAUG28V')).toEqual([]);
+  });
+
+  it('a long-term gain booked on a partly paid share uses up the room like any share (guardrail review, round 1)', () => {
+    const trades = (isin: string) => ({
+      format: 'Trade history · Angel One · x', warnings: [], skipped: 0, prices: [],
+      txns: [
+        { isin, name: 'EXAMPLE PP', date: '2024-05-10', side: 'buy' as const, qty: 100 * QTY_SCALE, amount: 1_00_000_00 },
+        { isin, name: 'EXAMPLE PP', date: '2026-06-10', side: 'sell' as const, qty: 100 * QTY_SCALE, amount: 2_00_000_00 },
+      ],
+    });
+    const free = (isin: string) => fam(at(withMember(), 'tb.xlsx', trades(isin))).members[0]!.year.room.free;
+    expect(free('IN9000A01013')).toBe(free('INE000C01011'));
+    expect(free('IN9000A01013')).toBe(25_000_00);
+  });
+
+  it('a fund row with a long-term count is still a snapshot: never added on top of the CAS folio', () => {
+    const cas = { ...oldBuy('INF000A01AB1', 100, 'Folio 1/1'), format: 'Mutual fund CAS (CAMS / KFintech)' };
+    const read = readHoldings([{ sheet: '', rows: [
+      ['Holdings as on 22-11-2026'],
+      ['Fund Name', 'ISIN', 'Units', 'Average NAV', 'NAV as on 2026-11-22', 'LTCG Quantity'],
+      ['Example Flexi Cap Fund', 'INF000A01AB1', '100', '30', '40', '100'],
+    ] }]);
+    expect(read.confidence).toBe('high');
+    if (read.confidence !== 'high') return;
+    const file = { ...read.result, format: 'Broker holdings · Angel One' };
+    const units = (s: AppState) => fam(s).members[0]!.holdings.find((h) => h.isin === 'INF000A01AB1')!.lots.reduce((a, l) => a + l.qty, 0);
+    expect(units(at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.csv', file))).toBe(100 * QTY_SCALE);
+    expect(units(at(at(withMember(), 'h.csv', file), 'cas.pdf', cas, 'Folio 1/1'))).toBe(100 * QTY_SCALE);
   });
 
   it('a long-term count the history disagrees with is flagged', () => {

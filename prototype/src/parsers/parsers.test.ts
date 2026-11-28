@@ -69,6 +69,15 @@ describe('broker trade files', () => {
   });
 });
 
+describe('the column screen for a holdings file', () => {
+  it('takes a long-term count only for a share ISIN: never for a row with no ISIN or a fund row', () => {
+    const csv = 'Symbol,ISIN,Qty,Avg cost,LTP,LTCG Quantity\nSGBAUG28V,,40,4500,12000,40\nFUND,INF000A01AB1,100,30,40,100\nSHARE,INE000A01011,5,100,120,5';
+    const p = previewTable(csv);
+    const r = parseTablePreview(p, p.mapping, 'holdings.csv');
+    expect(r.prices.map((x) => [x.isin, x.ltQty])).toEqual([['SYM:SGBAUG28V', undefined], ['INF000A01AB1', undefined], ['INE000A01011', 50_000]]);
+  });
+});
+
 describe('CAS PDFs (text lines)', () => {
   const mfLines = [
     'Consolidated Account Statement',

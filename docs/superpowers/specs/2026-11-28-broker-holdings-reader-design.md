@@ -26,7 +26,7 @@ Angel One's "Your Holding Details" workbook is read for its fund sheet only, so 
 **Decided (founder, 28 Nov):** gold bonds and bonds are shown as held, with tax type `check` and no moves, like an unclassified fund.
 
 - An Indian ISIN is an equity share only when it is `INE` + four issuer characters + security code `01` (`INE002A01018`). A symbol key (`SYM:…`, no ISIN) stays a share, as today.
-- Any other Indian ISIN that isn't a fund (`IN0…` government and SGBs, `INE…` with a code other than `01`, `23` or `25`, `IN9…` partly paid) gets `check`. REIT (`25`) and InvIT (`23`) units stay shares: §112A taxes listed business-trust units like shares, as main already did (a call made while building).
+- Any other Indian ISIN that isn't a fund (`IN0…` government and SGBs, `INE…` with a code other than `01`, `23` or `25`) gets `check`. Partly paid shares and DVRs (`IN9…`) stay shares: they are §112A equity, and calling them `check` would hide room their booked gains used (guardrail review, round 1). A name with no ISIN is a share unless it is a gold bond's (`SGBAUG28V`, "Sovereign Gold Bond …"), and rows with no ISIN or a fund ISIN never take a long-term count. REIT (`25`) and InvIT (`23`) units stay shares: §112A taxes listed business-trust units like shares, as main already did (a call made while building).
 - Saved families: a security saved as a share (`taxTypeSource: 'share'`) whose ISIN isn't an equity share is repaired on every compute in `withFunds` (`engine/market.ts`), not rewritten in storage. The user's own tax-type pick still wins.
 
 ## Funds in a broker holdings file
