@@ -81,7 +81,7 @@ export function Home({ days }: { days: number }) {
           </h2>
           <div className="stackbar" role="img" aria-label={`Free room by member, and ${inr(used)} already used`}>
             {fam.members.map((v, i) => v.plan.room.free > 0 && (
-              <span key={v.member.id} style={{ flexBasis: `${(v.plan.room.free / totals.limit) * 100}%`, opacity: 1 - (i % 2) * 0.12 }} title={`${v.member.name}: ${inr(v.plan.room.free)}`}>
+              <span key={v.member.id} className={i % 2 ? 'alt' : undefined} style={{ flexBasis: `${(v.plan.room.free / totals.limit) * 100}%` }} title={`${v.member.name}: ${inr(v.plan.room.free)}`}>
                 {v.plan.room.free / totals.limit > 0.07 ? v.member.name.charAt(0) : ''}
               </span>
             ))}

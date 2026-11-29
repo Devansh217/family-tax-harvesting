@@ -13,42 +13,43 @@
 
 ## 2. Tokens
 
-### Colour (white and gold, light only)
+### Colour (Botanical: cream, fern and marigold, light only)
 
-Chosen 14 Nov 2026 after the first green-on-dark version: lighter and warmer. There is no dark theme; the app stays light even when the device is in dark mode.
+Chosen 29 Nov 2026, replacing white and gold (14 Nov 2026), whose darker gold read olive-brown in meters. Based on theme-factory's Botanical Garden. There is no dark theme; the app stays light even when the device is in dark mode.
 
 | Token | Value | Use |
 |---|---|---|
-| `ground` | `#FAF9F6` | App background, warm white |
+| `ground` | `#F5F3ED` | App background, cream |
 | `surface` | `#FFFFFF` | Cards, sheets |
-| `sunk` | `#F6F4EE` | Table headers, notes |
-| `ink` | `#1D1B17` | Primary text, figures, primary buttons |
-| `ink-2` | `#5F5A50` | Secondary text (6.9:1 on white) |
-| `line` / `line-strong` | `#ECE7DD` / `#DCD5C7` | Dividers, field borders |
-| `track` | `#F1EDE4` | Empty part of meters |
-| `room` | `#C79A1E` | Free room fill, logo mark (fills only; text on it uses `ink`) |
-| `room-ink` | `#7E5F0B` | Room and saving figures as text (5.9:1 on white) |
-| `room-soft` | `#FBF2D9` | Saving chips, banners, verdicts |
+| `sunk` | `#EFECE3` | Table headers, notes |
+| `ink` | `#1C2A20` | Primary text, figures, primary buttons |
+| `ink-2` | `#5B5A4F` | Secondary text (6.3:1 on cream) |
+| `line` / `line-strong` | `#E7E3D8` / `#D6D1C3` | Dividers, field borders |
+| `track` | `#ECE9DF` | Empty part of meters |
+| `room` | `#4A7C59` | Free room fill, logo tile (fills only; text on it is white, 4.9:1) |
+| `room-ink` | `#33603F` | Room and saving figures as text (7.3:1 on white) |
+| `room-soft` | `#E5EFE6` | Saving chips, banners, verdicts |
 | `plan` / `plan-soft` | `#2E4C9E` / `#E6ECF8` | Planned room, links |
-| `used` | `#D2CBBD` | Used room (fill only) |
-| `time` / `time-soft` | `#A8471F` / `#FBEAE1` | Days left, wait alerts (terracotta, kept apart from gold) |
+| `used` | `#857F70` | Used room (fill only; 3.3:1 against `track`) |
+| `accent` / `accent-soft` | `#F9A620` / `#FDEBC8` | Marigold: bonus-room stripes only (fill, never text) |
+| `time` / `time-soft` | `#A33E24` / `#FAE6DE` | Days left, wait alerts (terracotta, kept apart from green and marigold) |
 | `tax` / `tax-soft` | `#B3261E` / `#FBE6E3` | Tax due beyond room |
 | `club` / `club-soft` | `#5C4A86` / `#EEEAF6` | Clubbing tags |
 
-Meter segments differ in lightness as well as hue (used pale grey-beige, planned navy, free gold, bonus pale gold), so they read for colour-blind users and in greyscale.
+Meter segments differ in lightness as well as hue (used grey-beige, planned navy, free fern green, bonus marigold stripes). Used and free are close in lightness, so they rely on hue, the 2 px gap between segments and the amounts written beside every meter.
 
 ### Type
 
 | Style | Font | Size / line | Use |
 |---|---|---|---|
-| Display | Bricolage Grotesque 700 | 44/50, tabular figures | The one number per screen, written as part of a sentence |
-| Title | Bricolage Grotesque 700 | 28/34 | Screen titles |
-| Heading | Hanken Grotesk 600 | 16/22 | Card titles |
-| Body | Hanken Grotesk 400 | 15/22 | Text |
-| Figure | Hanken Grotesk 600, `tnum` | 15/22 | Amounts in lists, right-aligned |
-| Label | Hanken Grotesk 600 | 12/16, +0.02em | Section labels, meter legends |
+| Display | Fraunces 700 (optical size auto) | 44/50, tabular figures | The one number per screen, written as part of a sentence |
+| Title | Fraunces 700 | 28/34 | Screen titles |
+| Heading | Public Sans 600 | 16/22 | Card titles |
+| Body | Public Sans 400 | 15/22 | Text |
+| Figure | Public Sans 600, `tnum` | 15/22 | Amounts in lists, right-aligned |
+| Label | Public Sans 600 | 12/16, +0.02em | Section labels, meter legends |
 
-Inter was rejected as too generic for a consumer brand. Check ₹ glyph and tabular-figure support in both faces before build; fall back to the system font for ₹ only if missing. Minimum text 12 px; parents use the app too, so Dynamic Type / Android font scaling is supported up to 130% without truncating figures.
+Chosen 29 Nov 2026 with the Botanical colours, replacing Bricolage Grotesque and Hanken Grotesk: Hanken has no ₹ glyph, so every ₹ in body text fell back to a system font. Fraunces and Public Sans both carry ₹ and tabular figures, and are bundled through `@fontsource` (the CSP allows only self-hosted fonts). Inter was rejected as too generic for a consumer brand. Minimum text 12 px; parents use the app too, so Dynamic Type / Android font scaling is supported up to 130% without truncating figures.
 
 ### Space, shape, motion
 - 4 px base grid; screen gutter 20 px; card padding 16 px; gap between cards 12 px.
