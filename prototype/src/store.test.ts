@@ -608,11 +608,32 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
       expect(lot.date).toBe('2025-11-22');
     });
 
+    // The ETF classified as equity and priced well above cost, so a move on its dated units is possible.
+    const equityEtf = (s: AppState): AppState => ({ ...s, securities: s.securities.map((x) => (x.isin === ETF ? { ...x, taxType: 'equity' as const, listed: true } : x)) });
+    const etfMoves = (s: AppState) => computeFamily(equityEtf(s), '2026-11-22', FY_2026_27).moves.filter((m) => m.isin === ETF);
+    const etfOnly = (row: Omit<ReturnType<typeof etfRow>, 'cost'> & { cost?: number } = etfRow(100, 2000_00)) => ({ ...angel, prices: [row] });
+
     it('units a workbook lists beyond a tradebook come first, so no move is sized on the dated units behind them', () => {
-      const workbook = { ...angel, prices: [angel.prices[0]!, etfRow(100, 2000_00)] };
-      for (const s of [at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 60)), 'h.xlsx', workbook), at(at(withMember(), 'h.xlsx', workbook), 'tb.xlsx', oldBuy(ETF, 60))]) {
+      const both = (tbLabel: string, wb = etfOnly()) => [
+        at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 60, tbLabel), tbLabel), 'h.xlsx', wb),
+        at(at(withMember(), 'h.xlsx', wb), 'tb.xlsx', oldBuy(ETF, 60, tbLabel), tbLabel),
+      ];
+      // The same account label, the label typed differently, and a workbook row with no cost (round 5, findings 1, 2).
+      const { cost: _cost, ...noCost } = etfRow(100, 2000_00);
+      for (const s of [...both('Angel One'), ...both('angel one'), ...both('Angel One', etfOnly(noCost))]) {
         expect(held(s, ETF)).toBe(100 * QTY_SCALE);
-        expect(fam(s).moves.filter((m) => m.isin === ETF)).toEqual([]);
+        expect(etfMoves(s)).toEqual([]);
+      }
+    });
+
+    it('a share export with an ETF and a fund export on other dates never drop each other (round 5, finding 3)', () => {
+      const shares = (date: string) => ({ ...angel, prices: [{ ...angel.prices[0]!, priceDate: date }, { ...etfRow(100), priceDate: date }] });
+      const funds = (date: string) => ({ ...angel, prices: [{ ...angel.prices[2]!, priceDate: date }] });
+      for (const [a, b] of [[shares('2026-11-22'), funds('2026-11-23')], [funds('2026-11-21'), shares('2026-11-22')]] as const) {
+        for (const s of [at(at(withMember(), 'a.xlsx', a), 'b.xlsx', b), at(at(withMember(), 'b.xlsx', b), 'a.xlsx', a)]) {
+          expect(held(s, ETF)).toBe(100 * QTY_SCALE);
+          expect(held(s, FUND)).toBe(100 * QTY_SCALE);
+        }
       }
     });
   });

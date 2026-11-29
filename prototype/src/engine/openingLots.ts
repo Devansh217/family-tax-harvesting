@@ -31,22 +31,27 @@ export const isHoldingsFileFund = (source: string, isin: string) => source.start
 const ANGEL_FUND_STATEMENT = 'Angel One fund holdings';
 
 /**
+ * A broker file's fund row that a file of the same broker and account dated after it no longer lists, while that file
+ * lists other funds, may trim and has the same shape (shares and funds, or funds only): the fund was sold or moved. A share export that lists an ETF says nothing about funds, nor a fund export about ETFs,
+ * and a newer file with no fund rows at all could be a shares-only export, so they drop nothing.
+ */
+export function fundRowGone(p: HeldPosition, positions: HeldPosition[]): boolean {
+  if (!isHoldingsFileFund(p.source, p.isin)) return false;
+  const ofImport = (x: HeldPosition) => positions.filter((y) => y.memberId === x.memberId && (y.importId ?? '') === (x.importId ?? '') && y.asOf === x.asOf);
+  const hasShares = (x: HeldPosition) => ofImport(x).some((y) => y.source.startsWith(HOLDINGS_FILE_PREFIX) && !y.isin.startsWith('INF'));
+  // Strictly newer: the same file downloaded again replaces only the rows it lists (store.ts), so a fund it no longer
+  // lists stays, on its guessed date.
+  const newer = (x: HeldPosition) => (x.asOf ?? '') > (p.asOf ?? '');
+  return positions.some((x) => x.memberId === p.memberId && x.source === p.source && normAccount(x.account) === normAccount(p.account)
+    && isHoldingsFileFund(x.source, x.isin) && x.isin !== p.isin && x.canTrim === true && newer(x) && hasShares(x) === hasShares(p)
+    && !ofImport(x).some((y) => y.isin === p.isin));
+}
+
+/**
  * The fund snapshot row that stands in for `p` (itself unless another row replaces it), so a fund is never counted twice
  * from two files saying the same thing: of a broker's holdings files the newest per account (on a tie the last import)
  * decides its fund rows, and the Angel One workbook's fund rows replace Angel One's older fund statement.
  */
-/**
- * A broker file's fund row that a newer file of the same broker and account no longer lists, while that file lists
- * other funds and may trim: the fund was sold or moved. A newer file with no fund rows at all could be a shares-only
- * export, so it drops nothing.
- */
-export function fundRowGone(p: HeldPosition, positions: HeldPosition[]): boolean {
-  if (!isHoldingsFileFund(p.source, p.isin)) return false;
-  return positions.some((x) => x.memberId === p.memberId && x.source === p.source && normAccount(x.account) === normAccount(p.account)
-    && isHoldingsFileFund(x.source, x.isin) && x.isin !== p.isin && x.canTrim === true && (x.asOf ?? '') > (p.asOf ?? '')
-    && !positions.some((y) => y.memberId === p.memberId && y.isin === p.isin && (y.importId ?? '') === (x.importId ?? '') && y.asOf === x.asOf));
-}
-
 export function supersededBy<P extends HeldPosition>(p: P, positions: P[]): P {
   const brokerFunds = (match: (x: P) => boolean) => positions
     .filter((x) => x.memberId === p.memberId && x.isin === p.isin && x.qty > 0 && isHoldingsFileFund(x.source, x.isin) && match(x))
@@ -189,7 +194,7 @@ export function effectiveTxnsWithNotes(
   }
   const filled = added.length ? [...out, ...added] : out;
   const { left, trimmed, staleFiles } = unitsThatLeft(out, filled.filter((t) => !isFundSnapshotGuess(t, positions)), files, positions);
-  return { txns: withSnapshots(left.length ? [...filled, ...left] : filled, positions, asOf), trimmed, staleFiles, corporateActions };
+  return { txns: withSnapshots(left.length ? [...filled, ...left] : filled, positions, asOf, prices), trimmed, staleFiles, corporateActions };
 }
 
 /** A split or consolidation: the file's units are a whole multiple (or fraction) of the history's, at its cost within this. */
@@ -456,10 +461,9 @@ const isFundSnapshotGuess = (t: Txn, positions: HeldPosition[]) => !!t.estimated
   && positions.some((p) => isFundSnapshot(p) && p.memberId === t.memberId && p.isin === t.isin);
 
 /** A guessed lot for a broker file's fund row that saved none (its import came after the account's trades, or its own
- * import was removed): dated the day before the file, at the row's cost or else its value. */
-function guessedLot(p: HeldPosition, ref: ISODate): Txn | undefined {
-  const amount = p.cost;
-  if (amount == null) return undefined;
+ * import was removed): dated the day before the file, at the row's cost or else its value at the latest price. */
+function guessedLot(p: HeldPosition, ref: ISODate, price: Paise | undefined): Txn {
+  const amount = p.cost ?? (price != null ? Math.round((price * p.qty) / QTY_SCALE) : 0);
   return { id: `${p.memberId}|${p.isin}|opening|${p.importId ?? ''}`, memberId: p.memberId, isin: p.isin, date: addDays(ref, -1), side: 'buy', qty: p.qty, amount, source: p.source, account: p.account ?? '', estimated: true, ...(p.importId ? { importId: p.importId } : {}) };
 }
 
@@ -468,7 +472,7 @@ function guessedLot(p: HeldPosition, ref: ISODate): Txn | undefined {
  * (ids `member|isin|opening|importId`) are dropped, older statements' too, and replaced by one guessed lot of the
  * difference. Everything else held then counts: trades, holdings-file lots, other files' guessed lots.
  */
-function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate): Txn[] {
+function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate, prices: Map<string, Paise | undefined>): Txn[] {
   const all = positions.filter((p) => isSnapshot(p) && p.qty > 0);
   if (!all.length) return txns;
   // A guessed lot of a replaced fund row belongs to the row that replaced it (`supersededBy`): one lot, never two.
@@ -499,16 +503,17 @@ function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate): T
       + (isDematSnapshot(p) ? fileUnits.filter((f) => f.p.memberId === p.memberId && f.p.isin === p.isin && (f.p.asOf ?? asOf) <= ref).reduce((a, f) => a + f.qty, 0) : 0);
     const keep = p.qty - Math.max(0, explained);
     if (keep <= 0) continue;
-    const lot = saved.get(p) ?? (isHoldingsFileFund(p.source, p.isin) ? guessedLot(p, ref) : undefined);
+    const lot = saved.get(p) ?? (isHoldingsFileFund(p.source, p.isin) ? guessedLot(p, ref, prices.get(p.isin)) : undefined);
     if (!lot) continue;
-    // Units beyond a broker account's trades were bought before them: dated first, they come first in first in, first
-    // out, so no move is sized on the dated units behind them.
+    // Units beyond a broker account's trades were bought before them: dated first and in the trades' own queue (the
+    // ledger keeps one per exact label), they come first in first in, first out, so no move is sized on the dated
+    // units behind them.
     const firstTrade = isHoldingsFileFund(p.source, p.isin)
-      ? rest.filter((t) => t.memberId === p.memberId && t.isin === p.isin && !t.estimated && normAccount(t.account) === normAccount(p.account)).reduce<ISODate | undefined>((a, t) => (!a || t.date < a ? t.date : a), undefined)
+      ? rest.filter((t) => t.memberId === p.memberId && t.isin === p.isin && !t.estimated && normAccount(t.account) === normAccount(p.account)).reduce<Txn | undefined>((a, t) => (!a || t.date < a.date ? t : a), undefined)
       : undefined;
-    const date = firstTrade && firstTrade <= lot.date ? addDays(firstTrade, -1) : lot.date;
+    const date = firstTrade && firstTrade.date <= lot.date ? addDays(firstTrade.date, -1) : lot.date;
     if (isHoldingsFileFund(p.source, p.isin)) fileUnits.push({ p, qty: keep });
-    added.push({ ...lot, date, qty: keep, amount: Math.round((lot.amount * keep) / lot.qty) });
+    added.push({ ...lot, date, ...(firstTrade ? { account: firstTrade.account } : {}), qty: keep, amount: lot.qty ? Math.round((lot.amount * keep) / lot.qty) : 0 });
   }
   return added.length ? [...rest, ...added] : rest;
 }
