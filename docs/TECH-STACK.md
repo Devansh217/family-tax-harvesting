@@ -8,7 +8,7 @@ What the app is actually built with today (20 Nov 2026). For *why* it is shaped 
 |---|---|---|
 | Language | TypeScript (app, engine, server functions, scripts); some Bash and SQL | 5.8.3 |
 | Front end | React, built with Vite; plain CSS | React 18.3.1 · Vite 6.3.5 · `@vitejs/plugin-react` 4.5.0 |
-| Fonts | Self-hosted via Fontsource: Hanken Grotesk (body), Bricolage Grotesque (headings) | 5.3.0 |
+| Fonts | Self-hosted via Fontsource: Public Sans (body), Fraunces variable with optical size (headings) | 5.3.0 |
 | Tax engine | Pure TypeScript, no libraries, money in integer paise | `prototype/src/engine/` |
 | Statement reading | In the browser only: `pdfjs-dist` (PDF CAS), `read-excel-file` (broker Excel) | 4.10.38 · 9.3.14 |
 | Back end | Supabase, **Free plan**, project `iaesqhisslztykbglcck`, region Singapore (`ap-southeast-1`) | App: `@supabase/auth-js`, `postgrest-js`, `functions-js` 2.118.0 (only the parts used, wired in `src/cloud.ts`) · Edge Functions: `@supabase/supabase-js` 2.118.0 |
