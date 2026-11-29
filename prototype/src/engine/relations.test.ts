@@ -78,6 +78,12 @@ describe('relations between any two members', () => {
     expect(isRelative(me, friend, [...fam, friend])).toBe(false);
   });
 
+  it('an HUF is never a giver, even to its own adult member, until a CA confirms it may (#86)', () => {
+    expect(isRelative(huf, dad, fam)).toBe(true);
+    expect(canGift(huf, dad, fam, D)).toBe(false);
+    expect(canGift(huf, me, fam, D)).toBe(false);
+  });
+
   it('review: a spouse by relation only is still a spouse when other members have links', () => {
     const s = m('s', { relation: 'self', parentIds: ['p'] }), p = m('p', { relation: 'parent' }), sp = m('sp', { relation: 'spouse' });
     expect(pairRelation(s, sp, [s, p, sp])).toBe('spouse');

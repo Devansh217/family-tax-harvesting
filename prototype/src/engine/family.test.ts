@@ -138,6 +138,19 @@ describe('gift moves', () => {
     expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
   });
 
+  it('never gifts from an HUF to its own member until a CA confirms it may (#86)', () => {
+    const fam = computeFamily({
+      members: [
+        person('a', 'self'),
+        { ...person('h', 'other'), type: 'huf' as const, hufMemberIds: ['a', 'p'] },
+        person('p', 'parent', { age: 64, income: [] }),
+      ],
+      securities: base.securities,
+      txns: [buy('h', 'X', '2020-01-01', 1000, 1000)], // ₹10 L of LT gain with the HUF
+    }, ASOF, R);
+    expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
+  });
+
   it('does not gift mutual fund units', () => {
     const fam = computeFamily({
       members: [person('a', 'self'), person('p', 'parent')],
