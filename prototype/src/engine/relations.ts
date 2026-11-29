@@ -100,7 +100,11 @@ export function isRelative(from: Member, to: Member, members: Member[]): boolean
   return RELATIVES.includes(pairRelation(from, to, members));
 }
 
-/** A gift that really moves the tax: not to oneself, to a relative, not clubbed back, and to a resident. */
+/**
+ * A gift that really moves the tax: not to oneself, to a relative, not clubbed back, and to a resident. An HUF is never
+ * the giver: whether HUF property may pass to a member as a gift is open (CA question 38, #86), so season gift moves
+ * and placement both leave HUF holdings where they are.
+ */
 export function canGift(from: Member, to: Member, members: Member[], asOf: ISODate): boolean {
-  return from.id !== to.id && isRelative(from, to, members) && clubbing(from, to, members, asOf) === null && to.resident !== false;
+  return from.id !== to.id && from.type !== 'huf' && isRelative(from, to, members) && clubbing(from, to, members, asOf) === null && to.resident !== false;
 }

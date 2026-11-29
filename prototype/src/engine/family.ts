@@ -856,7 +856,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const [first, toId] = p.kind === 'gift' ? p.who.split('>') : [p.who, undefined];
     const h = views.find((v) => v.member.id === first)?.holdings.find((x) => x.isin === p.isin && x.accounts.includes(p.account));
     if (!h || (p.kind === 'gift' && !views.some((v) => v.member.id === toId))) continue;
+    const fromHuf = p.kind === 'gift' && views.find((v) => v.member.id === first)?.member.type === 'huf';
     const base = { isin: p.isin, name: h.name, account: p.account, qty: 0, value: 0, taxAvoided: 0, costs: 0, saving: 0, reasons: [p.kind === 'harvest_loss' ? 'Nothing left to do for this move'
+      : fromHuf ? 'Gifts from an HUF to a member are not suggested until a CA confirms they are allowed, so this move no longer applies'
       : isClosedScheme(secs.get(p.isin) ?? { name: h.name }) ? 'This is a close-ended or interval scheme: it cannot be bought back, so this move no longer applies'
       : 'No room left for this move'], noRoom: true };
     if (p.kind === 'gift') push({ ...base, kind: 'gift', fromId: first!, toId: toId!, gain: 0 });

@@ -138,6 +138,30 @@ describe('gift moves', () => {
     expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
   });
 
+  it('never gifts from an HUF to its own member until a CA confirms it may (#86)', () => {
+    const fam = computeFamily({
+      members: [
+        person('a', 'self'),
+        { ...person('h', 'other'), type: 'huf' as const, hufMemberIds: ['a', 'p'] },
+        person('p', 'parent', { age: 64, income: [] }),
+      ],
+      securities: base.securities,
+      txns: [buy('h', 'X', '2020-01-01', 1000, 1000)], // ₹10 L of LT gain with the HUF
+    }, ASOF, R);
+    expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
+  });
+
+  it('an HUF gift a family dated before #86 shows as no longer applying, with the reason', () => {
+    const members = [person('a', 'self'), { ...person('h', 'other'), type: 'huf' as const, hufMemberIds: ['a', 'p'] }, person('p', 'parent', { age: 64, income: [] })];
+    const txns = [buy('h', 'X', '2020-01-01', 1000, 1000)];
+    const plain = computeFamily({ members, securities: base.securities, txns }, ASOF, R);
+    const moveId = `${R.label}|gift|h>p|X|${plain.members.find((v) => v.member.id === 'h')!.holdings[0]!.accounts[0] ?? ''}`;
+    const fam = computeFamily({ members, securities: base.securities, txns, datedMoves: [{ moveId, date: '2026-12-10' }] }, ASOF, R);
+    const g = fam.moves.find((x) => x.kind === 'gift');
+    expect(g).toMatchObject({ qty: 0, noRoom: true });
+    expect(g!.reasons[0]).toMatch(/HUF/);
+  });
+
   it('does not gift mutual fund units', () => {
     const fam = computeFamily({
       members: [person('a', 'self'), person('p', 'parent')],
