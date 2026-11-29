@@ -21,7 +21,7 @@ All tax questions are for **FY 2026-27 under the Income-tax Act 2025, as amended
 
 ### Blocks gift suggestions (beta: "where to put new money" across members)
 
-7. **Cost and holding period of a gifted asset.** Which section of the new Act keeps the giver's cost and purchase date for the receiver (old s.49(1) and s.2(42A))? Gift-in-kind suggestions depend on it.
+7. **Cost and holding period of a gifted asset.** Which section of the new Act keeps the giver's cost and purchase date for the receiver (old s.49(1) and s.2(42A))? Gift-in-kind suggestions depend on it. The same for gifted mutual fund **units** (A1 placement relies on it).
 8. **Gifting mutual fund units.** Can units held in an account statement (not demat) be gifted between family members today, and which registrars allow it? Demat units can be moved off-market.
 9. **Income on clubbed income.** Under the new Act, is income earned on income that was already clubbed (e.g. interest on interest from money gifted to a spouse) taxed in the spouse's own hands? Long-run plans for a homemaker spouse rely on it.
 10. **Grandparent paying a grandchild's school fees directly.** Confirm this is not a gift to a minor, not clubbed, and creates no deemed income.
@@ -54,7 +54,7 @@ Question 5 above is partly answered there from the Act's text: unlisted non-equi
 ### Lot dates, transfers and corporate actions (from `2026-11-22-lot-dating-transfers.md` §5)
 
 28. **Gift shown as a sale in the broker report.** Zerodha shows a Console gift as an exit at the transfer-day closing price in the giver's Tax P&L. When filing, should the giver leave that line out? Is there any risk if the AIS shows the transfer? *App plan:* flag it and leave it out of booked gains once the user confirms it was a gift.
-29. **Sales with no purchase date.** For a sale whose purchase date can't be found, is there an accepted way to classify it for filing? *App today:* for planning, it counts a guessed-date gain as long-term and a guessed-date loss as short-term or not at all. Is that the safe reading?
+29. **Sales with no purchase date.** For a sale whose purchase date can't be found, is there an accepted way to classify it for filing? *App today:* for planning, it counts a guessed-date equity gain as long-term and a guessed-date equity loss as short-term (ELSS is always long-term; other funds keep the term of their guessed date). Is that the safe reading?
 30. **Moving shares between one's own demat accounts.** Does the receiving account's FIFO queue place the shares at the credit date, while they keep the original purchase date and cost (as CBDT Circular 768 does for depository transfers)? Which section of the 2025 Act or which circular says so?
 31. **Choosing lots through a second demat.** Is keeping lots in two demat accounts on purpose, to choose which lots a sale uses, acceptable planning, or a sham risk?
 32. **Splits and consolidations.** Under the 2025 Act, does the holding period of the new shares run from the original shares' purchase date? s.90(9)(d) covers cost; we found no text on the period.
@@ -65,14 +65,12 @@ Question 5 above is partly answered there from the Act's text: unlisted non-equi
 
 ### Family placement (A1: "where to put new money" across members)
 
-Question 7 now also covers mutual fund **units**: does the receiver keep the giver's cost and purchase date for gifted units under the 2025 Act, as for shares?
-
 37. **A yearly cash gift that a parent invests.** A child gifts a parent cash by bank transfer every year, and the parent runs a SIP in their own folio. Is a repeated, planned gift of this kind open to a "substance" or sham challenge that a one-off gift (question 11) is not?
-38. **HUF money.** Can money held by an HUF be placed with individual members (as a gift, a partition or otherwise) without the income coming back to the HUF? *App today:* never suggests moving HUF money to a member.
+38. **HUF money.** Can money held by an HUF be placed with individual members (as a gift, a partition or otherwise) without the income coming back to the HUF? *App today:* the "where to put new money" planner never moves HUF money to a member, but the season's gift-of-shares moves can suggest an HUF gifting listed shares to its own adult member (bug #86 stops that until this is answered).
 
 ### The ₹12 L line (C1d #49)
 
-39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today:* the relief caps **all** tax, including on gains. So a member with ₹2 L of other income and about ₹10 L of long-term gains pays about ₹10,000 at ₹12.1 L total, but the full 12.5% on gains above the exemption at ₹11.9 L. If the answer is no, the app's tax for that band is too low.
+39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today:* the relief caps **all** tax, including on gains. So a member with ₹2 L of other income and about ₹10 L of long-term gains pays about ₹10,000 at ₹12.1 L total, but about ₹86,000 at ₹11.9 L (12.5% plus cess on the gains above the ₹1.25 L exemption and the unused ₹2 L of basic exemption). If the answer is no, the app's tax for that band is too low.
 
 ---
 
