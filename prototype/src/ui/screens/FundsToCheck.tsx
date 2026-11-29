@@ -106,7 +106,7 @@ export function NewlyKnownFunds({ memberId }: { memberId: string }) {
           <li key={s.isin}>{s.name}: <TaxTypeChip taxType={s.taxType} />{s.taxTypeSource === 'override' ? ' from the fund\u2019s own scheme document' : ' from its category and name'}</li>
         ))}
       </ul>
-      <p className="tiny muted" style={{ margin: 0 }}>This is an estimate. If you used the app before 30 Nov 2026, these funds were taxed at slab rate here and got no moves, so your tax figures may have changed. Gains taxed at 12.5% are not covered by the &#8377;12 L rebate, so tax can go up.</p>
+      <p className="tiny muted" style={{ margin: 0 }}>This is an estimate. If you used the app before this update, these funds were taxed at slab rate here and got no moves, so your tax figures may have changed. Gains taxed at 12.5% are not covered by the &#8377;12 L rebate, so tax can go up.</p>
       <div><button type="button" className="btn sm" onClick={dismiss}>Got it</button></div>
     </div>
   );
