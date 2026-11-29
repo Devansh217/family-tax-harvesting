@@ -3,9 +3,10 @@ import type { Security } from './types';
 /**
  * One fund in the nightly `funds.json` (built by src/prices/parse.ts from AMFI's NAV file): scheme name, SEBI category
  * heading, plan (`d` direct, `r` regular; left out when AMFI's Plan column is empty) and a plain option key such as
- * "growth", "monthly idcw" or "idcw reinvest" (the reinvestment ISIN column).
+ * "growth", "monthly idcw" or "idcw reinvest" (the reinvestment ISIN column). `k` marks a close-ended (`c`) or
+ * interval (`i`) scheme, whose units cannot be bought on any day; open-ended schemes leave it out.
  */
-export interface FundEntry { n: string; c: string; p?: 'd' | 'r'; o?: string }
+export interface FundEntry { n: string; c: string; p?: 'd' | 'r'; o?: string; k?: 'c' | 'i' }
 /** ISIN → fund. Kept here so the engine imports nothing outside itself. */
 export type FundsMap = Record<string, FundEntry>;
 

@@ -1,4 +1,4 @@
-import { isElssFund } from './categories';
+import { isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
 import { buildLedger, effectiveCost, lotKey, lotTerms, prorate, saleTerms } from './ledger';
@@ -577,8 +577,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     v.member, [...booked, ...plannedRealised.filter((r) => r.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows], rules, v.business);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
-  // A listed fund (an ETF) has no direct plan to switch to, so it is never treated as regular.
-  const isRegular = (sec: Security) => sec.plan === 'regular' && !sec.listed && !isElssFund(sec);
+  // A listed fund (an ETF) has no direct plan to switch to, and a close-ended or interval scheme's direct plan cannot be
+  // bought on any day, so neither is treated as regular.
+  const isRegular = (sec: Security) => sec.plan === 'regular' && !sec.listed && !isClosedScheme(sec) && !isElssFund(sec);
   const feeSaved = (sec: Security, value: Paise): Paise => Math.round((value * terGapFor(sec.category, sec.name)) / 100);
   const switchWaits = new Set<string>();
   // Switching sells and buys again, so ELSS (a fresh three-year lock) is left out; the caller has checked isRegular.

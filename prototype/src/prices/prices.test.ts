@@ -182,3 +182,27 @@ describe('funds file: no plan for ETFs or closed schemes (B4 guardrail round 1)'
     expect(withFunds([{ isin: 'E', name: 'Example Nifty 50 ETF', taxType: 'check', listed: false }], file, {})[0]!.plan).toBeUndefined();
   });
 });
+
+describe('funds file: close-ended and interval schemes are marked (#77)', () => {
+  const text = [
+    'Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date',
+    'Open Ended Schemes(Equity Scheme - Flexi Cap Fund)',
+    '1;INF000A01OP1;-;Example Flexi Cap Fund;Regular Plan;Growth;30.1;27-Nov-2026',
+    'Close Ended Schemes(Income/Debt Oriented Schemes - Fixed Term Plan)',
+    '2;INF000A01FR1;-;Example Fixed Term Plan Series 1;Regular Plan;Growth;11.1;27-Nov-2026',
+    'Interval Fund Schemes(Income/Debt Oriented Schemes - Interval Fund)',
+    '3;INF000A01IR1;-;Example Interval Fund;Regular Plan;Growth;11.1;27-Nov-2026',
+  ].join('\n');
+
+  it('gives k: c to a close-ended scheme, k: i to an interval scheme and nothing to an open-ended one', () => {
+    const f = parseAmfiFunds(text);
+    expect(f['INF000A01OP1']?.k).toBeUndefined();
+    expect(f['INF000A01FR1']?.k).toBe('c');
+    expect(f['INF000A01IR1']?.k).toBe('i');
+  });
+
+  it('withFunds marks those securities closedEnded and keeps the plan a CAS read', () => {
+    const out = withFunds([{ isin: 'INF000A01FR1', name: 'Example Fixed Term Plan Series 1', taxType: 'check', listed: false, plan: 'regular' }], { date: '2026-11-27', funds: parseAmfiFunds(text) }, {});
+    expect(out[0]).toMatchObject({ closedEnded: true, plan: 'regular' });
+  });
+});

@@ -346,6 +346,17 @@ describe('switch regular plans to direct', () => {
     expect(fam.moves.some((x) => x.kind === 'harvest_gain' && x.isin === 'INFREG')).toBe(false);
   });
 
+  it('a close-ended or interval scheme a CAS marks regular never gets a switch: its direct plan cannot be bought (#77)', () => {
+    const run = (o: Partial<Security>) => computeFamily({
+      members: [person('a', 'self')], securities: fundsOf([{ isin: 'INFFMP', plan: 'regular', option: 'growth', price: rs(180), ...o }]),
+      txns: [buy('a', 'INFFMP', '2023-01-01', 1000, 100)],
+    }, ASOF, R).moves.some((x) => x.kind === 'switch_direct');
+    expect(run({ name: 'Example Debt Fund - Regular Plan - Growth' })).toBe(true); // an open-ended regular fund still switches
+    expect(run({ name: 'Example Debt Fund - Regular Plan - Growth', closedEnded: true })).toBe(false); // AMFI's heading
+    expect(run({ name: 'Example Fixed Maturity Plan Series 12 - Regular Plan - Growth' })).toBe(false); // matured, gone from AMFI's file: by name
+    expect(run({ name: 'Example Interval Fund - Quarterly Plan A - Regular Plan' })).toBe(false);
+  });
+
   it('a listed fund (an ETF) marked regular never gets a switch: it has no direct plan', () => {
     const securities = fundsOf([{ isin: 'INFETF', name: 'Example Nifty 50 ETF', plan: 'regular', option: 'growth', listed: true, price: rs(180) }]);
     const fam = computeFamily({ members: [person('a', 'self')], securities, txns: [buy('a', 'INFETF', '2023-01-01', 1000, 100)] }, ASOF, R);

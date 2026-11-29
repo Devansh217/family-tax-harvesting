@@ -58,6 +58,15 @@ export const isElss = (category?: string): boolean => category != null && /\bELS
 export const isElssFund = (sec: { category?: string; name?: string }): boolean =>
   sec.category ? isElss(sec.category) : /ELSS|Tax Saver|Tax Saving/i.test(sec.name ?? '');
 
+/**
+ * A close-ended or interval scheme: by AMFI's heading (`closedEnded`, from funds.json), or by its name when AMFI no
+ * longer lists it (a matured or older series read from a CAS). Its units cannot be bought on any day, so it never gets
+ * a switch to its direct plan. A wrong match only drops a move; it never adds one.
+ */
+const CLOSED_NAME = /\b(fixed\s+(maturity|term|horizon|tenure)|fmp|ftif|interval\s+(fund|plan)|capital\s+protection|close[ds]?[\s-]*ended)\b/i;
+export const isClosedScheme = (sec: { closedEnded?: boolean; name?: string }): boolean =>
+  sec.closedEnded === true || CLOSED_NAME.test(sec.name ?? '');
+
 export function classifyFund(category: string, schemeName: string): Classification {
   for (const [re, f] of RULES) if (re.test(category)) return f(schemeName);
   return c('check', false, null);
