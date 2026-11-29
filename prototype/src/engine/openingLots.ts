@@ -35,10 +35,12 @@ const ANGEL_FUND_STATEMENT = 'Angel One fund holdings';
  * lists other funds, may trim and has the same shape (shares and funds, or funds only): the fund was sold or moved. A share export that lists an ETF says nothing about funds, nor a fund export about ETFs,
  * and a newer file with no fund rows at all could be a shares-only export, so they drop nothing.
  */
-export function fundRowGone(p: HeldPosition, positions: HeldPosition[]): boolean {
+export function fundRowGone(p: HeldPosition, positions: HeldPosition[], txns: Txn[] = []): boolean {
   if (!isHoldingsFileFund(p.source, p.isin)) return false;
   const ofImport = (x: HeldPosition) => positions.filter((y) => y.memberId === x.memberId && (y.importId ?? '') === (x.importId ?? '') && y.asOf === x.asOf);
-  const hasShares = (x: HeldPosition) => ofImport(x).some((y) => y.source.startsWith(HOLDINGS_FILE_PREFIX) && !y.isin.startsWith('INF'));
+  // Exchange-traded rows mark a share file: a share, or a fund the account's own trades hold (an ETF bought there).
+  const traded = (y: HeldPosition) => txns.some((t) => !t.estimated && t.memberId === y.memberId && t.isin === y.isin && normAccount(t.account) === normAccount(y.account));
+  const hasShares = (x: HeldPosition) => ofImport(x).some((y) => y.source.startsWith(HOLDINGS_FILE_PREFIX) && (!y.isin.startsWith('INF') || traded(y)));
   // Strictly newer: the same file downloaded again replaces only the rows it lists (store.ts), so a fund it no longer
   // lists stays, on its guessed date.
   const newer = (x: HeldPosition) => (x.asOf ?? '') > (p.asOf ?? '');
@@ -110,7 +112,7 @@ export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFi
  * newest row and the deciding file neither may trim nor lists the share (a file drops units only when it may trim).
  * Every consumer of saved positions (fill-in, unit checks, Plan gaps) uses these, never every stored import's rows.
  */
-export function countingPositions<P extends HeldPosition>(positions: P[], files: Map<string, DecidingFile> = decidingFiles(positions)): P[] {
+export function countingPositions<P extends HeldPosition>(positions: P[], files: Map<string, DecidingFile> = decidingFiles(positions), txns: Txn[] = []): P[] {
   const acctKey = (p: HeldPosition) => `${p.memberId}|${normAccount(p.account)}`;
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
   // Per share and account, one holdings-file position at most: the newest (latest date, undated oldest; on a tie the
@@ -123,7 +125,7 @@ export function countingPositions<P extends HeldPosition>(positions: P[], files:
     if (!b || (p.asOf ?? '') >= (b.asOf ?? '')) newest.set(k, p);
   }
   return positions.filter((p) => {
-    if (!isHoldingsFile(p)) return supersededBy(p, positions) === p && !fundRowGone(p, positions);
+    if (!isHoldingsFile(p)) return supersededBy(p, positions) === p && !fundRowGone(p, positions, txns);
     const f = files.get(acctKey(p));
     if (f?.positions.includes(p)) return true;
     const onlyOne = newest.get(`${acctKey(p)}|${p.isin}`) === p;
@@ -173,7 +175,7 @@ export function effectiveTxnsWithNotes(
 
   const files = decidingFiles(positions);
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
-  const counting = countingPositions(positions, files);
+  const counting = countingPositions(positions, files, txns);
   // Holdings files fill in every row; other statements only rows with cost and long-term units.
   const fills = counting.filter((p) => p.qty > 0 && (isHoldingsFile(p) || (p.cost != null && p.ltQty != null)));
   const holdingKey = (memberId: string, isin: string, account?: string) => `${memberId}|${isin}|${normAccount(account)}`;
@@ -477,7 +479,7 @@ function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate, pr
   if (!all.length) return txns;
   // A guessed lot of a replaced fund row belongs to the row that replaced it (`supersededBy`): one lot, never two.
   // Broker files' fund rows first: a demat CAS on or after such a file counts the units the file explains (below).
-  const snaps = all.filter((p) => supersededBy(p, positions) === p && !fundRowGone(p, positions))
+  const snaps = all.filter((p) => supersededBy(p, positions) === p && !fundRowGone(p, positions, txns))
     .sort((a, b) => Number(isDematSnapshot(a)) - Number(isDematSnapshot(b)));
   const matches = (t: Txn) => (p: HeldPosition) => p.memberId === t.memberId && p.isin === t.isin && ((t.account ?? '') === (p.account || SNAPSHOT_ACCOUNT) || t.id.endsWith(`|opening|${p.importId}`));
   const snapOf = (t: Txn) => {

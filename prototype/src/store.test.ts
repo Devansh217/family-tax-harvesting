@@ -626,6 +626,16 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
       }
     });
 
+    it('a later fund export never drops the ETF of a workbook that lists no stocks (round 6, finding 1)', () => {
+      const workbook = { ...angel, prices: [{ ...etfRow(100, 2000_00), priceDate: '2026-10-01' }, { ...angel.prices[2]!, priceDate: '2026-10-01' }] };
+      const funds = { ...angel, prices: [{ ...angel.prices[2]!, priceDate: '2026-11-15' }] };
+      const tb = at(withMember(), 'tb.xlsx', oldBuy(ETF, 60));
+      for (const s of [at(at(tb, 'w.xlsx', workbook), 'f.xlsx', funds), at(at(tb, 'f.xlsx', funds), 'w.xlsx', workbook)]) {
+        expect(held(s, ETF)).toBe(100 * QTY_SCALE);
+        expect(etfMoves(s)).toEqual([]);
+      }
+    });
+
     it('a share export with an ETF and a fund export on other dates never drop each other (round 5, finding 3)', () => {
       const shares = (date: string) => ({ ...angel, prices: [{ ...angel.prices[0]!, priceDate: date }, { ...etfRow(100), priceDate: date }] });
       const funds = (date: string) => ({ ...angel, prices: [{ ...angel.prices[2]!, priceDate: date }] });
