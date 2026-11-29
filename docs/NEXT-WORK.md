@@ -18,7 +18,7 @@ Moved there on 25 Nov 2026. Each item from this file became one issue. The issue
 - **Not blocked** issues open with a green **Not blocked** box.
 - **Shares files with:** issues that change the same files say so. Don't build them at the same time; rebase on whichever merges first.
 - **Picking one up:** follow the "Picking this up" steps in the issue: check blockers, comment "Taking this", set `status: building` and move its board card to In progress, read `CLAUDE.md`, `docs/GUARDRAILS.md` and `docs/fresh-run-notes.md`, then start with the skill the issue names.
-- **Fresh-run notes:** use `docs/fresh-run-notes.md` to fill gaps where an issue is silent, and before calling work done check the matching finding is fixed. If a finding is handled nowhere, or your change doesn't match what the notes describe, say so in the PR. Don't silently skip it.
+- **Fresh-run notes:** `docs/fresh-run-notes.md` is the one fresh-run notes file in the repo, and it is anonymised. Notes written from real data stay in the git-ignored `notes/` folder. Use `docs/fresh-run-notes.md` to fill gaps where an issue is silent, and before calling work done check the matching finding is fixed. If a finding is handled nowhere, or your change doesn't match what the notes describe, say so in the PR. Don't silently skip it.
 - **Opening the PR:** set `status: in review` in place of `status: building`, move the card to In review and set the native Status to In review.
 - **Closing:** the PR says `Closes #N`. Before merge, run the `guardrail-reviewer` agent and put its findings in the PR. After merge, remove the `blocked` label from any issue it blocked that has no other open blocker, and move that issue's card from Blocked to Can start.
 - **New work:** open an issue with an epic and status label (and a Blocked by box if it needs one). Don't keep it only in a chat or in this file.
@@ -79,10 +79,10 @@ Full detail, anonymised: `docs/fresh-run-notes.md`.
 | 11 | Broker correction shown as "Losses set off" | Done (PR #18) |
 | 12 | IPO allotments get "Import older statements" advice | Done (PR #18; wording found fixed on 28 Nov) |
 | 13 | Long-term holding with spare room not suggested | #32 C2 |
-| 14 | Angel holdings read as fund-only | #29 B3 |
+| 14 | Angel holdings read as fund-only | Done (#29 B3, PR #68) |
 | 15 | Funds counted twice (holdings before MF tradebooks) | Done (PR #18) |
 | 16 | ELSS redemption booked as short-term | Done (PR #18) |
-| 17a | Angel holdings show more units than the trade history | #29 B3 |
+| 17a | Angel holdings show more units than the trade history | Done (#29 B3, PR #68) |
 | 17b | Short-term "after set-off" higher than its total | #35 E3 |
 | 17c | A sold fund's tax type can't be picked | #40 D1 |
 

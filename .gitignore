@@ -4,6 +4,8 @@
 *.xlsx
 *.xls
 data/private/
+# Notes written from real-data runs (the anonymised copy is docs/fresh-run-notes.md)
+notes/
 # App backups (plain JSON of a whole family) and database backups
 harvesting-backup-*.json
 *.age
