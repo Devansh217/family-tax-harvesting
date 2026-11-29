@@ -29,6 +29,24 @@ export interface PlacementView {
   missingIncome: string[];
   /** Of `missingIncome`, those with money they could give. Sorted. */
   missingGiverIncome: string[];
+  /** What happened to each confirmed SIP still running, by member then fund. */
+  sips: SipOutcome[];
+}
+
+/**
+ * One confirmed SIP and what placement did with it. `placed`: all of it could run in other names; `part`: some of it,
+ * the amount that saves the most; `unknown_type`: no estimate, as the fund's tax type or category isn't known;
+ * `no_income`: no estimate until the SIP holder's income is entered; `none`: no saving found in another name.
+ */
+export interface SipOutcome {
+  memberId: string;
+  isin: string;
+  monthly: Paise;
+  /** The monthly amount the placement moves would run in other names. */
+  placedMonthly: Paise;
+  toIds: string[];
+  savingPerYear: Paise;
+  why: 'placed' | 'part' | 'unknown_type' | 'no_income' | 'none';
 }
 
 type AssetInfo =
@@ -186,11 +204,14 @@ function build(state: FamilyState, fam: FamilyView) {
 
   const sipGuesses = guessSips(state.txns, state.securities, asOf);
   const confirmed = state.confirmedSips ?? [];
+  const sipList: Array<{ memberId: string; isin: string; monthly: Paise; known: boolean }> = [];
   for (const s of activeSips(sipGuesses, confirmed)) {
+    if (!members.some((m) => m.id === s.memberId)) continue;
     const sec = fam.securities.get(s.isin);
     const taxClass = sec ? taxClassOf(sec) : null;
-    if (!sec || !taxClass || !members.some((m) => m.id === s.memberId)) continue;
-    const rc = returnClassOf(sec);
+    const rc = sec ? returnClassOf(sec) : null;
+    sipList.push({ memberId: s.memberId, isin: s.isin, monthly: s.monthly, known: !!taxClass && rc != null });
+    if (!sec || !taxClass) continue;
     const id = `sip|${s.memberId}|${s.isin}`;
     const guess = sipGuesses.filter((g) => g.memberId === s.memberId && g.isin === s.isin).sort((a, b) => a.account.localeCompare(b.account))[0];
     assets.push({ id, ownerId: s.memberId, kind: 'sip', movable: rc != null, taxClass, annualReturn: nominalReturn(rc ?? FALLBACK[taxClass], 'base', rules), value: 0, gain: 0, yearlyAdd: s.monthly * 12 });
@@ -225,7 +246,8 @@ function build(state: FamilyState, fam: FamilyView) {
     if (starts[g.id] != null && isRelative(g, m, members) && m.resident !== false) (clubbing(g, m, members, asOf) !== null ? clubbedBy : unclubbed).add(m.id);
   }
   const clubbed = [...clubbedBy].filter((id) => !unclubbed.has(id));
-  return { problem, info, sipGuesses, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
+  sipList.sort((a, b) => a.memberId.localeCompare(b.memberId) || a.isin.localeCompare(b.isin));
+  return { problem, info, sipGuesses, sipList, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
 }
 
 /** The placement problem `computePlacement` solves: starts after this season, assets, members. Exported for tests. */
@@ -233,7 +255,7 @@ export const placementProblem = (state: FamilyState, fam: FamilyView): Placement
 
 /** Placement moves for the family, after this season's moves (spec 2026-11-24 §5.3 step 5). */
 export function computePlacement(state: FamilyState, fam: FamilyView): PlacementView {
-  const { problem, info, sipGuesses, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
+  const { problem, info, sipGuesses, sipList, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
   const { asOf, rules } = fam;
   const result = problem.assets.some((a) => a.movable) ? solvePlacement(problem) : { placements: [] as Placement[] };
   const years = problem.years ?? PLACEMENT_YEARS;
@@ -328,5 +350,16 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
     return { ...m, id: moveId(m, rules), ...(oldData ? { oldData } : {}), ...(roomMayBeSmaller ? { roomMayBeSmaller } : {}) };
   });
   moves.sort((a, b) => b.saving - a.saving || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { moves, sipGuesses, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome };
+
+  const sips: SipOutcome[] = sipList.map((s) => {
+    const mine = moves.filter((m): m is Extract<Move, { kind: 'place_sip' }> => m.kind === 'place_sip' && m.fromId === s.memberId && m.isin === s.isin);
+    const placedMonthly = mine.reduce((a, m) => a + m.monthly, 0);
+    const why: SipOutcome['why'] = !s.known ? 'unknown_type'
+      : problem.starts[s.memberId] == null ? 'no_income'
+        : placedMonthly === 0 ? 'none'
+          // Shares are rounded to whole rupees a month, so allow a rupee of rounding.
+          : placedMonthly >= s.monthly - 100 ? 'placed' : 'part';
+    return { ...s, placedMonthly, toIds: [...new Set(mine.map((m) => m.toId))].sort(), savingPerYear: mine.reduce((a, m) => a + m.savingPerYear, 0), why };
+  }).map(({ known: _known, ...o }) => o);
+  return { moves, sipGuesses, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome, sips };
 }
