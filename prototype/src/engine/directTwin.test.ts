@@ -25,3 +25,36 @@ describe('directTwin', () => {
     expect(directTwin(sec('Axis Bluechip Fund - Regular Plan - Growth'), {})).toBeUndefined();
   });
 });
+
+describe('directTwin from the kept plan (B4)', () => {
+  const c = 'Equity Scheme - Flexi Cap Fund';
+  const funds = {
+    RG: { n: 'Example Fund', c, p: 'r' as const, o: 'growth' },
+    DG: { n: 'Example Fund', c, p: 'd' as const, o: 'growth' },
+    RI: { n: 'Example Fund', c, p: 'r' as const, o: 'idcw' },
+    RIR: { n: 'Example Fund', c, p: 'r' as const, o: 'idcw reinvest' },
+    DI: { n: 'Example Fund', c, p: 'd' as const, o: 'idcw' },
+    DIR: { n: 'Example Fund', c, p: 'd' as const, o: 'idcw reinvest' },
+    OG: { n: 'Other Fund', c, p: 'd' as const, o: 'growth' },
+  };
+  const held = (isin: string, name = 'Example Fund') => ({ isin, name, taxType: 'equity' as const, listed: false });
+
+  it('a bare broker name finds the direct plan of the same name, option and ISIN column', () => {
+    expect(directTwin(held('RG'), funds)).toBe('DG');
+    expect(directTwin(held('RI'), funds)).toBe('DI');
+    expect(directTwin(held('RIR'), funds)).toBe('DIR');
+  });
+
+  it('a direct plan, or a plan the file does not know, has no twin', () => {
+    expect(directTwin(held('DG'), funds)).toBeUndefined();
+    expect(directTwin(held('RG'), { RG: funds.RG, OG: funds.OG })).toBeUndefined();
+  });
+
+  it('two direct plans that fit give nothing', () => {
+    expect(directTwin(held('RG'), { ...funds, DG2: { n: 'Example Fund', c, p: 'd' as const, o: 'growth' } })).toBeUndefined();
+  });
+
+  it('a held ISIN with no plan in the file falls back to the name rule', () => {
+    expect(directTwin(held('ZZ', 'Example Fund - Regular Plan - Growth'), { DX: { n: 'Example Fund - Direct Plan - Growth', c } })).toBe('DX');
+  });
+});

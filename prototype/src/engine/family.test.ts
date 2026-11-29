@@ -346,6 +346,13 @@ describe('switch regular plans to direct', () => {
     expect(fam.moves.some((x) => x.kind === 'harvest_gain' && x.isin === 'INFREG')).toBe(false);
   });
 
+  it('a listed fund (an ETF) marked regular never gets a switch: it has no direct plan', () => {
+    const securities = fundsOf([{ isin: 'INFETF', name: 'Example Nifty 50 ETF', plan: 'regular', option: 'growth', listed: true, price: rs(180) }]);
+    const fam = computeFamily({ members: [person('a', 'self')], securities, txns: [buy('a', 'INFETF', '2023-01-01', 1000, 100)] }, ASOF, R);
+    expect(fam.moves.some((x) => x.kind === 'switch_direct')).toBe(false);
+    expect(fam.moves.some((x) => x.kind === 'harvest_gain' && x.isin === 'INFETF')).toBe(true);
+  });
+
   it('finds the direct twin from the funds file and says so when there is none', () => {
     const securities = fundsOf([{ isin: 'INFREG', name: 'Reg Fund - Regular Plan - Growth', plan: 'regular', option: 'growth', price: rs(180) }]);
     const state = { members: [person('a', 'self')], securities, txns: [buy('a', 'INFREG', '2023-01-01', 1000, 100)] };

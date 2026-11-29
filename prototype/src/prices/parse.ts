@@ -1,5 +1,6 @@
 import type { ISODate, Paise } from '../engine/types';
 import { nameKey, parseCSV, parseDate } from '../parsers/common';
+import type { FundEntry, FundsMap } from '../engine/directTwin';
 
 /** Published nightly at `prices/latest.json` (and the day before at `prices/previous.json`). Prices in paise. */
 export interface PriceFile {
@@ -56,22 +57,55 @@ export function parseAmfiNav(text: string): { date: ISODate | null; prices: Map<
   return { date, prices };
 }
 
-/** Fund name and SEBI category heading per ISIN, published nightly at `prices/funds.json`. */
-export interface FundsFile { date: ISODate; funds: Record<string, { n: string; c: string }> }
+/** Fund name, SEBI category heading, plan and option per ISIN, published nightly at `prices/funds.json`. */
+export interface FundsFile { date: ISODate; funds: FundsMap }
 
-const HEADING = /^(?:Open Ended|Close Ended|Interval Fund) Schemes\s*\((.*)\)\s*$/;
+const HEADING = /^(Open Ended|Close Ended|Interval Fund) Schemes\s*\((.*)\)\s*$/;
 
-/** Each fund's category heading from AMFI NAVAll.txt: the bracketed text of the last "… Schemes(…)" line above it. */
+/**
+ * Plain option key from AMFI's Option column: lower case, "option" and "plan" dropped, the long IDCW name shortened,
+ * so "Growth Option", "GROWTH" and "Growth" all read "growth". The reinvestment ISIN column adds " reinvest", so a
+ * payout regular plan and a reinvestment regular plan each find their own direct plan.
+ */
+export function optionKey(option: string, reinvestColumn: boolean): string {
+  const k = option.toLowerCase()
+    .replace(/income distribution cum capital withdrawal/g, 'idcw')
+    .replace(/\b(option|plan)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\bidcw( idcw)+\b/g, 'idcw')
+    .trim();
+  return reinvestColumn ? `${k} reinvest`.trim() : k;
+}
+
+/**
+ * Each fund's category heading from AMFI NAVAll.txt (the bracketed text of the last "… Schemes(…)" line above it),
+ * plus its plan and option when the file has Plan and Option columns (found by the header). An empty Plan column
+ * gives no plan: closed schemes and pre-2013 retail or institutional plans are neither direct nor regular. Only an
+ * open-ended, non-ETF scheme gets a plan: an ETF has no direct plan to switch to (AMFI still marks some "Regular Plan"),
+ * and a close-ended or interval scheme's direct plan cannot be bought before it matures.
+ */
 export function parseAmfiFunds(text: string): FundsFile['funds'] {
   const funds: FundsFile['funds'] = {};
-  let heading: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
+  const lines = text.split(/\r?\n/);
+  const header = (lines.find((l) => /Scheme Name/i.test(l)) ?? '').split(';').map((s) => s.trim());
+  const iPlan = header.findIndex((h) => /^Plan$/i.test(h)), iOpt = header.findIndex((h) => /^Option$/i.test(h));
+  let heading: string | null = null, switchable = false;
+  for (const line of lines) {
     const h = line.trim().match(HEADING);
-    if (h) { heading = h[1]!.trim(); continue; }
+    if (h) { heading = h[2]!.trim(); switchable = h[1] === 'Open Ended' && !/\bETFs?\b|Exchange Traded/i.test(heading); continue; }
     const f = line.split(';');
     if (!heading || f.length < 4 || !/^\d+$/.test((f[0] ?? '').trim())) continue;
     const name = (f[3] ?? '').trim();
-    for (const isin of [f[1], f[2]].map((s) => (s ?? '').trim())) if (/^INF[A-Z0-9]{9}$/.test(isin)) funds[isin] = { n: name, c: heading };
+    const plan = iPlan >= 0 ? (f[iPlan] ?? '').trim() : '';
+    const p = !switchable ? undefined : /^direct\b/i.test(plan) ? 'd' : /^regular\b/i.test(plan) ? 'r' : undefined;
+    const option = iOpt >= 0 ? (f[iOpt] ?? '').trim() : '';
+    [f[1], f[2]].forEach((s, col) => {
+      const isin = (s ?? '').trim();
+      if (!/^INF[A-Z0-9]{9}$/.test(isin)) return;
+      const entry: FundEntry = { n: name, c: heading! };
+      if (p) { entry.p = p; entry.o = optionKey(option, col === 1); }
+      funds[isin] = entry;
+    });
   }
   return funds;
 }

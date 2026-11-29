@@ -41,7 +41,7 @@ export interface AlertsDb {
 }
 
 export interface PriceFile { date: ISODate; source: string; prices: Record<string, number> }
-export interface FundsFile { date: ISODate; funds: Record<string, { n: string; c: string }> }
+export interface FundsFile { date: ISODate; funds: Record<string, { n: string; c: string; p?: 'd' | 'r'; o?: string }> }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 /** The published closing prices, or null when the file is not what the nightly job writes. */
