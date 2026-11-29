@@ -46,7 +46,8 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
     if (amfi) {
       const cl = classifyFund(amfi.c, amfi.n);
       out = { ...out, taxType: cl.taxType, listed: cl.listed, category: amfi.c, taxTypeSource: 'amfi' };
-      if (amfi.p) {
+      // A listed fund (an ETF) has no direct plan, whatever the file says.
+      if (amfi.p && !cl.listed) {
         const option = out.option ?? optionOfKey(amfi.o);
         out = { ...out, plan: amfi.p === 'd' ? 'direct' : 'regular', ...(option ? { option } : {}) };
         if (out.plan === 'direct' && out.distributor) { const { distributor: _, ...rest } = out; out = rest; }

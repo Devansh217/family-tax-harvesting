@@ -156,3 +156,29 @@ describe('funds file: plan and option per ISIN (B4)', () => {
     expect(out[3]!.plan).toBeUndefined();
   });
 });
+
+describe('funds file: no plan for ETFs or closed schemes (B4 guardrail round 1)', () => {
+  const text = [
+    'Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date',
+    'Open Ended Schemes(Exchange Traded Funds (ETFs) - Equity ETF)',
+    '1;INF000A01ET1;-;Example Nifty 50 ETF;Regular Plan;Growth;250.1;27-Nov-2026',
+    'Open Ended Schemes(Other Scheme - Gold ETF)',
+    '2;INF000A01GT1;-;Example Gold ETF;Regular Plan;Growth;80.1;27-Nov-2026',
+    'Close Ended Schemes(Income/Debt Oriented Schemes - Fixed Term Plan)',
+    '3;INF000A01FR1;-;Example Fixed Term Plan Series 1;Regular Plan;Growth;11.1;27-Nov-2026',
+    '4;INF000A01FD1;-;Example Fixed Term Plan Series 1;Direct Plan;Growth;11.2;27-Nov-2026',
+    'Interval Fund Schemes(Income/Debt Oriented Schemes - Interval Fund)',
+    '5;INF000A01IR1;-;Example Interval Fund;Regular Plan;Growth;11.1;27-Nov-2026',
+  ].join('\n');
+
+  it('an ETF has no direct plan, and a closed or interval scheme cannot be bought, so neither gets a plan', () => {
+    const f = parseAmfiFunds(text);
+    for (const isin of ['INF000A01ET1', 'INF000A01GT1', 'INF000A01FR1', 'INF000A01FD1', 'INF000A01IR1']) expect(f[isin]?.p).toBeUndefined();
+    expect(f['INF000A01ET1']?.c).toBe('Exchange Traded Funds (ETFs) - Equity ETF');
+  });
+
+  it('withFunds never marks a listed fund regular, even from a file that says so', () => {
+    const file = { date: '2026-11-27', funds: { E: { n: 'Example Nifty 50 ETF', c: 'Exchange Traded Funds (ETFs) - Equity ETF', p: 'r' as const, o: 'growth' } } };
+    expect(withFunds([{ isin: 'E', name: 'Example Nifty 50 ETF', taxType: 'check', listed: false }], file, {})[0]!.plan).toBeUndefined();
+  });
+});

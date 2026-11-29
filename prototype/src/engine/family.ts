@@ -577,7 +577,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     v.member, [...booked, ...plannedRealised.filter((r) => r.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows], rules, v.business);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
-  const isRegular = (sec: Security) => sec.plan === 'regular' && !isElssFund(sec);
+  // A listed fund (an ETF) has no direct plan to switch to, so it is never treated as regular.
+  const isRegular = (sec: Security) => sec.plan === 'regular' && !sec.listed && !isElssFund(sec);
   const feeSaved = (sec: Security, value: Paise): Paise => Math.round((value * terGapFor(sec.category, sec.name)) / 100);
   const switchWaits = new Set<string>();
   // Switching sells and buys again, so ELSS (a fresh three-year lock) is left out; the caller has checked isRegular.

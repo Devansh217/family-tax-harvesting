@@ -60,7 +60,7 @@ export function parseAmfiNav(text: string): { date: ISODate | null; prices: Map<
 /** Fund name, SEBI category heading, plan and option per ISIN, published nightly at `prices/funds.json`. */
 export interface FundsFile { date: ISODate; funds: FundsMap }
 
-const HEADING = /^(?:Open Ended|Close Ended|Interval Fund) Schemes\s*\((.*)\)\s*$/;
+const HEADING = /^(Open Ended|Close Ended|Interval Fund) Schemes\s*\((.*)\)\s*$/;
 
 /**
  * Plain option key from AMFI's Option column: lower case, "option" and "plan" dropped, the long IDCW name shortened,
@@ -80,22 +80,24 @@ export function optionKey(option: string, reinvestColumn: boolean): string {
 /**
  * Each fund's category heading from AMFI NAVAll.txt (the bracketed text of the last "… Schemes(…)" line above it),
  * plus its plan and option when the file has Plan and Option columns (found by the header). An empty Plan column
- * gives no plan: closed schemes and pre-2013 retail or institutional plans are neither direct nor regular.
+ * gives no plan: closed schemes and pre-2013 retail or institutional plans are neither direct nor regular. Only an
+ * open-ended, non-ETF scheme gets a plan: an ETF has no direct plan to switch to (AMFI still marks some "Regular Plan"),
+ * and a close-ended or interval scheme's direct plan cannot be bought before it matures.
  */
 export function parseAmfiFunds(text: string): FundsFile['funds'] {
   const funds: FundsFile['funds'] = {};
   const lines = text.split(/\r?\n/);
   const header = (lines.find((l) => /Scheme Name/i.test(l)) ?? '').split(';').map((s) => s.trim());
   const iPlan = header.findIndex((h) => /^Plan$/i.test(h)), iOpt = header.findIndex((h) => /^Option$/i.test(h));
-  let heading: string | null = null;
+  let heading: string | null = null, switchable = false;
   for (const line of lines) {
     const h = line.trim().match(HEADING);
-    if (h) { heading = h[1]!.trim(); continue; }
+    if (h) { heading = h[2]!.trim(); switchable = h[1] === 'Open Ended' && !/\bETFs?\b|Exchange Traded/i.test(heading); continue; }
     const f = line.split(';');
     if (!heading || f.length < 4 || !/^\d+$/.test((f[0] ?? '').trim())) continue;
     const name = (f[3] ?? '').trim();
     const plan = iPlan >= 0 ? (f[iPlan] ?? '').trim() : '';
-    const p = /^direct\b/i.test(plan) ? 'd' : /^regular\b/i.test(plan) ? 'r' : undefined;
+    const p = !switchable ? undefined : /^direct\b/i.test(plan) ? 'd' : /^regular\b/i.test(plan) ? 'r' : undefined;
     const option = iOpt >= 0 ? (f[iOpt] ?? '').trim() : '';
     [f[1], f[2]].forEach((s, col) => {
       const isin = (s ?? '').trim();
