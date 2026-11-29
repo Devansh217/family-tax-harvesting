@@ -581,11 +581,13 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     const etf = (units: number, date = '2026-11-22') => ({ ...angel, prices: [angel.prices[0]!, { isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: date, qty: units * QTY_SCALE, cost: units * 200_00 }] });
     const units = (s: AppState, isin = ETF) => fam(s).members[0]!.holdings.find((h) => h.isin === isin)?.lots.reduce((a, l) => a + l.qty, 0) ?? 0;
 
-    it('a demat CAS listing the ETF the workbook lists counts it once', () => {
-      const demat = { format: 'Demat CAS (NSDL / CDSL)', txns: [], warnings: [], skipped: 0,
-        prices: [{ isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: '2026-11-15', qty: 100 * QTY_SCALE, demat: true }] };
-      expect(units(at(at(withMember(), 'h.xlsx', etf(100)), 'cas.pdf', demat, ''))).toBe(100 * QTY_SCALE);
-      expect(units(at(at(withMember(), 'cas.pdf', demat, ''), 'h.xlsx', etf(100)))).toBe(100 * QTY_SCALE);
+    it('a demat CAS listing the ETF the workbook lists, on the same date, counts it once in either order', () => {
+      const demat = (date: string) => ({ format: 'Demat CAS (NSDL / CDSL)', txns: [], warnings: [], skipped: 0,
+        prices: [{ isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: date, qty: 100 * QTY_SCALE, demat: true }] });
+      expect(units(at(at(withMember(), 'h.xlsx', etf(100)), 'cas.pdf', demat('2026-11-22'), ''))).toBe(100 * QTY_SCALE);
+      expect(units(at(at(withMember(), 'cas.pdf', demat('2026-11-22'), ''), 'h.xlsx', etf(100)))).toBe(100 * QTY_SCALE);
+      // An earlier CAS: units the file guesses were bought after it explain none of it (they may sit at another broker).
+      expect(units(at(at(withMember(), 'cas.pdf', demat('2026-11-15'), ''), 'h.xlsx', etf(100)))).toBe(200 * QTY_SCALE);
     });
 
     it('a tradebook of part of the units and the workbook give the same count in either order', () => {

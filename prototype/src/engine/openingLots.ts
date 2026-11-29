@@ -485,9 +485,6 @@ const isFolio = (t: Txn) => t.source.startsWith('Mutual fund CAS') || t.source.s
  * (ids `member|isin|opening|importId`) are dropped, older statements' too, and replaced by one guessed lot of the
  * difference. Everything else held then counts: trades, holdings-file lots, other files' guessed lots.
  */
-/** A lot a holdings file filled in: its date is a guess (the day before the history), so it was held on any snapshot's date. */
-const isFillIn = (t: Txn) => t.id.includes('|opening-');
-
 function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate): Txn[] {
   const snaps = positions.filter((p) => isSnapshot(p) && p.qty > 0);
   if (!snaps.length) return txns;
@@ -505,7 +502,7 @@ function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate): T
   for (const p of snaps) {
     const ref = p.asOf ?? asOf;
     const explained = rest
-      .filter((t) => t.memberId === p.memberId && t.isin === p.isin && (t.date <= ref || isFillIn(t)) && (isDematSnapshot(p) ? !isFolio(t) : isFolio(t)))
+      .filter((t) => t.memberId === p.memberId && t.isin === p.isin && t.date <= ref && (isDematSnapshot(p) ? !isFolio(t) : isFolio(t)))
       .reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0);
     const keep = p.qty - Math.max(0, explained);
     const lot = saved.get(p);

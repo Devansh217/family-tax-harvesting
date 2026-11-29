@@ -130,7 +130,14 @@ describe('a demat CAS on top of broker files', () => {
     expect(held(out)).toBe(q(63));
   });
 
-  it('keeps the units only the CAS shows (shares at a second broker), at the saved cost', () => {
+  it('a later holdings file never replaces an earlier CAS lot: only units dated on or before the CAS explain it', () => {
+    // The CAS (1 Nov) shows 100 at another broker; a holdings file of 22 Nov lists 100 more bought after it, with no history.
+    const out = effectiveTxns([casLot(100)], [pos(100, undefined, undefined, { asOf: ASOF }), casPos(100)], ASOF);
+    expect(casUnits(out)).toBe(q(100));
+    expect(held(out)).toBe(q(200));
+  });
+
+    it('keeps the units only the CAS shows (shares at a second broker), at the saved cost', () => {
     const out = effectiveTxns([trade('buy', '2024-01-10', 40, 1000), casLot(100)], [casPos(100)], ASOF);
     expect(out.find((t) => t.account === 'Demat (CAS)')).toMatchObject({ qty: q(60), amount: rs(30_000), estimated: true });
   });
