@@ -68,12 +68,16 @@ export function lotTaxType(sec: Pick<Security, 'taxType'>, buyDate: ISODate, r: 
 
 /** Months to become long-term, or null when the type is never long-term (slab-taxed whatever the holding). */
 export function longTermMonthsFor(t: TaxType, listed: boolean, r: TaxRules): number | null {
-  // `check` (type not yet known) is taxed as slab. Its term uses the longer period an unlisted non-equity fund would
-  // have, so it is never shown as long-term early; listed ones (ETFs) are long-term after 12 months either way.
-  if (t === 'equity') return r.longTermMonths;
-  if (t === 'check') return listed ? r.longTermMonths : r.otherLongTermMonths;
+  // `check` (type not yet known) gets the equity holding period for sales, so their terms match the broker's Tax P&L
+  // (a mismatch books a broker adjustment as equity); its gains are still taxed as slab. Held lots use shownLongTermMonths.
+  if (t === 'equity' || t === 'check') return r.longTermMonths;
   if (t === 'other_lt') return listed ? r.longTermMonths : r.otherLongTermMonths;
   return null;
+}
+
+/** Months shown for a held lot: an unlisted `check` fund takes the longer non-equity period, so it is never shown as long-term early. */
+export function shownLongTermMonths(t: TaxType, listed: boolean, r: TaxRules): number | null {
+  return t === 'check' && !listed ? r.otherLongTermMonths : longTermMonthsFor(t, listed, r);
 }
 
 const bucketOf = (x: Pick<Realised, 'taxType' | 'term'>): keyof GainBuckets =>

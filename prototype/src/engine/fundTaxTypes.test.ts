@@ -4,7 +4,8 @@ import overrides from './fund-overrides.json';
 import { buildLedger } from './ledger';
 import { newlyKnownFunds, withFunds, type FundsFile } from './market';
 import { FY_2026_27 as R } from './rules';
-import { longTermMonthsFor, normalIncomeOf, taxForYear, type GainBuckets } from './tax';
+import { longTermMonthsFor, normalIncomeOf, shownLongTermMonths, taxForYear, type GainBuckets } from './tax';
+import { computeFamily, type FamilyState } from './family';
 import { QTY_SCALE, type Member, type Security } from './types';
 
 // D1a (#40): category defaults, curated overrides and the unlisted `check` term.
@@ -94,9 +95,27 @@ describe('§2 domestic funds of funds', () => {
 });
 
 describe('§7 unlisted funds whose type is not known yet', () => {
-  it('become long-term after 24 months, listed ones after 12', () => {
-    expect(longTermMonthsFor('check', false, R)).toBe(24);
-    expect(longTermMonthsFor('check', true, R)).toBe(12);
+  const rs = (n: number) => Math.round(n * 100);
+  const me: Member = { id: 'a', name: 'T', relation: 'self', age: 40, regime: 'new', type: 'person', income: [{ kind: 'salary', amount: rs(20_00_000), from: 'manual' }] };
+  const sec: Security = { isin: 'INF000BAF001', name: 'Example Balanced Advantage Fund', taxType: 'check', listed: false, price: rs(150) };
+  const buy = { id: 'b', memberId: 'a', isin: sec.isin, date: '2025-02-01', side: 'buy' as const, qty: 1000 * QTY_SCALE, amount: rs(1_00_000), source: 't', account: 'Z' };
+
+  it('show a held lot as long-term after 24 months, listed ones after 12', () => {
+    expect(shownLongTermMonths('check', false, R)).toBe(24);
+    expect(shownLongTermMonths('check', true, R)).toBe(12);
+    const fam = computeFamily({ members: [me], securities: [sec], txns: [buy], positions: [] } as unknown as FamilyState, '2026-11-29', R);
+    expect(fam.members[0]!.holdings[0]!.lots[0]).toMatchObject({ term: 'st', longTermOn: '2027-02-02' });
+  });
+
+  it("a sale still matches the broker's Tax P&L as before: no adjustment, taxed at slab", () => {
+    // Held 18 months: the broker calls it long-term. The sale must keep the 12-month term, or the match books a
+    // long-term equity adjustment that moves the gain out of slab (₹13,000 tax would become ₹0).
+    expect(longTermMonthsFor('check', false, R)).toBe(12);
+    const sell = { ...buy, id: 's', date: '2026-08-01', side: 'sell' as const, amount: rs(1_50_000) };
+    const pnl = { memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: 0, mfLongTerm: rs(50_000) } };
+    const fam = computeFamily({ members: [me], securities: [sec], txns: [buy, sell], positions: [], brokerSummaries: [pnl] } as unknown as FamilyState, '2026-11-29', R);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.members[0]!.year.buckets).toMatchObject({ slab: rs(50_000), equityLt: 0 });
   });
 });
 

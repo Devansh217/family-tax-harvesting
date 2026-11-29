@@ -64,7 +64,7 @@ Name words, as one explicit list each in `categories.ts`:
 - **Equity index words** (Nifty, Sensex, BSE) or "arbitrage" next to a debt word: the fund stays `check`. So does a name with both a debt and a commodity word.
 - Tests use real public AMFI names for each case, including an "Income Plus Arbitrage" FoF and a G-Sec 70:30 equity index fund, both staying `check`.
 
-Saved families: a fund that moves from `check` to `other_lt` or `slab` changes from "slab, no moves" to its true type. It never yields `equity`. This is a correction, and the computed tax can go **up**: today a low-income member's `check` gain sits in the slab bucket and the rebate cancels it; as `other_lt` it gets no rebate. GUARDRAILS §3 asks for "the same or better"; here the honest figure is the better one. The member page says so the first time: "We now know how 2 funds are taxed. Your tax figures may change."
+Saved families: a fund that moves from `check` to `other_lt` or `slab` changes from "slab, no moves" to its true type. It never yields `equity`. This is a correction, and the computed tax can go **up**: today a low-income member's `check` gain sits in the slab bucket and the rebate cancels it; as `other_lt` it gets no rebate. GUARDRAILS §3 asks for "the same or better"; here the honest figure is the better one. The member page says so the first time: "We now work out how these 2 funds are taxed." It adds that this is an estimate, and that figures may have changed for anyone who used the app before 30 Nov 2026 (the notice also shows for families imported later, so it cannot say "until now" outright).
 
 The gold and silver FoF default (and the existing `other_lt` rule for overseas FoFs, already on `main`) gives 12.5% after 24 months to lots bought Apr 2023 to Mar 2025. That depends on CA question 25 (is specified-fund status tested at sale?). If the CA says no, those lots are `slab` and `lotTaxType` gains a second date window. D1a can build the rule now; the CA answer may add that window later.
 
@@ -161,7 +161,9 @@ Calls made while building, all toward fewer applied types except the first:
 - **An overseas word and a debt word together stay `check`**, like a commodity word and a debt word.
 - **Domestic FoFs with multi, hybrid, dynamic, asset allocation, equity or arbitrage in the name stay `check`**, whatever else they say.
 - **Stale** means read 12 or more calendar months ago (`overrideIsStale`), since `read` holds only the month.
-- **The notice** is shown once per device (dismissed funds are kept as short hashes in `localStorage`, never ISINs), so the saved family's shape does not change. It names funds held or sold this tax year.
+- **The notice** is shown once per member on each device. Dismissed member and fund pairs are kept as short hashes in `localStorage`, so the saved family's shape does not change. The hashes are not secret: public ISINs could be hashed to match them. It names funds held or sold this tax year.
+- **Sales of `check` funds keep the 12-month term.** Only held lots show the 24-month date (`shownLongTermMonths`). Giving sales 24 months too broke the match with the broker's Tax P&L: an 18-month sale the broker calls long-term booked a long-term equity adjustment and took the gain out of slab (guardrail review, PR #94). The old mismatch the other way round, a `check` fund the broker calls short-term after 12 months, is still there (issue to follow).
+- **Regular-plan funds that become `slab`** (debt index funds, debt and Bharat Bond FoFs) can now get switch-to-direct moves, which they could not get as `check`.
 - **Held-back equity moves** for a family pick that contradicts a curated entry moved to D1b (#91), with the row that explains them.
 - Against AMFI's NAVAll of 29 Nov 2026 the new rules move 505 plan options out of `check`: 330 to slab, 175 to Long-term 12.5%, none to equity.
 
