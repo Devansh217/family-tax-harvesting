@@ -4,7 +4,7 @@ import type { DatedMove, PlannedSale } from './engine/family';
 import type { ConfirmedSip } from './engine/sips';
 import type { Snapshot } from './ui/market';
 import type { RecommendationRecord } from './engine/records';
-import { isHoldingsFileRow, normAccount } from './engine/openingLots';
+import { isHoldingsFileFund, isHoldingsFileRow, normAccount } from './engine/openingLots';
 import { accountKey, newestEvidence } from './engine/freshness';
 import { todayISO } from './engine/dates';
 import { FY_2026_27 } from './engine/rules';
@@ -282,14 +282,14 @@ export function applyImport(state: AppState, memberId: string, fileName: string,
       // A holdings file is kept per import: the engine picks the newest per account (`countingPositions`), so an older
       // file, another account's file or removing the newest file never drops shares still held. Only the same file
       // downloaded again (same account and date) replaces it.
-      const replaces = isHoldingsFileRow(source, isin)
+      const replaces = isHoldingsFileRow(source, isin) || isHoldingsFileFund(source, isin)
         ? (x: Position) => x.source === source && normAccount(x.account) === normAccount(opts.account) && x.asOf === p.priceDate
         : (x: Position) => x.source === source || (!!p.demat && x.source.startsWith('Combined CAS'));
       s.positions = s.positions.filter((x) => !(x.memberId === memberId && x.isin === isin && replaces(x)));
       s.positions.push({
         memberId, isin, qty: p.qty, ltQty: p.ltQty, asOf: p.priceDate, source, importId,
         ...(p.cost != null ? { cost: p.cost } : {}), account: opts.account ?? '',
-        ...(isHoldingsFileRow(r.format, isin) ? { canTrim: !!p.priceDate && fileComplete } : {}),
+        ...(isHoldingsFileRow(r.format, isin) || isHoldingsFileFund(r.format, isin) ? { canTrim: !!p.priceDate && fileComplete } : {}),
       });
     }
     const hasHistory = s.txns.some((t) => t.memberId === memberId && t.isin === isin && (t.account ?? '') === (opts.account ?? ''));
