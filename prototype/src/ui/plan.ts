@@ -26,7 +26,7 @@ export const nameList = (names: string[]) => (names.length < 2 ? names.join('') 
  * season", built from their records, so they stay counted after the next import sells the units and the move is gone.
  */
 export function planView(fam: Pick<FamilyView, 'moves' | 'rules'>, records: RecommendationRecord[]) {
-  // Placement moves have their own section ("Holding in another name"), so they stay out of these lists and counts.
+  // Placement moves have their own section ("Gifts to family who pay less tax"), so they stay out of these lists and counts.
   const done = doneThisSeason(records, fam.rules).filter((d) => !isPlacement(d.move)).map((d) => ({
     ...d, label: d.detected ? 'Done, seen in your statement' : 'Marked done',
   }));

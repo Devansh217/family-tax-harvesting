@@ -52,8 +52,8 @@ const rupeesOk = (x: string, min: number) => x.trim() !== '' && Number.isFinite(
 
 /**
  * Monthly investing (spec D1). While a guess is unconfirmed: "You invest about … a month. Right?" Yes confirms the
- * guesses not yet confirmed; Change edits every row. Otherwise "Change monthly investing" (or "Add monthly investing"
- * when there is none) opens the same editor, where a SIP the files don't show can be added in a fund the member holds.
+ * guesses not yet confirmed; Change edits every row. Otherwise "Change your SIPs" (or "Add your SIPs" when there
+ * is none, with a line on why SIPs matter here) opens the same editor, where a SIP the files don't show can be added in a fund the member holds.
  */
 function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed: boolean }) {
   const { state, fam, update, asOf, nameOf } = useApp();
@@ -77,12 +77,15 @@ function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed:
   const close = () => { setEditing(false); setDraft({}); setAdded([]); };
   if (!unconfirmed && !editing && rows.length === 0 && canAdd.length === 0) return null;
   return (
-    <div className={unconfirmed || editing ? 'sheet pad stack' : 'row'}>
+    <div className={unconfirmed || editing ? 'sheet pad stack' : 'stack'} style={unconfirmed || editing ? undefined : { gap: 8, alignItems: 'flex-start' }}>
       {unconfirmed && <p>{`You invest about ${inrShort(sum)} a month. Right?`}</p>}
+      {!editing && !unconfirmed && (
+        <p className="small muted" style={{ maxWidth: '72ch' }}>Monthly SIPs are the easiest money to move: the next one can start in another name, with nothing to sell.</p>
+      )}
       {!editing && (
         <div className="row" style={{ gap: 8 }}>
           {unconfirmed && <button className="btn" type="button" onClick={() => confirm(rows.filter((r) => !r.confirmed).map((r) => ({ memberId: r.memberId, isin: r.isin, monthly: r.guessed, confirmedAt: asOf })))}>Yes</button>}
-          <button className="btn" type="button" onClick={() => setEditing(true)}>{unconfirmed ? 'Change' : rows.length > 0 ? 'Change monthly investing' : 'Add monthly investing'}</button>
+          <button className="btn" type="button" onClick={() => setEditing(true)}>{unconfirmed ? 'Change' : rows.length > 0 ? 'Change your SIPs' : 'Add your SIPs'}</button>
         </div>
       )}
       {editing && (
@@ -198,7 +201,7 @@ function PlacementRow({ move }: { move: PlacementMove }) {
 }
 
 /**
- * The Plan's "Holding in another name": placement moves (spec 2026-11-24 §5.4), biggest saving first. They stay out
+ * The Plan's "Gifts to family who pay less tax": placement moves (spec 2026-11-24 §5.4), biggest saving first. They stay out
  * of the season lists and headline. Each is recorded as shown the first time, for real families once the funds file
  * has settled, as App does for the season's moves.
  */
@@ -219,14 +222,15 @@ export function Placement() {
   if (!hasMoney) return null;
   return (
     <section className="stack" aria-labelledby="placement-h">
-      <h2 id="placement-h">Holding in another name</h2>
+      <h2 id="placement-h">Gifts to family who pay less tax</h2>
+      <p className="small muted" style={{ maxWidth: '72ch' }}>Money in the name of someone who pays less tax is taxed at their rate, so a gift to them can lower the family's tax. Savings are estimates.</p>
       <SipEditor guesses={view.sipGuesses} unconfirmed={view.unconfirmed} />
       {moves.length > 0 && <div className="sheet">{moves.map((m) => <PlacementRow key={m.id} move={m} />)}</div>}
       {moves.length === 0 && !view.unconfirmed && view.missingIncome.length === 0 && (
-        <p className="small muted">Nothing to move to another name this season.</p>
+        <p className="small muted">No gift to suggest this season.</p>
       )}
       {view.clubbedLeftOut.length > 0 && (
-        <p className="small muted" style={{ maxWidth: '72ch' }}>{`Not suggested for ${nameList(view.clubbedLeftOut.map(nameOf))}: money you give them is still taxed as yours.`}</p>
+        <p className="small muted" style={{ maxWidth: '72ch' }}>{`Not suggested for ${nameList(view.clubbedLeftOut.map(nameOf))}: income on money you give them is still taxed as yours.`}</p>
       )}
       {view.missingIncome.map((id) => (
         <p key={id} className="small"><a href={`#member-${id}`}>{view.missingGiverIncome.includes(id)
