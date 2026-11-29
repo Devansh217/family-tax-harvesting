@@ -193,7 +193,7 @@ describe('a demat CAS on top of broker files', () => {
     expect(angelUnits(effectiveTxns([coin, angelLot(50)], [angelPos(50)], ASOF))).toBe(q(50));
   });
 
-  it("a broker holdings file's fund rows are the same snapshot, and its share rows are not", () => {
+  it("a broker holdings file's fund rows count less the folio units a fund CAS explains", () => {
     const angelLot = (units: number) => trade('buy', '2025-10-22', units, 50, { id: `a|X|opening|ang1`, account: 'Angel One', estimated: true, source: 'Opening balance (estimated date)' });
     const angelPos = (units: number): HeldPosition => ({ memberId: 'a', isin: 'X', account: 'Angel One', qty: q(units), asOf: CAS_DATE, source: 'Broker holdings · Angel One', importId: 'ang1' });
     const folio = (units: number) => trade('buy', '2023-04-10', units, 40, { account: 'Folio 1881', source: 'Mutual fund CAS (CAMS / KFintech)' });
@@ -202,9 +202,9 @@ describe('a demat CAS on top of broker files', () => {
     const fundPos = (units: number) => ({ ...angelPos(units), isin: 'INF000A01AB1' });
     expect(angelUnits(effectiveTxns(fund([folio(100), angelLot(100)]), [fundPos(100)], ASOF))).toBe(0);
     expect(angelUnits(effectiveTxns(fund([folio(40), angelLot(100)]), [fundPos(100)], ASOF))).toBe(q(60));
-    // A share row decides the account like a Zerodha file instead: its units are filled in from the file.
+    // Share and fund rows both decide the account like a Zerodha file: the fund's folio units are taken off first.
     expect(decidingFiles([angelPos(100)]).get('a|angel one')).toMatchObject({ importId: 'ang1' });
-    expect(decidingFiles([fundPos(100)]).size).toBe(0);
+    expect(decidingFiles([fundPos(100)]).get('a|angel one')).toMatchObject({ importId: 'ang1' });
   });
 
   it('leaves a CAS lot alone when nothing else holds that security', () => {

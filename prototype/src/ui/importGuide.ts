@@ -2,7 +2,7 @@ import { addMonths } from '../engine/dates';
 import { countingSummaries, giverOf, isPlacement, type FamilyView } from '../engine/family';
 import { accountKey, isOld, newestEvidence } from '../engine/freshness';
 import { isShareIsin } from '../engine/isin';
-import { APPROX_MARGIN, decidingFiles, HOLDINGS_FILE_PREFIX, isTradebook, normAccount, isHoldingsFileRow, type DecidingFile } from '../engine/openingLots';
+import { APPROX_MARGIN, countingPositions, decidingFiles, HOLDINGS_FILE_PREFIX, isTradebook, normAccount, isHoldingsFileRow, type DecidingFile } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import type { ParseResult } from '../parsers';
 import { DEMAT_SNAPSHOT_SOURCE, importAddedNothing, importTxnIds, type AppState, type ImportOptions } from '../store';
@@ -284,7 +284,7 @@ function angelSteps(c: Ctx): Draft[] {
   const where = 'Open "Your Holding Details" with its password, save a copy as .xlsx, import the copy.';
   const unlocks = "What's held today, long-term units and average cost: enough for a first plan.";
   const holdings: Draft = asOf
-    ? { kind: 'holdings', status: 'done', title: 'Holdings file', where, unlocks, asOf, doneLine: holdingsLine(fam, 'Angel One', asOf, [...(file?.positions ?? []), ...held.filter((p) => isFund(p.isin))]) }
+    ? { kind: 'holdings', status: 'done', title: 'Holdings file', where, unlocks, asOf, doneLine: holdingsLine(fam, 'Angel One', asOf, file?.positions ?? held.filter((p) => p.asOf === asOf)) }
     : oldFunds.length
       // Saved with only the file's funds read: its shares are read now, so the file is asked for again.
       ? { kind: 'holdings', status: 'open', refresh: true, title: 'Holdings file: add again', where, doneLine: 'Funds read',
@@ -440,7 +440,7 @@ function undatedUnits(fam: FamilyView, positions: GuideState['positions'], membe
     for (const l of h.lots) if (!l.certain) addTo(l.account, h.isin, l.value ?? 0);
   }
   const rows = new Map<string, { account: string | undefined; isin: string; qty: number }>();
-  for (const p of positions) {
+  for (const p of countingPositions(positions)) {
     if (p.memberId !== memberId || p.qty == null) continue;
     const k = `${normAccount(p.account)}|${p.isin}`;
     if (p.qty > (rows.get(k)?.qty ?? -1)) rows.set(k, { account: p.account, isin: p.isin, qty: p.qty });
@@ -466,7 +466,7 @@ function coveredBySteps(g: PlanGap, undated: Undated, refs: AccountRef[]): boole
 /** Value of the units of one kind this member's holdings rows show that no lot explains (as `planGaps` values them). */
 function unexplainedOfKind(fam: FamilyView, positions: GuideState['positions'], memberId: string, fund: boolean): Paise {
   const missing = new Map<string, number>();
-  for (const p of positions) {
+  for (const p of countingPositions(positions)) {
     if (p.memberId !== memberId || p.qty == null || isFund(p.isin) !== fund) continue;
     missing.set(p.isin, Math.max(missing.get(p.isin) ?? 0, p.qty));
   }

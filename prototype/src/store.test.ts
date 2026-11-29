@@ -575,6 +575,49 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     });
   });
 
+  describe('fund rows as holdings-file rows (guardrail review of #81, round 2)', () => {
+    const ETF = 'INF000E01ET1';
+    const FUND = 'INF000A01AB1';
+    const etf = (units: number, date = '2026-11-22') => ({ ...angel, prices: [angel.prices[0]!, { isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: date, qty: units * QTY_SCALE, cost: units * 200_00 }] });
+    const units = (s: AppState, isin = ETF) => fam(s).members[0]!.holdings.find((h) => h.isin === isin)?.lots.reduce((a, l) => a + l.qty, 0) ?? 0;
+
+    it('a demat CAS listing the ETF the workbook lists counts it once', () => {
+      const demat = { format: 'Demat CAS (NSDL / CDSL)', txns: [], warnings: [], skipped: 0,
+        prices: [{ isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: '2026-11-15', qty: 100 * QTY_SCALE, demat: true }] };
+      expect(units(at(at(withMember(), 'h.xlsx', etf(100)), 'cas.pdf', demat, ''))).toBe(100 * QTY_SCALE);
+      expect(units(at(at(withMember(), 'cas.pdf', demat, ''), 'h.xlsx', etf(100)))).toBe(100 * QTY_SCALE);
+    });
+
+    it('a tradebook of part of the units and the workbook give the same count in either order', () => {
+      const a = at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 60)), 'h.xlsx', etf(100));
+      const b = at(at(withMember(), 'h.xlsx', etf(100)), 'tb.xlsx', oldBuy(ETF, 60));
+      expect(units(a)).toBe(100 * QTY_SCALE);
+      expect(units(b)).toBe(100 * QTY_SCALE);
+    });
+
+    it('removing the older workbook keeps the funds the newer one lists', () => {
+      const older = { ...angel, prices: angel.prices.map((p) => ({ ...p, priceDate: '2026-10-01' })) };
+      const s = at(at(withMember(), 'old.xlsx', older), 'h.xlsx', angel);
+      const oldId = s.positions.find((p) => p.asOf === '2026-10-01')!.importId!;
+      expect(units(removeImport(s, oldId), FUND)).toBe(100 * QTY_SCALE);
+    });
+
+    it('a fund the newer workbook no longer lists is no longer held', () => {
+      const older = { ...angel, prices: angel.prices.map((p) => ({ ...p, priceDate: '2026-10-01' })) };
+      const newer = { ...angel, prices: angel.prices.filter((p) => p.isin !== FUND) };
+      expect(units(at(at(withMember(), 'old.xlsx', older), 'h.xlsx', newer), FUND)).toBe(0);
+      expect(units(at(at(withMember(), 'h.xlsx', newer), 'old.xlsx', older), FUND)).toBe(0);
+    });
+
+    it('a fund CAS folio and the workbook count the fund once, and only the rest is guessed', () => {
+      const cas = { ...oldBuy(FUND, 60, 'Folio 1/1'), format: 'Mutual fund CAS (CAMS / KFintech)' };
+      const s = at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.xlsx', angel);
+      const lots = fam(s).members[0]!.holdings.find((h) => h.isin === FUND)!.lots;
+      expect(lots.reduce((a, l) => a + l.qty, 0)).toBe(100 * QTY_SCALE);
+      expect(lots.filter((l) => !l.certain).reduce((a, l) => a + l.qty, 0)).toBe(40 * QTY_SCALE);
+    });
+  });
+
   it('a gold bond named only by its exchange symbol gets tax type check and no moves (guardrail review, round 1)', () => {
     const read = readHoldings([{ sheet: '', rows: [
       ['Holdings as on 22-11-2026'],
