@@ -143,9 +143,10 @@ export function effectiveTxnsWithNotes(
   const fills = counting.filter((p) => p.qty > 0 && (isHoldingsFile(p) || (p.cost != null && p.ltQty != null)));
   const holdingKey = (memberId: string, isin: string, account?: string) => `${memberId}|${isin}|${normAccount(account)}`;
   const replaced = new Set(fills.map((p) => holdingKey(p.memberId, p.isin, p.account)));
-  const holdingsImports = new Set(positions.filter((p) => isHoldingsFile(p) && p.importId).map((p) => p.importId!));
-  const savedByHoldingsFile = (t: Txn) => [...holdingsImports].some((id) => t.id === `${t.memberId}|${t.isin}|opening|${id}`);
-  out = out.filter((t) => !(t.estimated && (replaced.has(holdingKey(t.memberId, t.isin, t.account)) || savedByHoldingsFile(t))));
+  // A guessed lot a holdings file's own share row saved goes: that row fills itself in. Its fund rows are a fund
+  // snapshot (`withSnapshots`), which keeps their saved lot, so a guessed lot saved for a fund row stays.
+  const savedByHoldingsRow = new Set(positions.filter((p) => isHoldingsFile(p) && p.importId).map((p) => `${p.memberId}|${p.isin}|opening|${p.importId}`));
+  out = out.filter((t) => !(t.estimated && (replaced.has(holdingKey(t.memberId, t.isin, t.account)) || savedByHoldingsRow.has(t.id))));
 
   const prices = new Map(securities.map((x) => [x.isin, x.price]));
   const added: Txn[] = [];
@@ -157,7 +158,7 @@ export function effectiveTxnsWithNotes(
     if (r.corporateAction) corporateActions.push({ memberId: p.memberId, isin: p.isin, account: p.account ?? '', kind: r.corporateAction });
   }
   const filled = added.length ? [...out, ...added] : out;
-  const { left, trimmed, staleFiles } = unitsThatLeft(out, filled, files);
+  const { left, trimmed, staleFiles } = unitsThatLeft(out, filled, files, positions);
   return { txns: withSnapshots(left.length ? [...filled, ...left] : filled, positions, asOf), trimmed, staleFiles, corporateActions };
 }
 
@@ -349,7 +350,7 @@ export const UNSETTLED_DAYS = 3;
  * settled into it (`UNSETTLED_DAYS`). `trades` are the imported transactions (to
  * find the account's last trade), `held` the same plus the units filled in from holdings files.
  */
-function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFile>) {
+function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFile>, positions: HeldPosition[]) {
   const left: Txn[] = [];
   const trimmed: TrimNote[] = [];
   const staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }> = [];
@@ -382,7 +383,10 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
       recent.set(k, (recent.get(k) ?? 0) + t.qty);
     }
     const isins: string[] = [];
+    // The file's fund rows are a fund snapshot (`withSnapshots` decides those units), never this account's units.
+    const snapshotFunds = new Set(positions.filter((p) => isFundSnapshot(p) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === f.importId).map((p) => p.isin));
     for (const [isin, byLabel] of units) {
+      if (snapshotFunds.has(isin)) continue;
       const listed = f.positions.filter((p) => p.isin === isin).reduce((a, p) => a + p.qty, 0);
       // Per label: the ledger keeps one queue each, so a label with more sold than bought holds nothing to net off.
       let extra = [...byLabel.values()].reduce((a, u) => a + Math.max(0, u.qty), 0) - listed;

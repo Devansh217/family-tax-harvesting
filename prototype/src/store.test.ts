@@ -531,6 +531,13 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     expect(units(at(at(withMember(), 'h.xlsx', angel), 'cas.pdf', cas, 'Folio 1/1'))).toBe(100 * QTY_SCALE);
   });
 
+  it('a fund in a file that also lists shares is kept as held, from the guessed buy date', () => {
+    const s = at(withMember(), 'h.xlsx', angel);
+    const fund = fam(s).members[0]!.holdings.find((h) => h.isin === 'INF000A01AB1');
+    expect(fund?.lots.reduce((a, l) => a + l.qty, 0)).toBe(100 * QTY_SCALE);
+    expect(fund!.lots.every((l) => !l.certain)).toBe(true);
+  });
+
   it('a gold bond named only by its exchange symbol gets tax type check and no moves (guardrail review, round 1)', () => {
     const read = readHoldings([{ sheet: '', rows: [
       ['Holdings as on 22-11-2026'],
