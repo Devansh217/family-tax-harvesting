@@ -538,6 +538,43 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     expect(fund!.lots.every((l) => !l.certain)).toBe(true);
   });
 
+  describe('fund rows and the account trim (guardrail review of #81)', () => {
+    const ETF = 'INF000E01ET1';
+    const etf = (units: number, date = '2026-11-22') => ({ ...angel, prices: [angel.prices[0]!, { isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: date, qty: units * QTY_SCALE, cost: units * 200_00 }] });
+    const units = (s: AppState, isin = ETF) => fam(s).members[0]!.holdings.find((h) => h.isin === isin)?.lots.reduce((a, l) => a + l.qty, 0) ?? 0;
+    const lotsOf = (s: AppState, isin = ETF) => fam(s).members[0]!.holdings.find((h) => h.isin === isin)?.lots ?? [];
+
+    it('units a tradebook bought that the file no longer lists still leave the account, and no move uses them', () => {
+      const s = at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 200)), 'h.xlsx', etf(100));
+      expect(units(s)).toBe(100 * QTY_SCALE);
+      expect(fam(s).moves.filter((m) => 'isin' in m && m.isin === ETF).every((m) => m.qty <= 100 * QTY_SCALE)).toBe(true);
+    });
+
+    it('the file and a tradebook of the same units give the same dated units in either order', () => {
+      const a = at(at(withMember(), 'h.xlsx', etf(100)), 'tb.xlsx', oldBuy(ETF, 100));
+      const b = at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 100)), 'h.xlsx', etf(100));
+      expect(units(a)).toBe(100 * QTY_SCALE);
+      expect(units(b)).toBe(100 * QTY_SCALE);
+      expect(lotsOf(a).map((l) => l.certain)).toEqual(lotsOf(b).map((l) => l.certain));
+      expect(lotsOf(a).every((l) => l.certain)).toBe(true);
+    });
+
+    it('a saved Angel One fund statement and the workbook listing the same fund count it once', () => {
+      const old = { format: 'Angel One fund holdings', txns: [], warnings: [], skipped: 0, prices: [angel.prices[2]!] };
+      for (const s of [at(at(withMember(), 'f.xlsx', old, ''), 'h.xlsx', angel), at(at(withMember(), 'h.xlsx', angel), 'f.xlsx', old, '')]) {
+        expect(units(s, 'INF000A01AB1')).toBe(100 * QTY_SCALE);
+      }
+    });
+
+    it('two workbooks of one account: the newer file decides the funds, whichever was imported last', () => {
+      const older = { ...angel, prices: angel.prices.map((p) => ({ ...p, priceDate: '2026-10-01', ...(p.isin === 'INF000A01AB1' ? { qty: 80 * QTY_SCALE } : {}) })) };
+      const inOrder = at(at(withMember(), 'old.xlsx', older), 'h.xlsx', angel);
+      const outOfOrder = at(at(withMember(), 'h.xlsx', angel), 'old.xlsx', older);
+      expect(units(inOrder, 'INF000A01AB1')).toBe(100 * QTY_SCALE);
+      expect(units(outOfOrder, 'INF000A01AB1')).toBe(100 * QTY_SCALE);
+    });
+  });
+
   it('a gold bond named only by its exchange symbol gets tax type check and no moves (guardrail review, round 1)', () => {
     const read = readHoldings([{ sheet: '', rows: [
       ['Holdings as on 22-11-2026'],
