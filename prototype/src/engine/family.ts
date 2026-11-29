@@ -205,6 +205,18 @@ export const isMarked = (m: Move) => !!(m.oldData || m.roomMayBeSmaller);
 export const taxFreeGainOf = (m: Move): Paise =>
   m.kind === 'harvest_gain' || m.kind === 'gift' ? m.gain : m.kind === 'switch_direct' ? m.taxFreeGain ?? 0 : 0;
 
+/**
+ * A regular-plan equity fund whose units have only guessed buy dates, so it gets no switch move ("Known lots only").
+ * The fee saving needs no dates; the tax is shown both ways, with the guessed lots as long-term and as short-term
+ * (dated lots keep their own term), after the tax-free room left. Never dated, never detected as done, never in the season's figures.
+ */
+export interface UndatedSwitch {
+  memberId: string; isin: string; name: string; account: string; toIsin?: string;
+  qty: Qty; value: Paise; gain: Paise; feeSavedPerYear: Paise; taxIfLongTerm: Paise; taxIfShortTerm: Paise;
+  /** Some lot is at a gain (the net `gain` can be a loss while a dated lot still owes tax). */
+  atGain: boolean;
+}
+
 export interface HoldingsNotes {
   trimmed: TrimNote[];
   staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>;
@@ -239,6 +251,8 @@ export interface FamilyView {
   oldAccounts: Array<{ memberId: string; account: string; newest: ISODate }>;
   /** Each member whose room a move uses while that room rests on old data (`roomMayBeSmaller`), in move order. */
   oldRoom: Array<{ memberId: string; since: ISODate }>;
+  /** Regular-plan funds with guessed buy dates: a switch to direct shown with the tax both ways, never a move (#82). */
+  undatedSwitches: UndatedSwitch[];
   /** The saved positions that count (`countingPositions`): older holdings files of an account with a newer one left out. */
   positions: HeldPosition[];
   /** The date of the oldest tradebook trade, per `${memberId}|${normAccount(account)}`. */
@@ -895,11 +909,48 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (!m.noRoom && m.roomMayBeSmaller && !oldRoom.some((o) => o.memberId === memberId)) oldRoom.push({ memberId, since: m.roomMayBeSmaller });
   }
 
+  const undatedSwitches: UndatedSwitch[] = [];
+  for (const v of views) {
+    for (const h of v.holdings) {
+      const sec = secs.get(h.isin)!;
+      if (h.price == null || sec.taxType !== 'equity' || !isRegular(sec) || needSoon(v.member.id, h.isin) || terGapFor(sec.category, sec.name) <= 0.1) continue;
+      for (const { account, lots } of queues(ledger, v.member.id, h.isin)) {
+        // From the first guessed lot on: the switch moves stop there (first in, first out sells it first), so dated
+        // units behind it get no move either and belong on the card.
+        const first = lots.findIndex((l) => l.estimated);
+        const guessed = first < 0 ? [] : lots.slice(first);
+        const qty = guessed.reduce((a, l) => a + l.qty, 0);
+        if (qty === 0) continue;
+        const value = valueOf(sec, qty);
+        const fee = feeSaved(sec, value);
+        if (fee < MIN_NET_SAVING) continue;
+        // One row per lot, through the one tax function: on top of booked, planned and this member's moves, after the
+        // tax-free room they leave, with the rebate and the ₹12 L line counted. Dated lots keep their real term; only
+        // the guessed ones are taken both ways, so a loss in one term never hides a gain in the other. Each card is
+        // worked out on its own.
+        const rowsAs = (guess: 'lt' | 'st') => guessed.map((l) => {
+          const proceeds = valueOf(sec, l.qty);
+          const gain = lotGain(l, l.qty, sec, rules);
+          const term = l.estimated ? guess : isLongTerm(l.date, saleDay, rules.longTermMonths) ? 'lt' as const : 'st' as const;
+          return { memberId: v.member.id, isin: h.isin, account, buyDate: l.date, sellDate: saleDay, qty: l.qty, proceeds, cost: proceeds - gain, gain, term, taxType: 'equity' as const };
+        });
+        const gain = rowsAs('lt').reduce((a, r) => a + r.gain, 0);
+        const base = summaryWith(v, []).tax;
+        const taxAs = (guess: 'lt' | 'st') => Math.max(0, summaryWith(v, rowsAs(guess)).tax - base);
+        undatedSwitches.push({
+          memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, gain, feeSavedPerYear: fee,
+          taxIfLongTerm: taxAs('lt'), taxIfShortTerm: taxAs('st'), atGain: rowsAs('lt').some((r) => r.gain > 0),
+          ...(state.funds && directTwin(sec, state.funds) ? { toIsin: directTwin(sec, state.funds) } : {}),
+        });
+      }
+    }
+  }
+
   const sum = (f: (v: MemberView) => number) => views.reduce((a, v) => a + f(v), 0);
   const later = moves.filter(isLaterBenefit);
   const now = moves.filter((m) => !isLaterBenefit(m));
   return {
-    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, booked, plannedRealised, securities: secs,
+    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, undatedSwitches, positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, booked, plannedRealised, securities: secs,
     totals: {
       freeRoom: sum((v) => v.plan.room.free),
       bonusFree: sum((v) => v.plan.bonus.free),

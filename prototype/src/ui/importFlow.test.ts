@@ -74,6 +74,93 @@ describe('direct vs regular from the ISIN (B4)', () => {
     expect(computeFamily(s, '2026-11-29', R).moves.some((m) => m.kind === 'switch_direct')).toBe(false);
   });
 
+  describe('a regular fund with guessed buy dates (#82)', () => {
+    const undated = (sheetRows = sheet) => {
+      const read = readHoldings([sheetRows]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const s = applyImport({ ...emptyState(), members: [member] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      return computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R);
+    };
+
+    it('gets no switch move, but a card with the fee saving and the tax both ways', () => {
+      const fam = undated();
+      expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(false);
+      expect(fam.undatedSwitches).toEqual([expect.objectContaining({ memberId: 'a', isin: 'INF000A01RG1', toIsin: 'INF000A01DG1', qty: q(1000), value: rs(1_80_000), gain: rs(80_000) })]);
+      const c = fam.undatedSwitches[0]!;
+      expect(c.feeSavedPerYear).toBe(rs(1_800)); // 1% of ₹1.8 lakh
+      expect(c.taxIfLongTerm).toBe(0); // inside the ₹1.25 lakh tax-free room
+      expect(c.taxIfShortTerm).toBe(Math.round(rs(80_000) * 0.2 * 1.04));
+      // The card never adds to the season's figures.
+      expect(fam.totals.taxFreeGains).toBe(0);
+      expect(fam.totals.laterSaving).toBe(0);
+    });
+
+    it('the tax both ways comes from the one tax function: a gain that crosses the ₹12 lakh line loses the rebate', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const near = { ...member, income: [{ kind: 'other' as const, amount: rs(11_50_000), from: 'manual' as const }] };
+      const s = applyImport({ ...emptyState(), members: [near] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      const c = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R).undatedSwitches[0]!;
+      // A flat rate on the ₹80,000 gain would show 0 long-term and ₹16,640 short-term: the lost rebate costs far more.
+      expect(c.taxIfLongTerm).toBeGreaterThan(0);
+      expect(c.taxIfShortTerm).toBeGreaterThan(Math.round(rs(80_000) * 0.2 * 1.04));
+    });
+
+    it('after 31 March, before the rules move on, the card still shows the tax (the sale is dated in the tax year, like moves)', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const s = applyImport({ ...emptyState(), members: [member] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      const c = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2027-04-02', R).undatedSwitches[0]!;
+      expect(c.taxIfShortTerm).toBeGreaterThan(0);
+    });
+
+    it('a dated fund gets the move and no card', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      let s: AppState = { ...emptyState(), members: [member] };
+      s = { ...s, txns: [{ id: 'b1', memberId: 'a', isin: 'INF000A01RG1', date: '2023-01-02', side: 'buy', qty: q(1000), amount: rs(1_00_000), source: 't', importId: 'i0', account: '' }] };
+      s = applyImport(s, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      const fam = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R);
+      expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(true);
+      expect(fam.undatedSwitches).toEqual([]);
+    });
+
+    describe('a guessed lot with dated units behind it: each lot keeps its own term (guardrail review of #83, round 3)', () => {
+      // A guessed lot of 1,000 units at ₹1 lakh, then a dated short-term buy of 1,000; the price is ₹80.
+      const mixed = (datedCost: number) => {
+        const s: AppState = {
+          ...emptyState(), members: [member],
+          securities: [{ isin: 'INF000A01RG1', name: 'Example Flexi Cap Fund', taxType: 'equity', listed: false, price: rs(80) }],
+          txns: [
+            { id: 'g1', memberId: 'a', isin: 'INF000A01RG1', date: '2025-10-29', side: 'buy', qty: q(1000), amount: rs(1_00_000), source: 't', importId: 'i0', account: '', estimated: true },
+            { id: 'd1', memberId: 'a', isin: 'INF000A01RG1', date: '2026-06-01', side: 'buy', qty: q(1000), amount: rs(datedCost), source: 't', importId: 'i0', account: '' },
+          ],
+        };
+        return computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R).undatedSwitches[0]!;
+      };
+
+      it('the dated short-term gain is taxed even when the guessed lot is long-term at a loss', () => {
+        const c = mixed(50_000);
+        // Long-term losses never offset short-term gains: the ₹30,000 dated gain is taxed at 20% plus cess.
+        expect(c.taxIfLongTerm).toBe(Math.round(rs(30_000) * 0.2 * 1.04));
+        expect(c.taxIfShortTerm).toBe(Math.round(rs(10_000) * 0.2 * 1.04));
+      });
+
+      it('a net loss across the lots can still owe tax on the dated gain', () => {
+        const c = mixed(65_000);
+        expect(c.gain).toBeLessThan(0);
+        expect(c.atGain).toBe(true); // the card shows the tax, not "not at a gain"
+        expect(c.taxIfLongTerm).toBe(Math.round(rs(15_000) * 0.2 * 1.04));
+        expect(c.taxIfShortTerm).toBe(0);
+      });
+    });
+
+    it('a direct-plan fund gets no card', () => {
+      const direct = { ...sheet, rows: sheet.rows.map((r) => r.map((c) => (c === 'INF000A01RG1' ? 'INF000A01DG1' : c))) };
+      expect(undated(direct).undatedSwitches).toEqual([]);
+    });
+  });
+
   it('a fund AMFI lists with no plan never gets a switch move', () => {
     const read = readHoldings([sheet]);
     if (read.confidence !== 'high') throw new Error('holdings not read');
