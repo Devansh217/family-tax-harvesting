@@ -1,4 +1,5 @@
 import { classifyFund } from './categories';
+import { isBondLike, isShareIsin } from './isin';
 import overridesFile from './fund-overrides.json';
 import type { ISODate, Paise, Security, TaxType } from './types';
 
@@ -26,7 +27,13 @@ const REPO_OVERRIDES = new Map((overridesFile as FundOverride[]).map((o) => [o.i
  */
 export function withFunds(securities: Security[], file: FundsFile | null, userOverrides: Record<string, TaxType>): Security[] {
   return securities.map((s) => {
-    if (s.taxTypeSource === 'share') return s;
+    // A gold bond or bond saved as a listed share (before only equity ISINs counted as shares) is repaired on every
+    // compute: it gets `check`, so no equity move uses room it doesn't have. The user's own pick still wins below.
+    if (s.taxTypeSource === 'share' && isShareIsin(s.isin)) return s;
+    if (s.taxTypeSource === 'share') {
+      const { taxTypeSource: _, ...rest } = s;
+      s = { ...rest, taxType: 'check', listed: true };
+    }
     const amfi = file?.funds[s.isin];
     let out: Security = s;
     if (amfi) {
@@ -35,8 +42,9 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
     }
     const repo = REPO_OVERRIDES.get(s.isin);
     if (repo) out = { ...out, taxType: repo.taxType, listed: repo.listed ?? out.listed, taxTypeSource: 'override' };
+    // An Equity pick never sticks to a gold bond or bond (one saved from the fund picker before it left them out).
     const mine = userOverrides[s.isin];
-    if (mine) out = { ...out, taxType: mine, taxTypeSource: 'user' };
+    if (mine && !(mine === 'equity' && isBondLike(s.isin))) out = { ...out, taxType: mine, taxTypeSource: 'user' };
     return out;
   });
 }

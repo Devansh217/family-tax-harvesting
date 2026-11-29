@@ -192,6 +192,12 @@ function readMeta(cells: string[], meta: Meta): void {
   }
 }
 
+/** The broker a line of a report names, or null. */
+export function brokerIn(text: string): string | null {
+  const b = BROKER.exec(text);
+  return b ? brokerName(b[0]) : null;
+}
+
 function brokerName(raw: string): string {
   const s = raw.toLowerCase().replace(/\s+/g, ' ');
   if (s.startsWith('angel')) return 'Angel One';

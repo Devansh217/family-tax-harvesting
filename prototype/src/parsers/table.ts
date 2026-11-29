@@ -1,10 +1,10 @@
 import {
-  findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty,
+  datesUnits, findIsin, parseDate, parseNumber, symbolKey, toPaise, toQty,
   type ParsedPrice, type ParsedTxn, type ParseResult,
 } from './common';
 
 /** Columns a trade or holdings file can have. Each maps to the header index in the file, or -1. */
-export const TABLE_FIELDS = ['date', 'symbol', 'isin', 'side', 'qty', 'price', 'amount', 'avgCost', 'ltp', 'segment'] as const;
+export const TABLE_FIELDS = ['date', 'symbol', 'isin', 'side', 'qty', 'price', 'amount', 'avgCost', 'ltp', 'segment', 'ltQty'] as const;
 /** Extra columns of a report of sold lots (a Tax P&L or a capital gains statement). */
 export const PNL_FIELDS = ['buyDate', 'sellDate', 'buyValue', 'sellValue', 'charges', 'gain', 'gainLt', 'fmv2018'] as const;
 export const FIELDS = [...TABLE_FIELDS, ...PNL_FIELDS] as const;
@@ -25,7 +25,7 @@ export interface TablePreview {
 
 export const FIELD_LABELS: Record<Field, string> = {
   date: 'Trade date', symbol: 'Name or symbol', isin: 'ISIN', side: 'Buy or sell', qty: 'Quantity', price: 'Price',
-  amount: 'Amount', avgCost: 'Average cost', ltp: 'Current price', segment: 'Segment',
+  amount: 'Amount', avgCost: 'Average cost', ltp: 'Current price', segment: 'Segment', ltQty: 'Long-term quantity (optional)',
   buyDate: 'Buy date', sellDate: 'Sell date', buyValue: 'Buy value', sellValue: 'Sell value', charges: 'Charges (optional)',
   gain: 'Taxable gain (optional)', gainLt: 'Long-term gain (optional)', fmv2018: '31 Jan 2018 value (optional)',
 };
@@ -36,15 +36,16 @@ export const fieldsFor = (kind: TableKind): readonly Field[] =>
 
 const ALIASES: Record<Field, RegExp> = {
   date: /^(trade[\s_]?date|date|order[\s_]?date|transaction[\s_]?date|txn[\s_]?date|execution[\s_]?(date|time)|order[\s_]?execution[\s_]?time|trade[\s_]?time)$/i,
-  symbol: /^(symbol|trading[\s_]?symbol|tradingsymbol|scrip([\s_]?name)?|scrip\/contract|instrument|stock([\s_]?name)?|company([\s_]?name)?|security([\s_]?name)?|scheme([\s_]?name)?|fund([\s_]?name)?|name|description[\s_]?of[\s_]?mutual[\s_]?fund[\s_]?sold)$/i,
+  symbol: /^(symbol|trading[\s_]?symbol|tradingsymbol|scrip([\s_]?name)?|scrip\/contract|instrument|stock([\s_]?name)?|company([\s_]?name)?|security([\s_]?name)?|scheme([\s_]?name)?|fund([\s_]?name)?|sgb([\s_]?name)?|bond([\s_]?name)?|name|description[\s_]?of[\s_]?mutual[\s_]?fund[\s_]?sold)$/i,
   isin: /^isin([\s_]?(code|no\.?))?$/i,
   side: /^(trade[\s_]?type|type|buy\/?sell|b\/s|side|action|transaction[\s_]?type|order[\s_]?side)$/i,
-  qty: /^(quantity|qty\.?|units|(redemption|sale|sell|sold)[\s_]?(units|quantity|qty\.?)|no\.?[\s_]?of[\s_]?(shares|units)|number[\s_]?of[\s_]?(shares|units)|shares|quantity[\s_]?available|available[\s_]?qty\.?)$/i,
+  qty: /^(quantity|qty\.?|units|total[\s_]?(quantity|qty\.?)|(redemption|sale|sell|sold)[\s_]?(units|quantity|qty\.?)|no\.?[\s_]?of[\s_]?(shares|units)|number[\s_]?of[\s_]?(shares|units)|shares|quantity[\s_]?available|available[\s_]?qty\.?)$/i,
   price: /^(price|rate|trade[\s_]?price|nav|redemption[\s_]?(price|nav)|execution[\s_]?price|purchase[\s_]?price)$/i,
   amount: /^(amount|value|net[\s_]?amount|trade[\s_]?value|total([\s_]?amount)?|order[\s_]?value|investment)$/i,
-  avgCost: /^(avg\.?[\s_]?cost|average[\s_]?cost|buy[\s_]?avg\.?|average[\s_]?buy[\s_]?price|avg\.?[\s_]?buy[\s_]?price|avg\.?[\s_]?price|average[\s_]?price)$/i,
-  ltp: /^(ltp|last[\s_]?price|current[\s_]?price|market[\s_]?price|closing[\s_]?price|cmp|current[\s_]?nav|last[\s_]?traded[\s_]?price|previous[\s_]?closing[\s_]?price|prev\.?[\s_]?close|close[\s_]?price)$/i,
+  avgCost: /^(avg\.?[\s_]?cost|average[\s_]?cost|buy[\s_]?avg\.?|average[\s_]?buy[\s_]?price|avg\.?[\s_]?buy[\s_]?price|avg\.?[\s_]?price|average[\s_]?price|avg\.?[\s_]?trading[\s_]?price|average[\s_]?nav|avg\.?[\s_]?nav)$/i,
+  ltp: /^(ltp|last[\s_]?price|current[\s_]?price|market[\s_]?price|closing[\s_]?price|cmp|current[\s_]?nav|last[\s_]?traded[\s_]?price|previous[\s_]?closing[\s_]?price|prev\.?[\s_]?close|close[\s_]?price|nav[\s_]?as[\s_]?(on|of)\b.*)$/i,
   segment: /^(segment|exchange[\s_]?segment|product)$/i,
+  ltQty: /^(ltcg[\s_]?(quantity|qty\.?)|long[\s_]?term[\s_]?(quantity|qty\.?)|(quantity|qty\.?)[\s_]?long[\s_]?term)$/i,
   // "Transfer Date" and "Transfer Value" (shares moved out, not sold) deliberately match nothing.
   buyDate: /^(buy[\s_]?date|date[\s_]?of[\s_]?purchase|purchase[\s_]?date|entry[\s_]?date|date[\s_]?of[\s_]?acquisition|acquisition[\s_]?date)$/i,
   sellDate: /^(sell[\s_]?date|date[\s_]?of[\s_]?sale|sale[\s_]?date|exit[\s_]?date|buyback[\s_]?date|redemption[\s_]?date|date[\s_]?of[\s_]?redemption)$/i,
@@ -142,7 +143,8 @@ export function parseTable(rows: string[][], headerIdx: number, m: Mapping, form
       const ltp = parseNumber(cell(r, 'ltp'));
       const avg = parseNumber(cell(r, 'avgCost'));
       if (ltp == null) { skipped++; continue; }
-      prices.push({ isin, name: name || isin, price: toPaise(ltp), qty: toQty(qtyN), cost: avg != null ? toPaise(avg * qtyN) : undefined });
+      const lt = datesUnits(isin) ? parseNumber(cell(r, 'ltQty')) : null;
+      prices.push({ isin, name: name || isin, price: toPaise(ltp), qty: toQty(qtyN), cost: avg != null ? toPaise(avg * qtyN) : undefined, ...(lt != null ? { ltQty: toQty(lt) } : {}) });
     }
   }
   if (kind === 'unknown') warnings.push('Could not tell whether this is a trade history or a holdings file. Pick the columns below.');

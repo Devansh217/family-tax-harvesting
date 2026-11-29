@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import readXlsxFile from 'read-excel-file/node';
 import { xlsRows } from '../src/ui/readers';
-import { cellText, extractItems, linesOf, parseCSV, parsePdfStatement, readSoldLots, type CellSheet, isAngelFundHoldings, isAngelTrades, parseAngelFundHoldings, parseAngelTrades, resolveNames, isZerodhaHoldings, isZerodhaTaxPnl, parseZerodhaHoldings, parseTablePreview, parseZerodhaTaxPnl, PdfPasswordError, previewRows, previewTable, type PdfJsLike } from '../src/parsers';
+import { cellText, extractItems, linesOf, parseCSV, parsePdfStatement, readSoldLots, type CellSheet, isAngelTrades, parseAngelTrades, readHoldings, resolveNames, isZerodhaHoldings, isZerodhaTaxPnl, parseZerodhaHoldings, parseTablePreview, parseZerodhaTaxPnl, PdfPasswordError, previewRows, previewTable, type PdfJsLike } from '../src/parsers';
 import { addDays, addMonths, inRange } from '../src/engine/dates';
 import { computeFamily, countingSummaries, pnlGroups } from '../src/engine/family';
 import { FY_2026_27 } from '../src/engine/rules';
@@ -126,11 +126,14 @@ for (const f of files) {
       } else if (isAngelTrades(asSheets)) {
         r = parseAngelTrades(asSheets);
         console.log(`\n${f}: Angel One trades`);
-      } else if (isAngelFundHoldings(asSheets)) {
-        r = parseAngelFundHoldings(asSheets);
-        console.log(`\n${f}: Angel One fund holdings`);
       } else {
-        r = soldLots(f, asSheets.map((s) => ({ sheet: s.sheet, rows: s.data.map((row) => row.map(cellText)) })));
+        const cells = asSheets.map((s) => ({ sheet: s.sheet, rows: s.data.map((row) => row.map(cellText)) }));
+        r = soldLots(f, cells);
+        if (!r) {
+          const h = readHoldings(cells);
+          if (h.confidence === 'high') { r = h.result; console.log(`\n${f}: broker holdings, ${r.prices.filter((p) => p.ltQty != null).length} with long-term quantity`); }
+          else if (h.confidence === 'medium') console.log(`\n${f}: broker holdings, not read on its own (a row didn't read, or no date)`);
+        }
         if (r?.format.includes('ET Money')) reconcileEtMoney(asSheets, r);
         if (!r) {
           const p = sheets.map((s) => previewRows(s.data as unknown[][])).find((x) => x.kind !== 'unknown') ?? previewRows(sheets[0]?.data as unknown[][] ?? []);
@@ -185,9 +188,11 @@ if (memberDirs.length) {
         if (isZerodhaTaxPnl(sheets)) return parseZerodhaTaxPnl(sheets);
         if (isZerodhaHoldings(sheets)) return parseZerodhaHoldings(sheets);
         if (isAngelTrades(sheets)) return resolveNames(parseAngelTrades(sheets), shares);
-        if (isAngelFundHoldings(sheets)) return parseAngelFundHoldings(sheets);
-        const read = readSoldLots(sheets.map((s) => ({ sheet: s.sheet, rows: s.data.map((row) => row.map(cellText)) })));
+        const cells = sheets.map((s) => ({ sheet: s.sheet, rows: s.data.map((row) => row.map(cellText)) }));
+        const read = readSoldLots(cells);
         if (read.confidence === 'high') return read.result;
+        const held = readHoldings(cells);
+        if (held.confidence === 'high') return held.result;
         const p = sheets.map((s) => previewRows(s.data)).find((x) => x.kind !== 'unknown');
         return p ? parseTablePreview(p, p.mapping, 'file.xlsx') : null;
       } catch { return null; } // password-protected or unreadable
@@ -219,7 +224,7 @@ if (memberDirs.length) {
   const covered = pnlCoverage(st.brokerSummaries, FY_2026_27);
   // Counts per kind of source only: a source string can carry letters from a file name.
   const sourceKinds = (ps: Array<{ source: string }>) => {
-    const kind = (src: string) => (src === 'Zerodha holdings' ? 'holdings file' : src.startsWith('Demat CAS') ? 'demat CAS'
+    const kind = (src: string) => (src === 'Zerodha holdings' ? 'holdings file' : src.startsWith('Broker holdings · ') ? 'broker holdings file' : src.startsWith('Demat CAS') ? 'demat CAS'
       : src.startsWith('Combined CAS') ? 'combined CAS' : src.startsWith('Mutual fund CAS') ? 'fund CAS' : src.startsWith('Angel One fund holdings') ? 'fund holdings' : 'other');
     const n = new Map<string, number>();
     for (const p of ps) n.set(kind(p.source), (n.get(kind(p.source)) ?? 0) + 1);

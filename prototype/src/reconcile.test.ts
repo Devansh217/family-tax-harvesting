@@ -98,7 +98,7 @@ describe('FY 2026-27 buyback exits beside a tradebook', () => {
   // Synthetic share TESTCO: 10 bought on 10 Jan 2022 for ₹1,000 (tradebook), tendered in a buyback on 10 Jun 2026
   // for ₹1,500, so a ₹500 long-term gain. A tender never shows in a tradebook, only in the Tax P&L. The November
   // holdings file no longer lists TESTCO; OTHER (5 shares) is still held.
-  const T = 'INE000000001', O = 'INE000000002';
+  const T = 'INE000101011', O = 'INE000201011';
   const BH = [null, 'Symbol', 'ISIN', 'Entry Date', 'Exit Date', 'Quantity', 'Buy Value', 'Sell Value', 'Profit'];
   const pnl = (lt: number) => parseZerodhaTaxPnl([
     { sheet: 'Tradewise Exits from 2026-04-01', data: [[null, 'Tradewise Exits from 2026-04-01 to 2026-11-14'], [null, 'Equity - Buyback'], BH, [null, 'TESTCO', T, '2022-01-10', '2026-06-10', 10, 1000, 1500, 500]] },
@@ -156,13 +156,13 @@ describe('a Tax P&L imported again replaces the one it overlaps', () => {
     { isin, name: isin, date: sell, side: 'sell' as const, qty: 10 * Q, amount: sellRs * 100, ...(buyback ? { buyback: true as const } : {}) },
   ];
   const summary = (from: string, to: string, ltRs: number) => ({ broker: 'Zerodha', from, to, intraday: null, equityShortTerm: 0, equityLongTerm: ltRs * 100, mfShortTerm: null, mfLongTerm: null, fno: null, fnoTurnover: null });
-  const oldPnl = { format: fmt, txns: pair('INE000000001', '2026-06-10', 1000, 1500), prices: [], skipped: 0, brokerSummary: summary('2026-04-01', '2026-10-31', 500),
+  const oldPnl = { format: fmt, txns: pair('INE000101011', '2026-06-10', 1000, 1500), prices: [], skipped: 0, brokerSummary: summary('2026-04-01', '2026-10-31', 500),
     warnings: ['1 buyback exits were left out: since Oct 2024 buyback money is taxed as dividend income, not capital gains.'] };
-  const newPnl = { format: fmt, txns: [...pair('INE000000001', '2026-06-10', 1000, 1500), ...pair('INE000000002', '2026-07-10', 1000, 101000, true)], prices: [], skipped: 0,
+  const newPnl = { format: fmt, txns: [...pair('INE000101011', '2026-06-10', 1000, 1500), ...pair('INE000201011', '2026-07-10', 1000, 101000, true)], prices: [], skipped: 0,
     brokerSummary: summary('2026-04-01', '2026-10-31', 100500), warnings: [] };
   // A holdings file with one share still held, so the member has a plan to show gaps for.
   const held = { format: 'Zerodha holdings', txns: [], skipped: 0, warnings: [],
-    prices: [{ isin: 'INE000000009', name: 'H', price: 200_00, priceDate: '2026-11-20', qty: 10 * Q, ltQty: 10 * Q, cost: 1000_00 }] };
+    prices: [{ isin: 'INE000901011', name: 'H', price: 200_00, priceDate: '2026-11-20', qty: 10 * Q, ltQty: 10 * Q, cost: 1000_00 }] };
   const start = (): AppState => applyImport({ ...emptyState(), members: [{ id: 'm', name: 'M', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'other', amount: 20_00_000_00, from: 'manual' }] }] },
     'm', 'h.xlsx', held, { account: 'Zerodha' });
 
@@ -182,7 +182,7 @@ describe('a Tax P&L imported again replaces the one it overlaps', () => {
     // and booked long-term doesn't fall (no room gained).
     let s = applyImport(start(), 'm', 'old.xlsx', oldPnl, { account: 'Zerodha' });
     const before = computeFamily(s, '2026-11-23', FY_2026_27).members[0]!.year.ltGains;
-    s = applyImport(s, 'm', 'nov.xlsx', { format: 'Zerodha Tax P&L · 2026-10-31 to 2026-11-20', txns: pair('INE000000003', '2026-11-10', 1000, 1200), prices: [], skipped: 0,
+    s = applyImport(s, 'm', 'nov.xlsx', { format: 'Zerodha Tax P&L · 2026-10-31 to 2026-11-20', txns: pair('INE000301011', '2026-11-10', 1000, 1200), prices: [], skipped: 0,
       warnings: [], brokerSummary: summary('2026-10-31', '2026-11-20', 200) }, { account: 'Zerodha' });
     expect(countingSummaries(s.brokerSummaries)).toHaveLength(2);
     const fam = computeFamily(s, '2026-11-23', FY_2026_27);
@@ -201,7 +201,7 @@ describe('a Tax P&L imported again replaces the one it overlaps', () => {
 
   it('two halves of the year both count', () => {
     let s = applyImport(start(), 'm', 'h1.xlsx', { ...oldPnl, warnings: [], format: 'Zerodha Tax P&L · 2026-04-01 to 2026-06-30', brokerSummary: summary('2026-04-01', '2026-06-30', 500) }, { account: 'Zerodha' });
-    s = applyImport(s, 'm', 'h2.xlsx', { ...newPnl, warnings: [], format: 'Zerodha Tax P&L · 2026-07-01 to 2026-10-31', txns: pair('INE000000002', '2026-07-10', 1000, 101000, true),
+    s = applyImport(s, 'm', 'h2.xlsx', { ...newPnl, warnings: [], format: 'Zerodha Tax P&L · 2026-07-01 to 2026-10-31', txns: pair('INE000201011', '2026-07-10', 1000, 101000, true),
       brokerSummary: summary('2026-07-01', '2026-10-31', 1_00_000) }, { account: 'Zerodha' });
     const fam = computeFamily(s, '2026-11-23', FY_2026_27);
     expect(fam.brokerAdjustments).toEqual([]);
@@ -224,9 +224,9 @@ describe('Tax P&Ls that partly overlap', () => {
   const base = (): AppState => {
     let s: AppState = { ...emptyState(), members: [{ id: 'm', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'other', amount: 20_00_000_00, from: 'manual' }] }] };
     s = applyImport(s, 'm', 'h.xlsx', { format: 'Zerodha holdings', txns: [], skipped: 0, warnings: [],
-      prices: [{ isin: 'INE000000005', name: 'X', price: 3000_00, priceDate: '2026-11-20', qty: 100 * Q, ltQty: 100 * Q, cost: 10_000_00 }] }, { account: 'Zerodha' });
+      prices: [{ isin: 'INE000501011', name: 'X', price: 3000_00, priceDate: '2026-11-20', qty: 100 * Q, ltQty: 100 * Q, cost: 10_000_00 }] }, { account: 'Zerodha' });
     s = applyImport(s, 'm', 'tb.csv', { format: 'Zerodha tradebook', skipped: 0, warnings: [], prices: [],
-      txns: [{ isin: 'INE000000005', name: 'X', date: '2026-10-31', side: 'sell' as const, qty: 100 * Q, amount: 60_000_00 }] }, { account: 'Zerodha' });
+      txns: [{ isin: 'INE000501011', name: 'X', date: '2026-10-31', side: 'sell' as const, qty: 100 * Q, amount: 60_000_00 }] }, { account: 'Zerodha' });
     s = applyImport(s, 'm', 'a.xlsx', pnl('2026-04-01', '2026-10-31', 20_000), { account: 'Zerodha' });
     return applyImport(s, 'm', 'b.xlsx', pnl('2026-10-31', '2026-11-20', 20_000), { account: 'Zerodha' });
   };

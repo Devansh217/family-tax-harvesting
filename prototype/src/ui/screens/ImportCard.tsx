@@ -94,7 +94,7 @@ export function ItemCard({ item, memberName, onChange, onAdd, onPassword, onDism
           <p className="small">
             Found <strong>{r.txns.length}</strong> transactions{r.txns.length > 0 && <> from {dateLabel(r.txns.reduce((a, t) => (t.date < a ? t.date : a), r.txns[0]!.date))} to {dateLabel(r.txns.reduce((a, t) => (t.date > a ? t.date : a), r.txns[0]!.date))}</>}
             {' '}and <strong>{r.prices.length}</strong> prices across <strong>{new Set([...r.txns.map((t) => t.isin), ...r.prices.map((p) => p.isin)]).size}</strong> securities.
-            {r.skipped > 0 && <span className="muted"> {r.skipped} rows skipped.</span>}
+            {r.skipped > 0 && <span className="muted"> {r.skipped} {r.skipped === 1 ? 'row' : 'rows'} skipped.</span>}
           </p>
           {r.warnings.length > 0 && <ul className="warnlist">{r.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
           {r.txns.length > 0 && (

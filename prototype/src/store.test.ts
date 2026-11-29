@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeFamily } from './engine/family';
 import { FY_2026_27 } from './engine/rules';
-import { parseTablePreview, previewTable } from './parsers';
+import { parseTablePreview, previewTable, readHoldings, type ParseResult } from './parsers';
 import { sampleState } from './sample';
 import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, RESTORE_ALERTS_NOTE, setTermAnswer, type AppState } from './store';
 import { ageOn } from './engine/dates';
@@ -480,5 +480,104 @@ describe('a fund statement’s period end', () => {
     for (const i of bad.imports) for (const k of ['statementFrom', 'statementTo', 'accounts']) expect(i).not.toHaveProperty(k);
     const good = parseBackup(JSON.stringify({ ...withMember(), imports: [{ ...rec, statementFrom: '2020-04-01', statementTo: '2026-11-15', accounts: ['Folio 1/2'] }] }))!;
     expect(good.imports[0]).toMatchObject({ statementTo: '2026-11-15', accounts: ['Folio 1/2'] });
+  });
+});
+
+describe('a broker holdings file read by the generic reader (B3)', () => {
+  // Made-up rows as `readHoldings` gives them for an Angel One "Your Holding Details" workbook.
+  const angel = {
+    format: 'Broker holdings · Angel One', txns: [], warnings: [], skipped: 0,
+    prices: [
+      { isin: 'INE000A01011', name: 'EXAMPLE INDUSTRIES LTD', price: 2000_00, priceDate: '2026-11-22', qty: 500_0000, ltQty: 500_0000, cost: 5_00_000_00 },
+      { isin: 'IN0020230085', name: 'SGB EXAMPLE SERIES I', price: 12_000_00, priceDate: '2026-11-22', qty: 40_0000, cost: 2_40_000_00 },
+      { isin: 'INF000A01AB1', name: 'Example Flexi Cap Fund', price: 40_00, priceDate: '2026-11-22', qty: 100_0000, cost: 3_000_00 },
+    ],
+  };
+  const oldBuy = (isin: string, units: number, account = 'Angel One') => ({
+    format: 'Trade history · Angel One · x', warnings: [], skipped: 0, prices: [],
+    txns: [{ isin, name: isin, date: '2024-01-10', side: 'buy' as const, qty: units * QTY_SCALE, amount: units * 1000_00 }], account,
+  });
+  // The import screen asks for a buy date for units with none (`openingDate`).
+  const at = (s: AppState, file: string, r: ParseResult, account = 'Angel One') => applyImport(s, 'a', file, r, { account, openingDate: '2025-11-22' });
+  const fam = (s: AppState) => computeFamily(s, '2026-11-22', FY_2026_27);
+
+  it('its share rows decide what is held, like a Zerodha file: dated long-term units give a usable lot and moves', () => {
+    const s = at(withMember(), 'h.xlsx', angel);
+    expect(s.positions.filter((p) => p.isin.startsWith('INE')).map((p) => p.canTrim)).toEqual([true]);
+    const f = fam(s);
+    const share = f.members[0]!.holdings.find((h) => h.isin === 'INE000A01011')!;
+    expect(share.lots.map((l) => l.certain || l.approx)).toEqual([true]);
+    expect(f.moves.some((m) => m.kind === 'harvest_gain' && m.isin === 'INE000A01011')).toBe(true);
+  });
+
+  it('trims units the trade history holds that the file no longer lists', () => {
+    const s = at(at(withMember(), 'tb.xlsx', oldBuy('INE000B01019', 10)), 'h.xlsx', angel);
+    const held = fam(s).members[0]!.holdings.find((h) => h.isin === 'INE000B01019');
+    expect(held?.lots.reduce((a, l) => a + l.qty, 0) ?? 0).toBe(0);
+  });
+
+  it('a gold bond is shown as held with tax type check, and gets no moves', () => {
+    const s = at(withMember(), 'h.xlsx', angel);
+    expect(s.securities.find((x) => x.isin === 'IN0020230085')).toMatchObject({ taxType: 'check', listed: true });
+    const f = fam(s);
+    expect(f.members[0]!.holdings.some((h) => h.isin === 'IN0020230085')).toBe(true);
+    expect(f.moves.filter((m) => 'isin' in m && m.isin === 'IN0020230085')).toEqual([]);
+  });
+
+  it('its fund rows are a snapshot the CAS folios explain: never counted twice', () => {
+    const cas = { ...oldBuy('INF000A01AB1', 100, 'Folio 1/1'), format: 'Mutual fund CAS (CAMS / KFintech)' };
+    const units = (s: AppState) => fam(s).members[0]!.holdings.find((h) => h.isin === 'INF000A01AB1')!.lots.reduce((a, l) => a + l.qty, 0);
+    expect(units(at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.xlsx', angel))).toBe(100 * QTY_SCALE);
+    expect(units(at(at(withMember(), 'h.xlsx', angel), 'cas.pdf', cas, 'Folio 1/1'))).toBe(100 * QTY_SCALE);
+  });
+
+  it('a gold bond named only by its exchange symbol gets tax type check and no moves (guardrail review, round 1)', () => {
+    const read = readHoldings([{ sheet: '', rows: [
+      ['Holdings as on 22-11-2026'],
+      ['Symbol', 'Quantity', 'Avg Cost', 'LTP', 'LTCG Quantity'],
+      ['SGBAUG28V', '40', '4500', '12000', '40'],
+    ] }]);
+    expect(read.confidence).toBe('high');
+    if (read.confidence !== 'high') return;
+    const s = at(withMember(), 'h.csv', { ...read.result, format: 'Broker holdings · Angel One' });
+    expect(s.securities.find((x) => x.isin === 'SYM:SGBAUG28V')).toMatchObject({ taxType: 'check' });
+    expect(fam(s).moves.filter((m) => 'isin' in m && m.isin === 'SYM:SGBAUG28V')).toEqual([]);
+  });
+
+  it('a long-term gain booked on a partly paid share uses up the room like any share (guardrail review, round 1)', () => {
+    const trades = (isin: string) => ({
+      format: 'Trade history · Angel One · x', warnings: [], skipped: 0, prices: [],
+      txns: [
+        { isin, name: 'EXAMPLE PP', date: '2024-05-10', side: 'buy' as const, qty: 100 * QTY_SCALE, amount: 1_00_000_00 },
+        { isin, name: 'EXAMPLE PP', date: '2026-06-10', side: 'sell' as const, qty: 100 * QTY_SCALE, amount: 2_00_000_00 },
+      ],
+    });
+    const free = (isin: string) => fam(at(withMember(), 'tb.xlsx', trades(isin))).members[0]!.year.room.free;
+    expect(free('IN9000A01013')).toBe(free('INE000C01011'));
+    expect(free('IN9000A01013')).toBe(25_000_00);
+  });
+
+  it('a fund row with a long-term count is still a snapshot: never added on top of the CAS folio', () => {
+    const cas = { ...oldBuy('INF000A01AB1', 100, 'Folio 1/1'), format: 'Mutual fund CAS (CAMS / KFintech)' };
+    const read = readHoldings([{ sheet: '', rows: [
+      ['Holdings as on 22-11-2026'],
+      ['Fund Name', 'ISIN', 'Units', 'Average NAV', 'NAV as on 2026-11-22', 'LTCG Quantity'],
+      ['Example Flexi Cap Fund', 'INF000A01AB1', '100', '30', '40', '100'],
+    ] }]);
+    expect(read.confidence).toBe('high');
+    if (read.confidence !== 'high') return;
+    const file = { ...read.result, format: 'Broker holdings · Angel One' };
+    const units = (s: AppState) => fam(s).members[0]!.holdings.find((h) => h.isin === 'INF000A01AB1')!.lots.reduce((a, l) => a + l.qty, 0);
+    expect(units(at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.csv', file))).toBe(100 * QTY_SCALE);
+    expect(units(at(at(withMember(), 'h.csv', file), 'cas.pdf', cas, 'Folio 1/1'))).toBe(100 * QTY_SCALE);
+  });
+
+  it('a long-term count the history disagrees with is flagged', () => {
+    // The history bought all 500 four months ago; the file calls all 500 long-term.
+    const recent = { ...oldBuy('INE000A01011', 500), txns: oldBuy('INE000A01011', 500).txns.map((t) => ({ ...t, date: '2026-07-10' })) };
+    const s = at(at(withMember(), 'tb.xlsx', recent), 'h.xlsx', angel);
+    const f = fam(s);
+    const holdings = f.members[0]!.holdings.map((h) => ({ isin: h.isin, qty: h.qty, ltQty: h.lots.filter((l) => l.term === 'lt').reduce((x, l) => x + l.qty, 0), lots: h.lots }));
+    expect(unitMismatches('a', holdings, s.txns, f.positions.filter((p) => p.memberId === 'a')).find((m) => m.isin === 'INE000A01011')).toMatchObject({ lt: { statement: 500 * QTY_SCALE, history: 0 } });
   });
 });

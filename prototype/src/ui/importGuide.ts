@@ -1,7 +1,8 @@
 import { addMonths } from '../engine/dates';
 import { countingSummaries, giverOf, isPlacement, type FamilyView } from '../engine/family';
 import { accountKey, isOld, newestEvidence } from '../engine/freshness';
-import { APPROX_MARGIN, decidingFiles, isTradebook, normAccount, TRIMMING_HOLDINGS_SOURCES, type DecidingFile } from '../engine/openingLots';
+import { isShareIsin } from '../engine/isin';
+import { APPROX_MARGIN, decidingFiles, HOLDINGS_FILE_PREFIX, isTradebook, normAccount, isHoldingsFileRow, type DecidingFile } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import type { ParseResult } from '../parsers';
 import { DEMAT_SNAPSHOT_SOURCE, importAddedNothing, importTxnIds, type AppState, type ImportOptions } from '../store';
@@ -78,7 +79,7 @@ export function usableShare(fam: Pick<FamilyView, 'members' | 'positions' | 'sec
   }
   const missing = new Map<string, number>();
   for (const p of fam.positions) {
-    if (p.memberId !== memberId || p.qty == null || TRIMMING_HOLDINGS_SOURCES.includes(p.source)) continue;
+    if (p.memberId !== memberId || p.qty == null || isHoldingsFileRow(p.source, p.isin)) continue;
     missing.set(p.isin, Math.max(missing.get(p.isin) ?? 0, p.qty));
   }
   for (const [isin, qty] of missing) total += unexplainedValue(fam, memberId, isin, qty);
@@ -168,30 +169,26 @@ function pnlStep(c: Ctx, where: string, broker: string): Draft {
   };
 }
 
-function zerodhaSteps(c: Ctx): Draft[] {
+/** A holdings file's done line: '<broker> holdings · as on <date> · 2 shares, 1 bond and 1 fund, ₹1.2 L'. */
+function holdingsLine(fam: FamilyView, broker: string, asOf: ISODate, positions: Array<{ isin: string; qty?: number }>): string {
+  const held = positions.filter((p) => (p.qty ?? 0) > 0);
+  const count = (f: (isin: string) => boolean) => new Set(held.filter((p) => f(p.isin)).map((p) => p.isin)).size;
+  const shares = count((i) => !isFund(i) && isShareIsin(i));
+  const bonds = count((i) => !isFund(i) && !isShareIsin(i));
+  const funds = count(isFund);
+  const value = held.reduce((a, p) => a + Math.round(((fam.securities.get(p.isin)?.price ?? 0) * (p.qty ?? 0)) / QTY_SCALE), 0);
+  const parts = [shares ? plural(shares, 'share') : '', bonds ? plural(bonds, 'bond') : '', funds ? plural(funds, 'fund') : ''].filter(Boolean);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+  return `${broker} holdings · as on ${dateLabel(asOf)}${list ? ` · ${list}, ${inrShort(value)}` : ''}`;
+}
+
+/**
+ * Tradebooks: only the tax years of the 12 months before the holdings file can date its short-term rest. `where` gives
+ * the broker's path, for one tax year or (no year) for the done step.
+ */
+function tradebookSteps(c: Ctx, title: string, where: (fy?: string) => string): Draft[] {
   const { fam, acct, file, lots, trades, today, notes } = c;
-  const rules = fam.rules;
   const steps: Draft[] = [];
-
-  // 1. Holdings file.
-  let holdingsDone: string | undefined;
-  if (file) {
-    const held = file.positions.filter((p) => p.qty > 0);
-    const shares = new Set(held.filter((p) => !isFund(p.isin)).map((p) => p.isin)).size;
-    const funds = new Set(held.filter((p) => isFund(p.isin)).map((p) => p.isin)).size;
-    const value = held.reduce((a, p) => a + Math.round(((fam.securities.get(p.isin)?.price ?? 0) * p.qty) / QTY_SCALE), 0);
-    const parts = [shares ? plural(shares, 'share') : '', funds ? plural(funds, 'fund') : ''].filter(Boolean);
-    holdingsDone = `Zerodha holdings · as on ${dateLabel(file.asOf)}${parts.length ? ` · ${parts.join(' and ')}, ${inrShort(value)}` : ''}`;
-  }
-  steps.push({
-    kind: 'holdings', status: file ? 'done' : 'open', title: 'Holdings file', where: 'Console → Portfolio → Holdings → Download (.xlsx)',
-    unlocks: "What's held today, long-term units and average cost: enough for a first plan.", ...(holdingsDone && file ? { doneLine: holdingsDone, asOf: file.asOf } : {}),
-  });
-
-  // 2. Tax P&L for this tax year.
-  steps.push(pnlStep(c, `Console → Reports → Tax P&L → ${rules.label} → Download (.xlsx)`, 'Zerodha'));
-
-  // 3. Tradebooks: only the tax years of the 12 months before the holdings file can date its short-term rest.
   const corporate = new Set(fam.holdingsNotes.corporateActions
     .filter((n) => n.memberId === c.memberId && normAccount(n.account) === acct.key).map((n) => n.isin));
   const undatedShares = lots.filter((l) => !isFund(l.isin) && !l.certain && !l.approx && !corporate.has(l.isin) && l.date >= GRANDFATHER_AFTER);
@@ -208,15 +205,35 @@ function zerodhaSteps(c: Ctx): Draft[] {
   if (gap.n > 0 && missing != null) {
     const fy = fyFromStart(missing);
     steps.push({
-      kind: 'tradebook', status: 'open', title: `Tradebook, ${fy}`, fy, where: `Console → Reports → Tradebook → segment Equity → ${fy}`,
+      kind: 'tradebook', status: 'open', title: `${title}, ${fy}`, fy, where: where(fy),
       unlocks: `Could date up to ${plural(gap.n, 'share')} (${inr(gap.v)}) bought in the last year.`, ...tradebooksIn,
     });
   } else if (tradeYears.length) {
-    steps.push({ kind: 'tradebook', status: 'done', title: 'Tradebooks', where: 'Console → Reports → Tradebook → segment Equity', unlocks: '', ...tradebooksIn });
+    steps.push({ kind: 'tradebook', status: 'done', title: 'Tradebooks', where: where(), unlocks: '', ...tradebooksIn });
   }
   if (gap.n > 0 && missing == null) {
     notes.push(`${plural(gap.n, 'share')} (${inr(gap.v)}) ${gap.n === 1 ? "isn't" : "aren't"} in your tradebooks: possibly a bonus, IPO allotment or transfer in. They get no moves.`);
   }
+  return steps;
+}
+
+function zerodhaSteps(c: Ctx): Draft[] {
+  const { fam, file, lots, trades, today } = c;
+  const rules = fam.rules;
+  const steps: Draft[] = [];
+
+  // 1. Holdings file.
+  steps.push({
+    kind: 'holdings', status: file ? 'done' : 'open', title: 'Holdings file', where: 'Console → Portfolio → Holdings → Download (.xlsx)',
+    unlocks: "What's held today, long-term units and average cost: enough for a first plan.",
+    ...(file ? { doneLine: holdingsLine(fam, 'Zerodha', file.asOf, file.positions), asOf: file.asOf } : {}),
+  });
+
+  // 2. Tax P&L for this tax year.
+  steps.push(pnlStep(c, `Console → Reports → Tax P&L → ${rules.label} → Download (.xlsx)`, 'Zerodha'));
+
+  // 3. Tradebooks.
+  steps.push(...tradebookSteps(c, 'Tradebook', (fy) => `Console → Reports → Tradebook → segment Equity${fy ? ` → ${fy}` : ''}`));
 
   // 4. Fund tradebooks (Coin), while funds in the account are undated. Years between the oldest and newest fund
   // tradebook are in (a year with no trades is possible). The undated units were bought after the newest or before the
@@ -255,28 +272,30 @@ function historySuggestion(c: Ctx, where: string): Draft {
   };
 }
 
+/** Funds read from Angel's own fund statement before B3 read the whole holdings file (saved families keep it). */
 const ANGEL_FUNDS = 'Angel One fund holdings';
 
 function angelSteps(c: Ctx): Draft[] {
-  const funds = positionsOf(c).filter((p) => p.source === ANGEL_FUNDS);
-  const asOf = newestAsOf(funds);
-  const txns = c.state.txns.filter((t) => t.memberId === c.memberId && c.keys.has(normAccount(t.account)));
-  const shares = txns.some((t) => !isFund(t.isin));
-  if (shares) c.notes.push("Angel shares are counted from your tradebooks only until Angel's holdings file can be read.");
-  // Only the file's funds are read. With no fund units the app has seen (none bought in the trade history, all
-  // redeemed, or bought before it), funds may still be held: the file is offered, optional, never blocking done.
-  const noFundsSeen = !funds.length && !c.lots.some((l) => isFund(l.isin));
+  const { fam, file } = c;
+  const held = positionsOf(c).filter((p) => p.source.startsWith(HOLDINGS_FILE_PREFIX));
+  const oldFunds = positionsOf(c).filter((p) => p.source === ANGEL_FUNDS);
+  // The deciding file dates the shares; a file of funds only (Angel's fund statement) has none, so its own date counts.
+  const asOf = file?.asOf ?? newestAsOf(held);
+  const where = 'Open "Your Holding Details" with its password, save a copy as .xlsx, import the copy.';
+  const unlocks = "What's held today, long-term units and average cost: enough for a first plan.";
+  const holdings: Draft = asOf
+    ? { kind: 'holdings', status: 'done', title: 'Holdings file', where, unlocks, asOf, doneLine: holdingsLine(fam, 'Angel One', asOf, [...(file?.positions ?? []), ...held.filter((p) => isFund(p.isin))]) }
+    : oldFunds.length
+      // Saved with only the file's funds read: its shares are read now, so the file is asked for again.
+      ? { kind: 'holdings', status: 'open', refresh: true, title: 'Holdings file: add again', where, doneLine: 'Funds read',
+          unlocks: "Its shares are read now too: add the file again so the plan sees what's held today.", ...(newestAsOf(oldFunds) ? { asOf: newestAsOf(oldFunds)! } : {}) }
+      : { kind: 'holdings', status: 'open', title: 'Holdings file', where, unlocks };
+  const tradeWhere = (fy?: string) => `Reports → Trade history (Excel)${fy ? ` → ${fy}` : ', one per tax year'}`;
   return [
-    {
-      kind: 'holdings', status: funds.length ? 'done' : noFundsSeen ? 'suggestion' : 'open', title: 'Holdings file',
-      where: 'Open "Your Holding Details" with its password, save a copy as .xlsx, import the copy.',
-      unlocks: noFundsSeen
-        ? 'Hold mutual funds at Angel? Add the holdings file: its funds are read. Shares come from your trade history for now.'
-        : 'The funds held today, so the plan can see them.',
-      ...(funds.length ? { doneLine: "Funds read. Shares and SGBs in this file aren't read yet: they come from your tradebooks for now.", ...(asOf ? { asOf } : {}) } : {}),
-    },
-    pnlStep(c, `Reports → Tax P&L → ${c.fam.rules.label} → download Excel (PDF also works)`, 'Angel One'),
-    historySuggestion(c, 'Reports → Trade history (Excel), one per tax year'),
+    holdings,
+    pnlStep(c, `Reports → Tax P&L → ${fam.rules.label} → download Excel (PDF also works)`, 'Angel One'),
+    // With a holdings file, its short-term rest asks for the tax years that can date it, as for Zerodha.
+    ...(file ? tradebookSteps(c, 'Trade history', tradeWhere) : [historySuggestion(c, tradeWhere())]),
   ];
 }
 
@@ -339,18 +358,10 @@ function sectionGuide(state: GuideState, fam: FamilyView, memberId: string, acct
   // A fund CAS dates its folios by its period end, but one saved before that was read dates by its newest transaction,
   // which a buy-and-hold investor never moves: so the Mutual funds section never goes stale here (the Plan's marks
   // still use the date).
-  // Where the holdings file can't move the date (Angel One shares only), today's trade history is asked instead: a
-  // suggestion, as a buy-and-hold member's newer download has no new trades and can't clear the line.
   const h = drafts.find((d) => d.kind === 'holdings');
   const stale = acct.broker !== 'Mutual funds' && newest != null && isOld(newest, today);
   if (stale) {
-    const history = drafts.find((d) => d.kind === 'tradebook' && d.status === 'suggestion');
-    if (h && h.status !== 'done' && h.status !== 'open' && history) {
-      Object.assign(history, {
-        refresh: true, title: 'Trade history: refresh',
-        unlocks: `Download today's: your newest data is from ${dateLabel(newest)}. Sales since then aren't counted until it's in.`,
-      });
-    } else if (h) {
+    if (h) {
       const wasDone = h.status === 'done';
       Object.assign(h, {
         status: 'open', unlocks: `Download today's: your newest data is from ${dateLabel(newest)}.`,
@@ -554,7 +565,6 @@ export function familyRow(g: MemberGuide): FamilyRow {
     if (st.refresh) return [2, 'Refresh'];
     if (open(st)) return [3, 'Next'];
     if (st.status === 'suggestion') return [1, 'Optional'];
-    if (a.broker === 'Angel One') return [1, 'Funds only'];
     const d = st.asOf ?? a.newest;
     return [0, d ? `✓ ${dateLabel(d, false)}` : '✓'];
   });
@@ -699,7 +709,7 @@ export function fileNotes(before: GuideState, after: GuideState, importId: strin
   // Holdings files: older than the account's, or old (or traded since) while deciding it.
   const files = new Map<string, ISODate>();
   for (const p of positions) {
-    if (!TRIMMING_HOLDINGS_SOURCES.includes(p.source) || !p.asOf) continue;
+    if (!isHoldingsFileRow(p.source, p.isin) || !p.asOf) continue;
     const k = normAccount(p.account);
     if (!files.has(k) || p.asOf > files.get(k)!) files.set(k, p.asOf);
   }

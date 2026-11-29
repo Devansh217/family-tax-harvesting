@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAngelFundHoldings, isAngelTrades, parseAngelFundHoldings, parseAngelTrades } from './angel';
+import { isAngelTrades, parseAngelTrades } from './angel';
 import { isEncryptedOffice, resolveNames } from './names';
 import type { ParseResult } from './common';
 
@@ -35,15 +35,6 @@ describe('Angel One trade history', () => {
     expect(r.skipped).toBe(1); // the futures row
   });
   it('is not mistaken for another file', () => expect(isAngelTrades([funds])).toBe(false));
-});
-
-describe('Angel One fund holdings', () => {
-  it('reads units, invested amount and the NAV on the statement date', () => {
-    expect(isAngelFundHoldings([funds])).toBe(true);
-    const r = parseAngelFundHoldings([funds]);
-    expect(r.prices).toEqual([{ isin: 'INF000A01AB1', name: 'Example Flexi Cap Fund', price: 39_04, priceDate: '2026-11-20', qty: 22_898_560, cost: 80_418_80 }]);
-    expect(r.warnings.join(' ')).toMatch(/CAS/);
-  });
 });
 
 describe('matching company names to ISINs', () => {

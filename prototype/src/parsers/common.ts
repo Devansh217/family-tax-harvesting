@@ -1,3 +1,4 @@
+import { isShareIsin } from '../engine/isin';
 import { QTY_SCALE, type ISODate, type Paise, type Qty, type Security } from '../engine/types';
 import type { BrokerSummary } from './zerodhaTaxPnl';
 
@@ -73,7 +74,8 @@ export function cellText(c: unknown): string {
 export const toQty = (units: number): Qty => Math.round(units * QTY_SCALE);
 export const toPaise = (rupees: number): Paise => Math.round(rupees * 100);
 
-const ISIN_RE = /\b(IN[EF][A-Z0-9]{9})\b/;
+// A company or fund (INE, INF), or a government security or gold bond (IN0…IN9, ending in its check digit).
+const ISIN_RE = /\b(IN[EF][A-Z0-9]{9}|IN\d[A-Z0-9]{8}\d)\b/;
 export const findIsin = (s: string) => s.match(ISIN_RE)?.[1] ?? null;
 
 /**
@@ -82,12 +84,21 @@ export const findIsin = (s: string) => s.match(ISIN_RE)?.[1] ?? null;
  */
 export function classifyByIsin(isin: string): Pick<Security, 'taxType' | 'listed' | 'taxTypeSource'> {
   if (isin.startsWith('INF')) return { taxType: 'check', listed: false };
+  // Gold bonds, bonds and other non-share securities: held and shown, but no moves until their tax type is known.
+  if (!isShareIsin(isin)) return { taxType: 'check', listed: true };
   return { taxType: 'equity', listed: true, taxTypeSource: 'share' };
 }
 
 /** A stable key for securities that arrive without an ISIN, matched by symbol. */
 /** A company name or symbol for matching: capitals and digits only, so "Ami Organics Ltd." and "AMI ORGANICS LTD" meet. */
 export const nameKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * Whether a file's long-term count can date this security's units: only for a share with a real ISIN. A name with no
+ * ISIN may be a gold bond or bond under its exchange symbol, and a fund's units are a snapshot the CAS folios explain,
+ * so neither takes the count: their lots stay estimates, which never get moves.
+ */
+export const datesUnits = (isin: string) => !isin.startsWith('SYM:') && isShareIsin(isin);
 
 export const symbolKey = (symbol: string) => `SYM:${symbol.trim().toUpperCase().replace(/[-\s]+(EQ|BE|BZ)$/, '')}`;
 

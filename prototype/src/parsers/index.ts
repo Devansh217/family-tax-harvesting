@@ -9,7 +9,8 @@ export { FIELDS, FIELD_LABELS, PNL_FIELDS, detectKind, fieldsFor, guessMapping, 
 export { readSoldLots, soldLotsFromTable, type CellSheet, type SoldLotsRead } from './soldLots';
 export { extractItems, extractLines, linesOf, PdfPasswordError, type PdfJsLike } from './pdfText';
 export { pdfRows, type PdfWord } from './pdfTable';
-export { isAngelFundHoldings, isAngelTrades, parseAngelFundHoldings, parseAngelTrades } from './angel';
+export { isAngelTrades, parseAngelTrades } from './angel';
+export { readHoldings, type HoldingsRead } from './holdings';
 export { isEncryptedOffice, resolveNames } from './names';
 export { isZerodhaHoldings, isZerodhaTaxPnl, parseZerodhaHoldings, parseZerodhaTaxPnl, type BrokerSummary } from './zerodhaTaxPnl';
 
