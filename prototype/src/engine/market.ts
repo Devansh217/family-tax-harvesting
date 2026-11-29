@@ -18,9 +18,16 @@ export function withPrices(securities: Security[], file: PriceFile | null): Secu
   });
 }
 
-/** Fund-specific corrections kept in the repo (src/engine/fund-overrides.json). */
-interface FundOverride { isin: string; taxType: TaxType; listed?: boolean; reason: string; date: ISODate }
-const REPO_OVERRIDES = new Map((overridesFile as FundOverride[]).map((o) => [o.isin, o]));
+/** Curated, cited tax types kept in the repo (src/engine/fund-overrides.json), one entry per scheme. */
+export interface FundOverride {
+  scheme: string;
+  isins: string[];
+  taxType: Exclude<TaxType, 'check'>;
+  listed?: boolean;
+  source: { doc: 'SID' | 'KIM' | 'SAI' | 'Factsheet'; url: string; section: string; read: string };
+  note: string;
+}
+const REPO_OVERRIDES = new Map((overridesFile as FundOverride[]).flatMap((o) => o.isins.map((isin) => [isin, o] as const)));
 
 /** Growth or IDCW from a funds-file option key; undefined for anything else (a bonus option). */
 const optionOfKey = (o: string | undefined): Security['option'] =>
@@ -45,7 +52,8 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
     let out: Security = s;
     if (amfi) {
       const cl = classifyFund(amfi.c, amfi.n);
-      out = { ...out, taxType: cl.taxType, listed: cl.listed, category: amfi.c, taxTypeSource: 'amfi', ...(amfi.k ? { closedEnded: true } : {}) };
+      const { taxTypeByName: _, ...prev } = out;
+      out = { ...prev, taxType: cl.taxType, listed: cl.listed, category: amfi.c, taxTypeSource: 'amfi', ...(cl.byName ? { taxTypeByName: true } : {}), ...(amfi.k ? { closedEnded: true } : {}) };
       // A listed fund (an ETF) has no direct plan, whatever the file says.
       if (amfi.p && !cl.listed) {
         const option = out.option ?? optionOfKey(amfi.o);
@@ -60,4 +68,13 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
     if (mine && !(mine === 'equity' && isBondLike(s.isin))) out = { ...out, taxType: mine, taxTypeSource: 'user' };
     return out;
   });
+}
+
+/**
+ * Funds whose type comes from a rule or a curated entry added in Nov 2026 (design §2-§3) rather than the AMFI heading
+ * alone or the family's own pick. They used to be `check` (slab, no moves), so their tax figures may change, sometimes
+ * up: the ₹12 L rebate covers slab tax but not 12.5% long-term tax. The member page names them once.
+ */
+export function newlyKnownFunds(securities: Security[]): Security[] {
+  return securities.filter((s) => s.taxType !== 'check' && (s.taxTypeSource === 'override' || (s.taxTypeSource === 'amfi' && s.taxTypeByName === true)));
 }

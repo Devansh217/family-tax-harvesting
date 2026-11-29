@@ -85,6 +85,8 @@ export interface Security {
   listed: boolean;
   /** Where the tax type came from: the ISIN (a share), AMFI's category, the repo override list, or the user. */
   taxTypeSource?: 'share' | 'amfi' | 'override' | 'user';
+  /** Worked out on every compute, never saved: the AMFI type came from a name word (`Classification.byName`). */
+  taxTypeByName?: true;
   /** SEBI category heading from AMFI, e.g. "Hybrid Scheme - Conservative Hybrid Fund". */
   category?: string;
   plan?: 'direct' | 'regular';

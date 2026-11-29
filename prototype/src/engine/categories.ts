@@ -6,20 +6,60 @@ import type { TaxType } from './types';
  * the rules below and the test. Anything unrecognised is `check`, shown to the family as "check how this is taxed".
  * Sources: docs/research/2026-11-15-family-financial-planning.md §3.9, 2026-11-15-product-universe.md §4.
  *
- * Fund-specific corrections live in fund-overrides.json:
- *   { isin: string; taxType: TaxType; listed?: boolean; reason: string; date: ISODate }[]
+ * Fund-specific corrections live in fund-overrides.json, one entry per scheme, each citing what the curator read:
+ *   { scheme, isins: string[], taxType: 'equity' | 'other_lt' | 'slab', listed?, source: { doc, url, section, read: 'YYYY-MM' }, note }
+ * Design: docs/superpowers/specs/2026-11-28-fund-tax-types-design.md §2-§3.
  */
 export type ReturnClass = 'equity' | 'debt' | 'conservative_hybrid' | 'balanced' | 'gold' | 'international' | 'fd' | 'ppf';
 
-export interface Classification { taxType: TaxType; listed: boolean; returnClass: ReturnClass | null }
+export interface Classification {
+  taxType: TaxType;
+  listed: boolean;
+  returnClass: ReturnClass | null;
+  /** Set when a name word, not the heading alone, gave the type (design §2, Nov 2026): the member page tells the family. */
+  byName?: true;
+}
 
 const c = (taxType: TaxType, listed: boolean, returnClass: ReturnClass | null): Classification => ({ taxType, listed, returnClass });
+const byName = (x: Classification): Classification => ({ ...x, byName: true });
 
 /** Index funds and ETFs that track Indian equity indices, by name; anything foreign, debt or commodity is excluded. */
 const DOMESTIC_EQUITY = /nifty|sensex|bse/i;
 const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|sdl|bond|psu|crisil|nasdaq|s&p|hang seng|us |global|international|liquid|money market|bharat bond/i;
 const OVERSEAS = /\bus\b|u\.s\.|global|international|overseas|world|nasdaq|nyse|s&p 500|fang|japan|china|asia|europe|emerging|hang seng|taiwan/i;
 const domesticEquity = (name: string) => DOMESTIC_EQUITY.test(name) && !NOT_DOMESTIC_EQUITY.test(name);
+
+/**
+ * Name words for index funds, ETFs and domestic FoFs that are not domestic equity (design §2). Each is its own list on
+ * purpose: NOT_DOMESTIC_EQUITY holds g-sec, psu and crisil, which also appear in equity index funds ("… Plus 8-13 yr
+ * G-Sec 70:30 Index Fund", "PSU Bank"), so it must not decide `slab`. "Income" is not a debt word: it matches the
+ * "Income Plus Arbitrage" FoFs, which are not slab. No name word ever gives `equity`.
+ */
+const DEBT_WORD = /\b(gilt|sdl|bonds?|liquid|money market|overnight|debt)\b/i;
+const COMMODITY_WORD = /\b(gold|silver)\b/i;
+const overseasWord = (name: string) => OVERSEAS.test(name) && !/domestic/i.test(name);
+/** A Nifty, BSE or CRISIL debt index ("Nifty SDL", "Nifty 1D Rate", "BSE Liquid Rate"), removed before looking for an equity index. */
+const DEBT_INDEX = /\b(nifty|bse|crisil)\s+(sdl|aaa|g-?sec|gilt|1d rate|liquid rate|(psu|cpse) bond|\d+(-\d+)?\s*(yr|year)\b)/gi;
+const equityIndexWord = (name: string) => DOMESTIC_EQUITY.test(name.replace(DEBT_INDEX, ' '));
+/** FoF words that point to an equity, arbitrage or mixed portfolio. */
+const MIXED_FOF_WORD = /arbitrage|equity|hybrid|multi|asset allocation|dynamic/i;
+
+/** Index funds and ETFs whose name says they are not domestic equity; undefined when the name does not settle it. */
+function notDomesticEquity(name: string, listed: boolean): Classification | undefined {
+  const debt = DEBT_WORD.test(name), commodity = COMMODITY_WORD.test(name), overseas = overseasWord(name), equity = equityIndexWord(name);
+  if ([debt, commodity || overseas, equity].filter(Boolean).length !== 1) return undefined;
+  if (debt) return byName(c('slab', listed, 'debt'));
+  if (commodity) return byName(c('other_lt', listed, /gold/i.test(name) && !/silver/i.test(name) ? 'gold' : null));
+  if (overseas) return byName(c('other_lt', listed, 'international'));
+  return undefined;
+}
+
+/** A domestic FoF of gold or silver funds, or of debt funds, by name; anything mixed stays `check`. */
+function domesticFof(name: string): Classification {
+  const debt = DEBT_WORD.test(name), commodity = COMMODITY_WORD.test(name);
+  if (MIXED_FOF_WORD.test(name) || equityIndexWord(name) || overseasWord(name) || debt === commodity) return c('check', false, null);
+  return byName(debt ? c('slab', false, 'debt') : c('other_lt', false, /gold/i.test(name) && !/silver/i.test(name) ? 'gold' : null));
+}
 
 /** Rules in order; the first whose pattern matches the heading wins. */
 const RULES: Array<[RegExp, (name: string) => Classification]> = [
@@ -34,14 +74,14 @@ const RULES: Array<[RegExp, (name: string) => Classification]> = [
   [/ETFs investing overseas/i, () => c('other_lt', true, 'international')],
   [/Debt ETF/i, () => c('slab', true, 'debt')],
   [/Hybrid ETF/i, () => c('check', true, null)],
-  [/Equity ETF|Other\s+ETFs?/i, (n) => (domesticEquity(n) ? c('equity', true, 'equity') : c('check', true, null))],
+  [/Equity ETF|Other\s+ETFs?/i, (n) => (domesticEquity(n) ? c('equity', true, 'equity') : notDomesticEquity(n, true) ?? c('check', true, null))],
   // Index funds (unlisted).
   [/Index Funds - Debt/i, () => c('slab', false, 'debt')],
   [/Index Funds - Hybrid/i, () => c('check', false, null)],
-  [/Index Funds/i, (n) => (domesticEquity(n) ? c('equity', false, 'equity') : c('check', false, null))],
+  [/Index Funds/i, (n) => (domesticEquity(n) ? c('equity', false, 'equity') : notDomesticEquity(n, false) ?? c('check', false, null))],
   // Fund of funds.
   [/FoF Overseas|Overseas Fund of Funds|investing overseas/i, () => c('other_lt', false, 'international')],
-  [/FoF Domestic|Fund of Funds Scheme \(Domestic\)/i, () => c('check', false, null)],
+  [/FoF Domestic|Fund of Funds Scheme \(Domestic\)/i, domesticFof],
   // Plain categories.
   [/Debt Scheme|Income\/Debt Oriented/i, () => c('slab', false, 'debt')],
   // Some overseas funds are filed as sectoral or thematic equity; they hold under 65% Indian shares, so check them.
@@ -67,6 +107,13 @@ export const isElssFund = (sec: { category?: string; name?: string }): boolean =
 const CLOSED_NAME = /\b(fixed\s+(maturity|term|horizon|tenure)|fmp|ftif|interval\s+(fund|plan)|capital\s+protection|close[ds]?[\s-]*ended)\b/i;
 export const isClosedScheme = (sec: { closedEnded?: boolean; name?: string }): boolean =>
   sec.closedEnded === true || CLOSED_NAME.test(sec.name ?? '');
+
+/** A curated entry read 12 or more calendar months before `asOf`: still used, but due for re-reading (SIDs change yearly). */
+export function overrideIsStale(o: { source: { read: string } }, asOf: string): boolean {
+  const [y, m] = o.source.read.split('-').map(Number);
+  const [ay, am] = asOf.split('-').map(Number);
+  return (ay! - y!) * 12 + (am! - m!) >= 12;
+}
 
 export function classifyFund(category: string, schemeName: string): Classification {
   for (const [re, f] of RULES) if (re.test(category)) return f(schemeName);

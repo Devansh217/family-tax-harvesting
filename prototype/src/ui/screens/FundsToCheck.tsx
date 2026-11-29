@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { isBondLike } from '../../engine/isin';
+import { newlyKnownFunds } from '../../engine/market';
 import type { TaxType } from '../../engine/types';
 import { useApp } from '../app-context';
 import { UnknownTermRow, useOpenUnknownTerms } from './UnknownTerms';
@@ -62,5 +64,50 @@ export function FundsToCheck({ memberId }: { memberId: string }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Device-only memory of member and fund pairs already named in the notice below, as short hashes rather than plain ISINs.
+ * Not secret: public ISINs could be hashed to match them. It sits beside the device copy, whose key is stored on the device too (L5).
+ */
+const SEEN_KEY = 'fundTypesSeen-v2';
+const hash = (isin: string) => { let h = 2166136261; for (const ch of isin) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
+const readSeen = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[]; } catch { return []; } };
+
+/**
+ * Names, once per member, the funds held or sold this year whose tax type the app now works out (a name rule or a curated SID entry,
+ * Nov 2026). They were taxed at slab rate with no moves until now, so a member's tax figures can change, and go up when
+ * the ₹12 L rebate was hiding a 12.5% gain (design §2, GUARDRAILS §3).
+ */
+export function NewlyKnownFunds({ memberId }: { memberId: string }) {
+  const { fam } = useApp();
+  const [seen, setSeen] = useState(readSeen);
+  const v = fam.members.find((x) => x.member.id === memberId);
+  const isins = new Set([
+    ...(v?.holdings ?? []).map((h) => h.isin),
+    ...fam.booked.filter((r) => r.memberId === memberId && r.sellDate >= fam.rules.start && r.sellDate <= fam.rules.end).map((r) => r.isin),
+  ]);
+  const secs = [...isins].map((i) => fam.securities.get(i)).filter((x) => x != null);
+  const key = (isin: string) => hash(`${memberId}|${isin}`);
+  const fresh = newlyKnownFunds(secs).filter((s) => !seen.includes(key(s.isin)));
+  if (!fresh.length) return null;
+  const dismiss = () => {
+    const next = [...seen, ...fresh.map((s) => key(s.isin))];
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(next)); } catch { /* private mode: shows again next visit */ }
+    setSeen(next);
+  };
+  const n = fresh.length;
+  return (
+    <div className="banner" role="status" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+      <strong>We now work out how {n === 1 ? 'this fund is' : `these ${n} funds are`} taxed.</strong>
+      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+        {fresh.map((s) => (
+          <li key={s.isin}>{s.name}: <TaxTypeChip taxType={s.taxType} />{s.taxTypeSource === 'override' ? ' from the fund\u2019s own scheme document' : ' from its category and name'}</li>
+        ))}
+      </ul>
+      <p className="tiny muted" style={{ margin: 0 }}>This is an estimate. If you used the app before this update, these funds were taxed at slab rate here and got no moves, so your tax figures may have changed. Gains taxed at 12.5% are not covered by the &#8377;12 L rebate, so tax can go up.</p>
+      <div><button type="button" className="btn sm" onClick={dismiss}>Got it</button></div>
+    </div>
   );
 }

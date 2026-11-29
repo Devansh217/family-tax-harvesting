@@ -1,7 +1,7 @@
 import { isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
-import { buildLedger, effectiveCost, lotKey, lotTerms, prorate, saleTerms } from './ledger';
+import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
 import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote } from './openingLots';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
@@ -11,7 +11,7 @@ import { moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } fro
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
 import { NSE_HOLIDAYS_2027, buybackDate } from './season';
-import { longTermMonthsFor, lotTaxType, summariseYear, type BusinessIncome, type YearSummary } from './tax';
+import { lotTaxType, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
   QTY_SCALE, type ISODate, type Ledger, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
@@ -294,6 +294,12 @@ const isLocked = (lot: { date: ISODate }, sec: Pick<Security, 'category' | 'name
 export const unitStep = (sec: Pick<Security, 'isin'>): Qty => (sec.isin.startsWith('INF') ? QTY_SCALE / 1000 : QTY_SCALE);
 const valueOf = (sec: Security, qty: Qty) => Math.round(((sec.price ?? 0) * qty) / QTY_SCALE);
 
+/** Term shown for a held lot (shownLongTermMonths): an unlisted `check` lot is not shown as long-term before 24 months. */
+function shownTerm(sec: Security, buyDate: ISODate, asOf: ISODate, rules: TaxRules): Term {
+  const months = shownLongTermMonths(lotTaxType(sec, buyDate, rules), sec.listed, rules);
+  return months != null && isLongTerm(buyDate, asOf, months) ? 'lt' : 'st';
+}
+
 export function isCertain(lot: Pick<Lot, 'date' | 'estimated'>, sec: Security, rules: TaxRules) {
   if (lot.estimated) return false;
   return !(sec.taxType === 'equity' && lot.date <= rules.grandfatherDate && !sec.fmv2018);
@@ -538,8 +544,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         return {
           account: l.account, date: l.date, qty: l.qty, cost: l.cost, value: priced ? valueOf(sec, l.qty) : null, gain: g,
           // Term per lot and type: slab-taxed funds never turn long-term (longTermOn then shows the equity date, unused).
-          term: lotTerms(sec, l.date, asOf, rules).term,
-          longTermOn: longTermFrom(l.date, longTermMonthsFor(lotTaxType(sec, l.date, rules), sec.listed, rules) ?? rules.longTermMonths),
+          term: shownTerm(sec, l.date, asOf, rules),
+          longTermOn: longTermFrom(l.date, shownLongTermMonths(lotTaxType(sec, l.date, rules), sec.listed, rules) ?? rules.longTermMonths),
           certain: isCertain(l, sec, rules),
           ...(l.approx ? { approx: true } : {}),
           ...(locked ? { lockedUntil: locked } : {}),

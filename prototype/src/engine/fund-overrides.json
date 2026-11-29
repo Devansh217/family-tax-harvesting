@@ -1,1 +1,39 @@
-[]
+[
+  {
+    "scheme": "Tata Balanced Advantage Fund",
+    "isins": ["INF277K010S4", "INF277K011S2", "INF277K012S0", "INF277K013S8", "INF277K014S6", "INF277K015S3"],
+    "taxType": "equity",
+    "source": {
+      "doc": "SID",
+      "url": "https://www.tatamutualfund.com/system/files/2025-12/Tata%20Balanced%20Advantage%20Fund-SID_0.pdf",
+      "section": "Section II, Part III, F. Taxation; asset allocation table",
+      "read": "2026-11"
+    },
+    "note": "SID dated 28 Nov 2025 gives equity 65-100% in its asset allocation and taxes the units at the equity rates: short-term 20%, long-term 12.5% above Rs 1.25 lakh, subject to STT. It does not use the words 'equity oriented' (FUNDTAX S10)."
+  },
+  {
+    "scheme": "Quant Multi Asset Allocation Fund",
+    "isins": ["INF966L01184", "INF966L01192", "INF966L01200", "INF966L01564", "INF966L01572", "INF966L01580"],
+    "taxType": "equity",
+    "source": {
+      "doc": "SID",
+      "url": "https://quantmutual.com/Admin/SIDPdf/SID_quant_Multi_Asset_Allocation_Fund_March_2026.pdf",
+      "section": "Section II, Part III, F. Taxation, note 3",
+      "read": "2026-11"
+    },
+    "note": "SID dated 6 Jul 2026 says the scheme 'is classified as an Equity oriented fund' and shows 12-month long-term periods (FUNDTAX S11)."
+  },
+  {
+    "scheme": "Tata Multi Sector Passive FOF",
+    "isins": ["INF277KA1ES2", "INF277KA1ET0", "INF277KA1EU8", "INF277KA1EV6", "INF277KA1EW4", "INF277KA1EX2"],
+    "taxType": "other_lt",
+    "listed": false,
+    "source": {
+      "doc": "SID",
+      "url": "https://portal.amfiindia.com/spages/14491.pdf",
+      "section": "Taxation for other than Equity Oriented Mutual Fund Schemes",
+      "read": "2026-11"
+    },
+    "note": "SEBI labels it an Equity Oriented FOF, but its SID taxes it as other than equity oriented: long-term 12.5% after 24 months, short-term at slab. An FoF of unlisted index funds fails s.198(8)(i) (FUNDTAX S12, §2.4)."
+  }
+]
