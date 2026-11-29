@@ -31,7 +31,7 @@ The app should answer both with moves that show how much tax they save. It shoul
 ## 3. Goals, non-goals, anti-goals
 
 **Goals**
-- On the Plan, a section "Holding in another name" lists placement moves (an estimate, not advice: GUARDRAILS §6), biggest saving first, each with a one-line saving.
+- On the Plan, a section "Gifts to family who pay less tax" lists placement moves (an estimate, not advice: GUARDRAILS §6), biggest saving first, each with a one-line saving.
 - It covers new money (SIPs, D1–D2) and existing holdings (gifts of units, D3).
 - Every number comes from the one tax function (`taxForYear`) with each member's own income, regime, age and residency.
 - It answers what the Compare page tried to. That page is removed on its own (NEXT-WORK E2); `nominalReturn` is reused here.
@@ -101,8 +101,8 @@ The headroom-bucket method (placement note §3.6, close to A) is kept as a **tes
 - **Headline:** one line, the saving in bold.
 - **"Why?" tooltip:** whose name now and whose after, the tax in each name, and that the money becomes the receiver's for good, counts as their income and passes by their will or nominee. Gifts over ₹5 L get the 15 Nov cooling-off step.
 - **Gift paperwork checklist:** bank transfer from the giver's account, signed gift letter, and for units the off-market or AMC transmission route.
-- **Clubbed members, once per section:** "Not suggested for your spouse or the HUF: money you give them is still taxed as yours."
-- **Nothing to suggest:** "Nothing to move to another name this season." (It also shows when holdings could not be placed: estimated lots, a season move still to do, an unknown fund type, so it claims no more than that.)
+- **Clubbed members, once per section:** "Not suggested for {names}: income on money given to them is still taxed as the giver's, or a parent's for a child under 18."
+- **Nothing to suggest:** "No other gift to suggest this season." ("Other" because the season plan may already show a gift. It also shows when holdings could not be placed: estimated lots, a season move still to do, an unknown fund type, so it claims no more than that.)
 - **Income missing:** "Add Mum's income to see what moving money to her saves."
 - **Wording:** "could save", never "recommended" or "you should" (GUARDRAILS §6). The Plan's disclaimer covers the section.
 

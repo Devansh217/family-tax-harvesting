@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A "Holding in another name" section on the Plan that suggests gifting SIP money or existing fund and share units to a lower-taxed, non-clubbed relative, each with "about ₹X less tax a year".
+**Goal:** A "Gifts to family who pay less tax" section (first built as "Holding in another name") on the Plan that suggests gifting SIP money or existing fund and share units to a lower-taxed, non-clubbed relative, each with "about ₹X less tax a year".
 
 **Architecture:**
 - **New engine modules:**
@@ -227,7 +227,7 @@
 - Consumes: `computePlacement`, `PlacementView` (Task 4); `ConfirmedSip` (Task 1); `inr`, `inrShort` (`ui/format.ts`); the existing `Disclaimer` and tooltip pattern on the Plan.
 
 **Copy (fixed):**
-- **Section title:** `Holding in another name` (neutral: an estimate, not advice)
+- **Section title:** `Gifts to family who pay less tax` (renamed from `Holding in another name` in #96; neutral: an estimate, not advice)
 - **SIP prompt** (when `unconfirmed`): `You invest about {inrShort(sum)} a month. Right?` with the buttons `Yes` and `Change`. Change opens an editable list, one row per fund: amount, plus `Stopped`.
 - **SIP move:** `Gift {to} {inrShort(yearlyGift)} once a year · {to} runs the {inrShort(monthly)} SIP in {name}`
 - **Holding move:** `Gift {to} {units} units of {name}`
@@ -238,7 +238,7 @@
 - **Nothing to move:** `Nothing to move to another name this season.`
 - **Gift over ₹5 L:** "Mark as done" first asks `This is {inr(value)} that becomes {to}'s for good. Sleep on it?` with `Not yet` / `Mark as done`.
 
-- [ ] **Step 1: Write the failing smoke test** `e2e/smoke.spec.ts › placement section shows a gift to a parent`: use the sample family fixture with a parent at low income and a confirmed SIP in a slab-taxed fund. Expect `Holding in another name`, a line starting `Gift`, `less tax a year`, and the clubbed line for the spouse.
+- [ ] **Step 1: Write the failing smoke test** `e2e/smoke.spec.ts › placement section shows a gift to a parent`: use the sample family fixture with a parent at low income and a confirmed SIP in a slab-taxed fund. Expect `Gifts to family who pay less tax`, a line starting `Gift`, `less tax a year`, and the clubbed line for the spouse.
 - [ ] **Step 2:** Run `npm run test:smoke -- -g placement`. Expected: FAIL.
 - [ ] **Step 3: Build `Placement.tsx`** and mount it in `Plan.tsx`. Confirming writes a `ConfirmedSip` per row with `confirmedAt = asOf`. Placement moves go through `newShownRecords`.
 - [ ] **Step 4:** Run `npm run typecheck`, `npx vitest run` and `npm run test:smoke`. Expected: all PASS.
