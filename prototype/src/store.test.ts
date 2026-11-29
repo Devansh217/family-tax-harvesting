@@ -603,10 +603,29 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     });
 
     it('a fund the newer workbook no longer lists is no longer held', () => {
+      const other = { isin: 'INF000B01CD2', name: 'Example Midcap Fund', price: 50_00, priceDate: '2026-11-22', qty: 10_0000, cost: 400_00 };
       const older = { ...angel, prices: angel.prices.map((p) => ({ ...p, priceDate: '2026-10-01' })) };
-      const newer = { ...angel, prices: angel.prices.filter((p) => p.isin !== FUND) };
+      const newer = { ...angel, prices: [...angel.prices.filter((p) => p.isin !== FUND), other] };
       expect(units(at(at(withMember(), 'old.xlsx', older), 'h.xlsx', newer), FUND)).toBe(0);
       expect(units(at(at(withMember(), 'h.xlsx', newer), 'old.xlsx', older), FUND)).toBe(0);
+    });
+
+    it('separate share and fund files of one account both count, in either order, and neither trims the other', () => {
+      const shares = { ...angel, prices: [angel.prices[0]!] };
+      const funds = { ...angel, prices: [{ ...angel.prices[2]!, priceDate: '2026-11-23' }] };
+      for (const s of [at(at(withMember(), 's.xlsx', shares), 'f.xlsx', funds), at(at(withMember(), 'f.xlsx', funds), 's.xlsx', shares)]) {
+        expect(units(s, 'INE000A01011')).toBe(500 * QTY_SCALE);
+        expect(units(s, FUND)).toBe(100 * QTY_SCALE);
+      }
+      // A fund-only file never trims shares a tradebook holds.
+      expect(units(at(at(withMember(), 'tb.xlsx', oldBuy('INE000B01019', 200)), 'f.xlsx', funds), 'INE000B01019')).toBe(200 * QTY_SCALE);
+    });
+
+    it('a saved fund-only file with no canTrim never trims', () => {
+      const funds = { ...angel, prices: [angel.prices[2]!] };
+      const s = at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 200)), 'f.xlsx', funds);
+      const saved = { ...s, positions: s.positions.map(({ canTrim: _c, ...p }) => p) };
+      expect(units(saved)).toBe(200 * QTY_SCALE);
     });
 
     it('a fund CAS folio and the workbook count the fund once, and only the rest is guessed', () => {
@@ -615,6 +634,14 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
       const lots = fam(s).members[0]!.holdings.find((h) => h.isin === FUND)!.lots;
       expect(lots.reduce((a, l) => a + l.qty, 0)).toBe(100 * QTY_SCALE);
       expect(lots.filter((l) => !l.certain).reduce((a, l) => a + l.qty, 0)).toBe(40 * QTY_SCALE);
+    });
+
+    it('a fund CAS folio and the workbook raise no unit mismatch', () => {
+      const cas = { ...oldBuy(FUND, 60, 'Folio 1/1'), format: 'Mutual fund CAS (CAMS / KFintech)' };
+      const s = at(at(withMember(), 'cas.pdf', cas, 'Folio 1/1'), 'h.xlsx', angel);
+      const f = fam(s);
+      const holdings = f.members[0]!.holdings.map((h) => ({ ...h, ltQty: h.lots.filter((l) => l.term === 'lt').reduce((a, l) => a + l.qty, 0) }));
+      expect(unitMismatches('a', holdings, s.txns, f.positions).filter((m) => m.isin === FUND)).toEqual([]);
     });
   });
 

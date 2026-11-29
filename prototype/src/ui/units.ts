@@ -1,4 +1,4 @@
-import { normAccount, isHoldingsFileRow } from '../engine/openingLots';
+import { HOLDINGS_FILE_PREFIX, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import type { ISODate, Qty, Txn } from '../engine/types';
 
 export interface UnitMismatch {
@@ -16,7 +16,8 @@ const TOLERANCE = 10;
  * Long-term units are compared only when nothing has traded since (the history cannot say which lots a later trade took).
  * A holding with a sale after the statement that the history could not match is skipped: the ledger never applied that
  * sale, so the count would be wrong, and its own warning already says older purchases are missing.
- * A broker holdings file lists one account: with the holding's `lots`, it is checked against that account's units only.
+ * A broker holdings file lists one account: with the holding's `lots`, it is checked against that account's units only
+ * (its fund rows excepted: they include folio units, so they are checked against the whole holding).
  * Pass the positions that count (`FamilyView.positions`), not every stored import's rows.
  */
 export function unitMismatches(
@@ -31,7 +32,9 @@ export function unitMismatches(
     if (p.memberId !== memberId) continue;
     if (p.asOf && oversold.some((w) => w.memberId === memberId && w.isin === p.isin && w.date > p.asOf!)) continue;
     const whole = holdings.find((x) => x.isin === p.isin);
-    const oneAccount = p.source != null && isHoldingsFileRow(p.source, p.isin) && whole?.lots != null;
+    // A broker file's fund row counts the member's folio units too, so it is checked against the whole holding.
+    const brokerFund = p.source?.startsWith(HOLDINGS_FILE_PREFIX) && p.isin.startsWith('INF');
+    const oneAccount = p.source != null && isHoldingsFileRow(p.source, p.isin) && !brokerFund && whole?.lots != null;
     const inAccount = (a?: string) => !oneAccount || normAccount(a) === normAccount(p.account);
     const lots = whole?.lots?.filter((l) => inAccount(l.account)) ?? [];
     const h = oneAccount

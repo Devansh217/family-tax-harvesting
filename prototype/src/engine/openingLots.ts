@@ -50,50 +50,87 @@ export { normAccount };
 /** The holdings file that decides what a member holds in one account. */
 export interface DecidingFile { importId: string; asOf: ISODate; canTrim: boolean; positions: HeldPosition[] }
 
+/** A holdings file decides shares and funds apart: a broker may export them as separate files for one account. */
+type Kind = 'share' | 'fund';
+const kindOf = (p: HeldPosition): Kind => (isBrokerFund(p) ? 'fund' : 'share');
+const acctKeyOf = (p: { memberId: string; account?: string }) => `${p.memberId}|${normAccount(p.account)}`;
+
+/** A deciding file for one kind of row in one account (`member|normAccount(account)|kind`). */
+interface KindFile extends DecidingFile { acct: string; kind: Kind }
+
 /**
- * Per member and account (`member|normAccount(account)`), the holdings file that decides what is held there: the one
- * with the latest date, and on a tie the import that came last. Only that file's positions count for the account.
- * Undated files never decide. A blank account label never trims.
+ * Per member, account and kind (shares, or a broker file's funds), the holdings file that decides what is held there:
+ * the one with the latest date, and on a tie the import that came last. Undated files never decide. A blank account
+ * label never trims. A fund row saved before fund rows were checked (no `canTrim`) trims only beside its own file's
+ * share rows that may trim.
  */
-export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFile> {
+function filesByKind(positions: HeldPosition[]): Map<string, KindFile> {
   const best = new Map<string, { importId: string; asOf: ISODate }>();
   for (const p of positions) {
     if (!isHoldingsFileRow(p.source, p.isin) || !p.asOf) continue;
-    const k = `${p.memberId}|${normAccount(p.account)}`;
+    const k = `${acctKeyOf(p)}|${kindOf(p)}`;
     const b = best.get(k);
     if (!b || p.asOf >= b.asOf) best.set(k, { importId: p.importId ?? '', asOf: p.asOf });
   }
-  const out = new Map<string, DecidingFile>();
+  const ofImport = (acct: string, kind: Kind, b: { importId: string; asOf: ISODate }) => positions.filter((p) =>
+    isHoldingsFileRow(p.source, p.isin) && acctKeyOf(p) === acct && kindOf(p) === kind && (p.importId ?? '') === b.importId && p.asOf === b.asOf);
+  const out = new Map<string, KindFile>();
   for (const [k, b] of best) {
-    const mine = positions.filter((p) => isHoldingsFileRow(p.source, p.isin) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === b.importId && p.asOf === b.asOf);
-    out.set(k, { ...b, canTrim: !k.endsWith('|') && mine.every((p) => p.canTrim === true || (p.canTrim == null && isBrokerFund(p))), positions: mine });
+    const kind = k.endsWith('|fund') ? 'fund' : 'share';
+    const acct = k.slice(0, -(kind.length + 1));
+    const mine = ofImport(acct, kind, b);
+    const shares = kind === 'fund' ? ofImport(acct, 'share', b) : [];
+    const sharesTrim = shares.length > 0 && shares.every((p) => p.canTrim === true);
+    const canTrim = !acct.endsWith('|') && mine.every((p) => p.canTrim === true || (p.canTrim == null && kind === 'fund' && sharesTrim));
+    out.set(k, { ...b, canTrim, positions: mine, acct, kind });
+  }
+  return out;
+}
+
+/**
+ * Per member and account (`member|normAccount(account)`), the holdings file that decides what is held there: its
+ * share file (latest date, on a tie the last import), with that file's fund rows when they decide the funds too; an
+ * account with only a broker fund file gets that. Undated files never decide. A blank account label never trims.
+ */
+export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFile> {
+  const kinds = filesByKind(positions);
+  const out = new Map<string, DecidingFile>();
+  for (const f of kinds.values()) {
+    if (f.kind !== 'share' && kinds.has(`${f.acct}|share`)) continue;
+    const funds = f.kind === 'share' ? kinds.get(`${f.acct}|fund`) : undefined;
+    const sameFile = funds && funds.importId === f.importId && funds.asOf === f.asOf;
+    out.set(f.acct, { importId: f.importId, asOf: f.asOf, canTrim: f.canTrim, positions: sameFile ? [...f.positions, ...funds.positions] : f.positions });
   }
   return out;
 }
 
 /**
  * The positions that count: every statement's rows, but of the holdings files kept per import only the deciding file's
- * for each account (`decidingFiles`). A row from another file of that account counts only when it is that share's
- * newest row and the deciding file neither may trim nor lists the share (a file drops units only when it may trim).
+ * for each account and kind (`filesByKind`). A row from another file of that account counts only when it is that
+ * security's newest row and the deciding file neither may trim nor lists it (a file drops units only when it may trim).
  * Every consumer of saved positions (fill-in, unit checks, Plan gaps) uses these, never every stored import's rows.
  */
-export function countingPositions<P extends HeldPosition>(positions: P[], files: Map<string, DecidingFile> = decidingFiles(positions)): P[] {
-  const acctKey = (p: HeldPosition) => `${p.memberId}|${normAccount(p.account)}`;
+export function countingPositions<P extends HeldPosition>(positions: P[]): P[] {
+  return countWith(positions, filesByKind(positions));
+}
+
+function countWith<P extends HeldPosition>(positions: P[], files: Map<string, KindFile>): P[] {
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
-  // Per share and account, one holdings-file position at most: the newest (latest date, undated oldest; on a tie the
-  // last import), so several files listing the same share never fill it in twice.
+  const fileKey = (p: HeldPosition) => `${acctKeyOf(p)}|${kindOf(p)}`;
+  // Per security and account, one holdings-file position at most: the newest (latest date, undated oldest; on a tie the
+  // last import), so several files listing the same security never fill it in twice.
   const newest = new Map<string, HeldPosition>();
   for (const p of positions) {
     if (!isHoldingsFile(p)) continue;
-    const k = `${acctKey(p)}|${p.isin}`;
+    const k = `${acctKeyOf(p)}|${p.isin}`;
     const b = newest.get(k);
     if (!b || (p.asOf ?? '') >= (b.asOf ?? '')) newest.set(k, p);
   }
   return positions.filter((p) => {
     if (!isHoldingsFile(p)) return true;
-    const f = files.get(acctKey(p));
+    const f = files.get(fileKey(p));
     if (f?.positions.includes(p)) return true;
-    const onlyOne = newest.get(`${acctKey(p)}|${p.isin}`) === p;
+    const onlyOne = newest.get(`${acctKeyOf(p)}|${p.isin}`) === p;
     return onlyOne && (!f || (!f.canTrim && !f.positions.some((x) => x.isin === p.isin)));
   });
 }
@@ -138,9 +175,9 @@ export function effectiveTxnsWithNotes(
   // (its buy leg would count the units twice).
   let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${t.account ?? ''}`) && !(t.buyback && t.side === 'sell')));
 
-  const files = decidingFiles(positions);
+  const files = filesByKind(positions);
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
-  const counting = countingPositions(positions, files);
+  const counting = countWith(positions, files);
   // Holdings files fill in every row; other statements only rows with cost and long-term units.
   const fills = counting.filter((p) => p.qty > 0 && (isHoldingsFile(p) || (p.cost != null && p.ltQty != null)));
   const holdingKey = (memberId: string, isin: string, account?: string) => `${memberId}|${isin}|${normAccount(account)}`;
@@ -370,12 +407,16 @@ export const UNSETTLED_DAYS = 3;
  * settled into it (`UNSETTLED_DAYS`). `trades` are the imported transactions (to
  * find the account's last trade), `held` the same plus the units filled in from holdings files.
  */
-function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFile>) {
+function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, KindFile>) {
   const left: Txn[] = [];
   const trimmed: TrimNote[] = [];
   const staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }> = [];
-  for (const [k, f] of files) {
+  for (const f of files.values()) {
     if (!f.canTrim) continue;
+    const k = f.acct;
+    // A fund file trims only funds; a share file leaves funds to the account's fund file when it has one.
+    const fundFile = files.has(`${k}|fund`);
+    const mineToTrim = (isin: string) => (f.kind === 'fund' ? isin.startsWith('INF') : !(fundFile && isin.startsWith('INF')));
     const memberId = f.positions[0]!.memberId;
     const account = f.positions[0]!.account ?? '';
     const inAccount = (t: Txn) => `${t.memberId}|${normAccount(t.account)}` === k;
@@ -404,6 +445,7 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
     }
     const isins: string[] = [];
     for (const [isin, byLabel] of units) {
+      if (!mineToTrim(isin)) continue;
       const listed = f.positions.filter((p) => p.isin === isin).reduce((a, p) => a + (isBrokerFund(p) ? Math.max(0, p.qty - folioHeld(trades, p, f.asOf)) : p.qty), 0);
       // Per label: the ledger keeps one queue each, so a label with more sold than bought holds nothing to net off.
       let extra = [...byLabel.values()].reduce((a, u) => a + Math.max(0, u.qty), 0) - listed;
