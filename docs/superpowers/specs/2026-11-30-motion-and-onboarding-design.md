@@ -39,7 +39,7 @@ The founder wants saving tax to feel **exciting**: smooth transitions, a real "m
 
 - `docs/GUARDRAILS.md` §6: estimates, not advice; plain English; rupees in Indian grouping; every screen with a move keeps `Disclaimer`. Shareable text includes "estimated".
 - §7: one new dependency, `motion` (the Motion library, formerly Framer Motion), pinned to an exact version. The PR states why (see Approaches).
-- Bundle: PR #6 cut the bundle by 26%. Motion is loaded with `LazyMotion` + `domAnimation` and the `m` component, so the first page adds roughly 5 KB and features load after. `domMax` (drag and layout) loads only on screens that use it. Report the before/after bundle size in the PR.
+- Bundle: PR #6 cut the bundle by 26%. Motion is loaded with `LazyMotion` + `domAnimation` and the `m` component, so the first page adds roughly 5 KB and features load after. `domMax` (drag and layout) is needed by onboarding, Family, Import and Plan, so in practice it loads on most visits; the "about 5 KB" figure is a hope, not a fact. Measure the before/after bundle size and report it in the PR. If it is over budget, drop `layout` re-sorts first and keep the reveal and swipe.
 - CSP (`csp.ts`) allows `style-src 'unsafe-inline'`; Motion writes styles through the CSSOM. No CSP change is expected, but `csp.test.ts` must still pass.
 - Accessibility: `MotionConfig reducedMotion="user"`; every gesture has a tap or button alternative; focus is kept across screen transitions; text works at 130% font scale (DESIGN.md §2).
 - `docs/DESIGN.md` "Space, shape, motion" is rewritten to describe the new motion system (springs, durations, when celebrations play).
@@ -49,7 +49,7 @@ The founder wants saving tax to feel **exciting**: smooth transitions, a real "m
 Warm, plain and short, the way a sharp friend who knows tax would talk. Headings speak to the family ("Add your family's files"). Member names appear as tags on files and moves, never as the subject of the flow. Examples that worked in the demo:
 
 - "Start with you, then add your family"
-- "Each person, and a family HUF, can take up to ₹1.25 lakh of long-term gains tax-free every year. Everyone you add brings their own room."
+- "Each person, and a family HUF, can take up to ₹1.25 lakh of long-term gains tax-free every year. Everyone you add brings their own room." (The ₹1.25 lakh is read from `rules`, never typed into the copy.)
 - "All 3 files read. That's everything we need."
 - "₹3,75,000 of the family's gains can be made tax-free this year (estimated)" (the demo said "tax the family won't pay", which the engine can't back; see piece C)
 - "Harvest done. Nicely handled. See you next March."
@@ -62,7 +62,7 @@ Warm, plain and short, the way a sharp friend who knows tax would talk. Headings
 | **2** | **Motion library (picked)** | About 35 KB in full, cut to about 5 KB up front with `LazyMotion`. Handles exits, layout re-sorts, shared elements, gestures and springs, with all of the tuning in one place. |
 | 3 | Lottie illustrated animations | Richest single scene, but needs art made or licensed, heavy files, and a canned feel on repeat. |
 
-The founder picked option 2 for its room to grow: plan moves re-sort when the family changes, members expand into their pages, moves get swipe-to-done, and one place controls "bounciness" for the whole app. A throwaway demo of all three pieces was built and approved: https://claude.ai/artifact/VFgV2J239yFk3AXvcZRzHp. Its source is kept for reference in `docs/superpowers/specs/2026-11-30-motion-spike/` (throwaway code: copy ideas, not files).
+The founder picked option 2 for its room to grow: plan moves re-sort when the family changes, members expand into their pages, moves get swipe-to-done, and one place controls "bounciness" for the whole app. A throwaway demo of all three pieces was built and approved: https://claude.ai/artifact/VFgV2J239yFk3AXvcZRzHp. Its source is kept for reference in `docs/superpowers/specs/2026-11-30-motion-spike/` (throwaway code: copy ideas, not files). It still holds rejected copy ("Estimated tax the family won't pay", "stays in the family this year"): none of its text ships.
 
 ## The design
 
@@ -80,16 +80,16 @@ Three pieces, each one GitHub issue and one PR, built in this order. Piece A lay
 This replaces the empty Home state ("Set up your family") and the first step of `Setup` for a new family. Later edits stay in `Setup`/`Family`.
 - "You" is already in the list (relation `self`).
 - Chips add members: Spouse, Mom, Dad, Sibling, Family HUF. Children are not offered (minors are deferred). Tapping a chip flies it into the list as a card (shared `layoutId`). × removes the member.
-- A green "Tax-free room for the family" card shows members × ₹1.25 lakh (from `rules`, not hard-coded). It springs to the new figure on each change, with one marigold bar segment per member.
-- The Continue button appears once at least one other member is added. Before that, a hint says: "Add at least one person to see what the family saves together."
-- **What a card asks (founder's decision):** tapping a chip opens a short card with **name, date of birth and the consent tick** (the same DPDP consent `PersonFields` asks today). The **Family HUF** card also asks **who its members are** (coparceners), because clubbing (s.64 / s.99(3) handling in the engine) depends on it. Relation comes from the chip. Income, PAN, residency, regime and carried-forward losses are asked later, through the existing "Finish family setup" banner (`needsSetup`). A member can't be saved without the fields on its card, and the engine's current defaults apply to everything else until then.
+- A green "Up to … of tax-free room for the family" card shows members × the yearly exemption (from `rules`, not hard-coded), with a small line "before any gains already booked this year". It is a ceiling, not a promise. It springs to the new figure on each change, with one marigold bar segment per member.
+- The Continue button appears once at least one other member is added. Before that, a hint says: "Add at least one person to see what the family saves together." A quiet "Just me for now" link continues without adding anyone, so a solo user is never pushed into adding a placeholder member who would then get room and gift moves (Claude's call, after guardrail review).
+- **What a card asks (founder's decision):** tapping a chip opens a short card with **name, date of birth, "Lives in India" (ticked by default) and the consent tick** (the same residency box and DPDP consent `PersonFields` asks today). Residency is on the card because `canGift` only blocks a gift when `resident === false` and `needsSetup` never asks about it later: without it, a gift to a member living abroad could be suggested. The **Family HUF** card also asks **who its members are** (coparceners), because clubbing (s.64 / s.99(3) handling in the engine) depends on it. Relation comes from the chip. Income, PAN, regime and carried-forward losses are asked later, through the existing "Finish family setup" banner (`needsSetup`). A member can't be saved without the fields on its card, and the engine's current defaults apply to everything else until then.
 
 ### B. Import clarity
 
 The logic exists today (`importGuide.ts` works out each account's steps, `successDiff` says what a file changed). This piece changes how it is shown.
 - **"Where's the file?" before the drop zone.** A broker switcher (Zerodha / Angel One / mutual funds via CAS / other), with a sliding pill, shows the numbered steps to fetch the file. The steps come from the existing guide's `where` text, revealed one by one. The privacy line stays: files are read on this device and never uploaded.
 - **One card per file, with a clear finish.** The card drops in → shows a reading bar → the icon turns into a drawn green tick with a pop → a line "Read ✓ 42 trades · 11 holdings" (from the existing `Success`) and the **member tag** it was filed under. A short haptic buzz plays on the tick. Errors and password prompts keep their current wording and get a shake instead of a tick.
-- **All done.** Once every open guide step for the family is ticked, a dark toast says "That's everything we need" with the call to action "See what the family saves" → Plan.
+- **All done.** Once every member's guide reports `done` (`MemberGuide.done` in `importGuide.ts`, which already treats `next`, `later`, old data and undated funds as blocking, and is false for a member with no account yet), a dark toast says "That's everything we need" with the call to action "See what the family saves" → Plan.
 
 ### C. The savings moment and living plan
 
@@ -99,9 +99,12 @@ The logic exists today (`importGuide.ts` works out each account's steps, `succes
 - `nowTotal`, when above zero, shows underneath as its own line ("₹X cut from this year's tax, estimated"). The existing `laterSaving` sentence stays below, with its "up to … only in a year" wording.
 
 **The payoff moment** plays at the top of Plan, with two triggers:
-- **The reveal:** when `gainTotal` has gone *up* since the last reveal (the last revealed figure is kept on the device; see "When the reveal plays"). This usually happens right after an import. Sequence, about 2.5 s and never blocking (the moves list is usable at once): a short "Adding up the family's lots…" line with each member ticking in → the figure climbs fast, slows, overshoots slightly with a spring and settles → glow → a stronger haptic buzz. Otherwise the figure shows at rest. It never replays on every visit.
+- **The reveal:** when `gainTotal` has gone *up* enough since the last reveal (exact rule in "When the reveal plays") (the last revealed figure is kept on the device; see "When the reveal plays"). This usually happens right after an import. Sequence, about 2.5 s and never blocking (the moves list is usable at once): a short "Adding up the family's lots…" line with each member ticking in → the figure climbs fast, slows, overshoots slightly with a spring and settles → glow → a stronger haptic buzz. Otherwise the figure shows at rest. It never replays on every visit.
 - **The fill:** each time a move is marked done, grains and coins fall into the wheat basket, which squishes as they land and rises to the new `gainDone / gainTotal` level, with a small buzz. Un-marking a move lowers it again, without a celebration.
-- **Share:** "Copy this to share" copies a plain line such as "₹3,75,000 of family gains made tax-free this year (estimated, via Harvesting)". Nothing else leaves the device.
+- **Share:** "Copy this to share" copies one plain line, and the wording follows the figure so it never claims more than is done:
+  - once `gainDone` is above zero: "₹X of family gains made tax-free this year (estimated, via Harvesting)", where X is `gainDone`;
+  - before anything is done: "₹Y of family gains can be made tax-free this year (estimated, via Harvesting)", where Y is `gainTotal`.
+  Nothing else leaves the device. Hidden for the sample family and in viewing mode.
 - Reduced motion: the figure, basket level, label and share button appear at once; no grains, glow or count.
 
 **Living plan**
@@ -141,26 +144,26 @@ The basket and reveal read only what `planView(fam, records)` already returns. N
 | `gift` (open) | Yes | Yes | As above. Clubbing notes on the card are unchanged. |
 | `switch_direct` (when `now`) | Yes, its `taxFreeGain` | Yes | Fills by `taxFreeGain`. `feeSavedPerYear` stays a separate line on the card and is never added to the basket. |
 | `switch_direct` (when `wait` / `next_year`) | As `planView` counts it today | No (not actionable yet) | Card shows its date; no fill. |
-| `harvest_loss` | Toward `nowTotal`, as today | Yes | Marking done fills only if it has a `taxFreeGainOf`; otherwise a tick and buzz with no grains. `nowTotal` line updates on the spring. |
+| `harvest_loss` | Toward `nowTotal`, as today | Yes | Never fills: `taxFreeGainOf` is always 0 for a loss harvest. Marking done gives a tick and buzz with no grains, and the `nowTotal` line updates on the spring. |
 | `wait` | As today | No | Card is calm (no arrow nudge); shows its date. |
 | Dated moves (`date`, `buyOn`, `datedMoves`, day picker, `LastSafeDay`, `CalendarButton`) | As today | Yes, once actionable | Choosing a day re-sorts the list with `layout`. Calendar button unchanged. |
 | `noRoom` | No | No | Shown muted, as today. Never fills. |
-| `isMarked` (`oldData` or `roomMayBeSmaller`) | No (left out of the headline) | Yes, the user can still mark it done | Marking done writes `state.done` and a record as today, but adds **no grains** and does not change the fill, because it was never in `gainTotal`. The card says why, using its existing note. |
+| `isMarked` (`oldData` or `roomMayBeSmaller`) | No (left out of the headline), **open or done** | Yes, the user can still mark it done | Marking done writes `state.done` and a record as today, adds **no grains** and does not change the fill. This needs one UI change: `planView` (`ui/plan.ts`) today drops only `noRoom` from done moves, so a marked move marked done would enter both `gainDone` and `gainTotal` and replay the reveal. `doneMoves` must also drop `isMarked` moves, with a unit test. `ui/plan.ts` is UI, so the no-engine-change non-goal holds. The card says why, using its existing note. |
 | `approx` | As today | Yes | Figure keeps its "about" wording in the card and in the share line if it dominates. |
-| `detected_done` (seen in a statement) | Yes, in `gainDone` | No: card shows "Done, seen in your statement" and the swipe is disabled (as `seenDone` disables the tick today) | The first time a detection appears, the basket fills by it with grains, once. |
+| `detected_done` (seen in a statement) | Yes, in `gainDone` | No: card shows "Done, seen in your statement" and the swipe is disabled (as `seenDone` disables the tick today) | When an import detects done moves, `gainDone` rises. On the next Plan visit, if `gainDone > lastSeenDone` (see below) and the rise did not come from a swipe on this device, the basket fills to the new level with grains, once. |
 | Marked done by hand → undone | — | Swipe back or tap the tick | Basket lowers on the spring; no grains, no buzz. A `statusRecord('undone')` is appended exactly as the tick does today. |
 | Placement (`place_sip`, `place_holding`) | No (`isPlacement`) | No | No basket effect. |
 | `needSoon`, `taxTypeOverrides`, `termAnswers`, `confirmedSips`, carried-forward losses, income | Through the engine as today | — | Any of these can change `gainTotal`. A rise triggers the reveal on the next Plan visit; a fall updates the figure at rest with no motion beyond the spring. |
 | Season help (`alerts.seasonHelp`) | — | — | Unchanged wording; enters with the shared fade. |
 
-**When the reveal plays (precise rule).** On Plan, after `planView` settles: if `gainTotal > lastRevealed`, play the reveal from `lastRevealed` to `gainTotal`, then store `gainTotal`. If `gainTotal < lastRevealed`, store the new value silently. If equal, show at rest. First ever visit: `lastRevealed` is 0, so the first import with any countable move plays it.
+**When the reveal plays (precise rule).** On Plan, once prices have settled (`marketSettled`) and `planView` has its result: if `gainTotal` is above `lastRevealed` by at least 10% or ₹25,000, whichever is smaller, play the reveal from `lastRevealed` to `gainTotal`, then store `gainTotal`. A smaller rise (such as a day's price move) updates the figure at rest and stores it. If `gainTotal` fell, store the new value silently. First ever visit: `lastRevealed` is 0, so the first import with any countable move plays it. The threshold is Claude's call, so nightly prices don't replay a 2.5 s moment on most up-days.
 
-**Where `lastRevealed` lives (Claude's call).** In `localStorage` under one key (`harvest.lastRevealed`), not in `AppState`. A device holds one own family today (there is no family id), and viewing mode never writes it; "Start your own family" and signing out clear it. It is a display convenience, not family data, so the saved-family shape, encryption and cloud sync stay untouched (GUARDRAILS saved-families rules). A second device plays the reveal once on its own; that is accepted. It stores only a number, no names or holdings.
+**Where `lastRevealed` and `lastSeenDone` live (Claude's call).** Two numbers, kept on this device only and outside `AppState`, so the saved-family shape and cloud sync stay untouched (GUARDRAILS saved-families rules). They are money facts about the family, so they are **not** kept in plain `localStorage`: they go in the device's encrypted store (`storage/device.ts`) as a device-only side value that is never synced. If that store can't hold a side value without changing the saved shape, the builder raises it before building. A device holds one own family today (there is no family id). Both values are cleared whenever the family on the device is replaced: "Start your own family", restoring a backup, picking the cloud copy in a conflict, and signing out. Viewing mode never reads or writes them. A second device plays the reveal once on its own; that is accepted.
 
 ## App states
 
 - **Sample family (`isSample`).** Everything animates, including the reveal and the basket, because demos are the point. `lastRevealed` is not stored for the sample, so every demo plays the reveal. "Copy this to share" is hidden for the sample (its numbers aren't anyone's). `startOwnFamily` leads into onboarding.
-- **Viewing mode (admin views a family, `viewedContext`).** Read-only: swipe-to-done is off, ticks are disabled as today, no reveal plays, nothing is written to `localStorage`, no haptics. The figure and basket show at rest.
+- **Viewing mode (admin views a family, `viewedContext`).** Read-only: swipe-to-done is off, no reveal plays, nothing is stored, no haptics, and "Copy this to share" is hidden (another family's figure must not be copied out). Ticks behave as today: they stay tappable, and `update` shows the "Read-only" toast. The figure and basket show at rest.
 - **Cloud sync and other devices.** A move marked done elsewhere arrives through sync; the basket rises to the new level on the spring with no grains (the celebration belongs to the device where it was done).
 - **Offline / local only.** No difference; all motion is local.
 - **Reduced motion (`MotionConfig reducedMotion="user"`).** Every state change is instant with the same text. Haptics also off. Swipe still works but snaps; the tick is always present.
@@ -173,7 +176,21 @@ Marked as Claude's calls; the founder can overrule any of them.
 
 - **Continue on onboarding goes to Import.** Setup steps 2–3 (income, carried-forward losses) stay where they are, reached through the existing "Finish family setup" banner (`needsSetup`). The Home empty state keeps "Show the sample family" as a secondary button.
 - **Import picks the member first.** Import stays routed per member (`import-<id>`). A row of member pills at the top switches between them. Before a member has any account, the "Where's the file?" switcher shows fixed per-broker steps (a small static table added beside `importGuide.ts`). Once an account exists, it shows that account's real guide steps.
-- **The "That's everything we need" toast counts only `open` steps.** `later` and `suggestion` steps don't block it. A holdings step that reopens because it went stale removes the toast until it is ticked again.
+- **The "That's everything we need" toast follows `MemberGuide.done` for every member** (changed after guardrail review: guide steps have no `open` status). A member with no account yet keeps it away, and so do `later` steps, old data and undated funds, exactly as `done` works today. Only `suggestion` steps don't block it. A holdings step that reopens because it went stale removes the toast until it is done again.
+
+## Calls made after the guardrail review (PR #98)
+
+Each fixes a guardrail finding; the founder can overrule any of them.
+
+- **Residency on the member card**, ticked by default, so no gift goes to a member living abroad (§1).
+- **Marked moves stay out of the basket even when done**: `planView` drops `isMarked` from done moves, with a test (§1, old data is marked).
+- **Share wording follows the figure**: "made tax-free" only for `gainDone`; "can be made" for `gainTotal` (§6).
+- **The toast reuses `MemberGuide.done`** for every member.
+- **Share hidden in viewing mode** (§4).
+- **The reveal's two numbers are kept in the encrypted device store**, never synced, and cleared whenever the family is replaced.
+- **A reveal threshold** (10% or ₹25,000, whichever is smaller), so price moves don't replay it.
+- **"Just me for now"** lets a solo user through onboarding.
+- **The room card says "Up to"** and notes that gains already booked use some of the room.
 
 ## Left to the builder
 
