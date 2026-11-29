@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { longTermFrom } from '../../engine/dates';
 import type { Paise } from '../../engine/types';
 import { useApp } from '../app-context';
-import { FundsToCheck, TaxTypeChip } from './FundsToCheck';
+import { FundsToCheck, NewlyKnownFunds, TaxTypeChip } from './FundsToCheck';
 import { dateLabel, inr, possessive, RELATIONS, units } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
 import { MoveRow } from './Plan';
@@ -158,6 +158,7 @@ export function MemberScreen({ id }: { id: string }) {
         </div>
       </header>
 
+      <NewlyKnownFunds memberId={id} />
       <FundsToCheck memberId={id} />
 
       <div className="grid-2">

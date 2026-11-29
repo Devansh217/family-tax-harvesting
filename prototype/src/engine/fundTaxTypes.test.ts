@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import { classifyFund, overrideIsStale } from './categories';
+import overrides from './fund-overrides.json';
+import { buildLedger } from './ledger';
+import { newlyKnownFunds, withFunds, type FundsFile } from './market';
+import { FY_2026_27 as R } from './rules';
+import { longTermMonthsFor, normalIncomeOf, taxForYear, type GainBuckets } from './tax';
+import { QTY_SCALE, type Member, type Security } from './types';
+
+// D1a (#40): category defaults, curated overrides and the unlisted `check` term.
+// Design: docs/superpowers/specs/2026-11-28-fund-tax-types-design.md §2, §3, §7. Fund names are real AMFI names
+// (NAVAll.txt, 29 Nov 2026) unless a test says otherwise.
+
+const t = (category: string, name: string) => classifyFund(category, name);
+const OLD_INDEX = 'Other Scheme - Index Funds';
+const NEW_INDEX = 'Index Funds - Equity Funds';
+const OTHER_ETF = 'Other Scheme - Other  ETFs';
+const EQUITY_ETF = 'Exchange Traded Funds (ETFs) - Equity ETF';
+const OLD_FOF = 'Other Scheme - FoF Domestic';
+const NEW_FOF = 'Fund of Funds Scheme (Domestic) - Fund of Funds Scheme (Domestic)';
+
+describe('§2 index funds and ETFs that are not domestic equity', () => {
+  it('overseas index funds are long-term other, unlisted', () => {
+    expect(t(OLD_INDEX, 'Motilal Oswal S&P 500 Index Fund - Direct Plan')).toMatchObject({ taxType: 'other_lt', listed: false });
+    expect(t(OLD_INDEX, 'ICICI Prudential NASDAQ 100 Index Fund - Growth')).toMatchObject({ taxType: 'other_lt', listed: false });
+  });
+
+  it('gold, silver and overseas ETFs filed as equity or other ETFs are long-term other, listed', () => {
+    expect(t(EQUITY_ETF, 'Aditya Birla Sun Life Gold ETF')).toMatchObject({ taxType: 'other_lt', listed: true });
+    expect(t(EQUITY_ETF, 'Aditya Birla Sun Life Silver ETF')).toMatchObject({ taxType: 'other_lt', listed: true });
+    expect(t(OTHER_ETF, 'Motilal Oswal Nasdaq 100 ETF')).toMatchObject({ taxType: 'other_lt', listed: true });
+    expect(t(OTHER_ETF, 'Nippon India ETF Hang Seng BeES')).toMatchObject({ taxType: 'other_lt', listed: true });
+  });
+
+  it('debt index funds and ETFs are slab, even when the index is a Nifty or BSE debt index', () => {
+    expect(t(OLD_INDEX, 'Aditya Birla Sun Life CRISIL IBX SDL Jun 2032 Index Fund')).toMatchObject({ taxType: 'slab', listed: false });
+    expect(t(OLD_INDEX, 'ICICI Prudential Nifty SDL Dec 2028 Index Fund')).toMatchObject({ taxType: 'slab', listed: false });
+    expect(t(OLD_INDEX, 'Nippon India Nifty SDL Plus G-Sec - Jun 2028 Maturity 70:30 Index Fund')).toMatchObject({ taxType: 'slab' });
+    expect(t(OTHER_ETF, 'Bharat Bond ETF - April 2030')).toMatchObject({ taxType: 'slab', listed: true });
+    expect(t(OTHER_ETF, 'Nippon India ETF Nifty 1D Rate Liquid BeES')).toMatchObject({ taxType: 'slab', listed: true });
+    expect(t(OTHER_ETF, 'DSP BSE Liquid Rate ETF')).toMatchObject({ taxType: 'slab', listed: true });
+  });
+
+  it('an equity index next to a debt index stays check (G-Sec 70:30 equity index fund)', () => {
+    expect(t(OLD_INDEX, 'Edelweiss Nifty LargeMidcap250 Plus 8-13yr G-Sec 70:30 Index Fund').taxType).toBe('check');
+  });
+
+  it('G-Sec and PSU alone are not debt words, so these stay check', () => {
+    expect(t(OTHER_ETF, 'SBI Nifty 10 yr Benchmark G-Sec ETF').taxType).toBe('check');
+    expect(t(EQUITY_ETF, 'Kotak Nifty PSU Bank ETF').taxType).toBe('check');
+    expect(t(OTHER_ETF, 'CPSE ETF').taxType).toBe('check');
+  });
+
+  it('a name that mixes India and the world stays check', () => {
+    expect(t(OLD_INDEX, 'Edelweiss MSCI India Domestic & World Healthcare 45 Index Fund').taxType).toBe('check');
+  });
+
+  it('a name with both a debt word and a commodity or overseas word stays check (made-up names: AMFI has none)', () => {
+    expect(t(OLD_INDEX, 'Example Gold and Gilt Index Fund').taxType).toBe('check');
+    expect(t(OTHER_ETF, 'Example US Treasury Bond ETF').taxType).toBe('check');
+  });
+
+  it('domestic equity index funds and ETFs are unchanged', () => {
+    expect(t(NEW_INDEX, 'UTI Nifty 50 Index Fund')).toMatchObject({ taxType: 'equity', listed: false });
+    expect(t(EQUITY_ETF, 'Nippon India ETF Nifty BeES')).toMatchObject({ taxType: 'equity', listed: true });
+  });
+});
+
+describe('§2 domestic funds of funds', () => {
+  it('gold and silver FoFs are long-term other, unlisted', () => {
+    expect(t(OLD_FOF, 'Nippon India Gold Savings Fund - Direct Plan')).toMatchObject({ taxType: 'other_lt', listed: false });
+    expect(t(NEW_FOF, 'Axis Gold and Silver Passive FOF')).toMatchObject({ taxType: 'other_lt', listed: false });
+    expect(t(NEW_FOF, 'Zerodha CASE Silver ETF FoF')).toMatchObject({ taxType: 'other_lt', listed: false });
+  });
+
+  it('debt and liquid FoFs are slab, unlisted', () => {
+    expect(t(OLD_FOF, 'Bharat Bond FOF - April 2030')).toMatchObject({ taxType: 'slab', listed: false });
+    expect(t(NEW_FOF, 'ALPHAGREP LIQUID OMNI FOF')).toMatchObject({ taxType: 'slab', listed: false });
+  });
+
+  it('Income Plus Arbitrage, equity, multi asset and hybrid FoFs stay check', () => {
+    expect(t(OLD_FOF, 'HSBC Income Plus Arbitrage Active FOF').taxType).toBe('check');
+    expect(t(OLD_FOF, 'Quantum Nifty 50 ETF FOF').taxType).toBe('check');
+    expect(t(OLD_FOF, 'Quantum Multi Asset Active FOF').taxType).toBe('check');
+    expect(t(OLD_FOF, 'Aditya Birla Sun Life Conservative Hybrid Active FOF').taxType).toBe('check');
+    expect(t(NEW_FOF, 'Kotak Diversified Equity All Cap Omni FOF').taxType).toBe('check');
+  });
+
+  it('no name word ever makes a fund equity', () => {
+    for (const h of [OLD_INDEX, OTHER_ETF, EQUITY_ETF, OLD_FOF, NEW_FOF])
+      for (const n of ['Example Gold Fund', 'Example Liquid Fund', 'Example US Fund', 'Example Bond Fund'])
+        expect(t(h, n).taxType).not.toBe('equity');
+  });
+});
+
+describe('§7 unlisted funds whose type is not known yet', () => {
+  it('become long-term after 24 months, listed ones after 12', () => {
+    expect(longTermMonthsFor('check', false, R)).toBe(24);
+    expect(longTermMonthsFor('check', true, R)).toBe(12);
+  });
+});
+
+describe('§3 curated overrides file', () => {
+  type Entry = (typeof overrides)[number];
+  const list = overrides as Entry[];
+
+  it('every entry has the documented shape', () => {
+    expect(list.length).toBeGreaterThan(0);
+    for (const o of list) {
+      expect(Object.keys(o).sort()).toEqual(expect.arrayContaining(['isins', 'note', 'scheme', 'source', 'taxType']));
+      expect(o.scheme).not.toMatch(/direct|regular|growth|idcw/i);
+      expect(['equity', 'other_lt', 'slab']).toContain(o.taxType);
+      expect(o.isins.length).toBeGreaterThan(0);
+      for (const i of o.isins) expect(i).toMatch(/^INF[A-Z0-9]{9}$/);
+      expect(['SID', 'KIM', 'SAI', 'Factsheet']).toContain(o.source.doc);
+      expect(o.source.url).toMatch(/^https:\/\//);
+      expect(o.source.section.length).toBeGreaterThan(0);
+      expect(o.note.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('every source.read is a real month, not in the future', () => {
+    for (const o of list) {
+      expect(o.source.read).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+      expect(o.source.read <= '2026-11').toBe(true);
+    }
+  });
+
+  it('no ISIN appears twice', () => {
+    const all = list.flatMap((o) => o.isins);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('an equity entry quotes its source saying so, or the equity rates with a 65% equity floor', () => {
+    for (const o of list.filter((x) => x.taxType === 'equity')) expect(/equity oriented/i.test(o.note) || (/20%/.test(o.note) && /65-100%|65% or more/.test(o.note))).toBe(true);
+  });
+
+  it('an entry read more than 12 months ago is flagged, and still used', () => {
+    expect(overrideIsStale({ source: { read: '2025-11' } }, '2026-11-29')).toBe(true);
+    expect(overrideIsStale({ source: { read: '2025-12' } }, '2026-11-29')).toBe(false);
+    expect(overrideIsStale({ source: { read: '2026-11' } }, '2026-11-29')).toBe(false);
+  });
+});
+
+describe('§1 precedence: family pick > curated entry > category rule', () => {
+  // Tata Multi Sector Passive FOF: its SID taxes it as other than equity oriented (FUNDTAX S12).
+  const ISIN = 'INF277KA1EV6';
+  const sec: Security = { isin: ISIN, name: 'Tata Multi Sector Passive FOF', taxType: 'check', listed: false };
+  const file: FundsFile = { date: '2026-11-28', funds: { [ISIN]: { c: NEW_FOF, n: 'Tata Multi Sector Passive FOF - Direct Plan - Growth' } } };
+
+  it('the category rule alone leaves it check', () => {
+    expect(t(NEW_FOF, 'Tata Multi Sector Passive FOF').taxType).toBe('check');
+  });
+  it('the curated entry beats the category rule', () => {
+    expect(withFunds([sec], file, {})[0]).toMatchObject({ taxType: 'other_lt', listed: false, taxTypeSource: 'override' });
+    expect(withFunds([sec], null, {})[0]).toMatchObject({ taxType: 'other_lt', taxTypeSource: 'override' });
+  });
+  it('the family pick beats the curated entry', () => {
+    expect(withFunds([sec], file, { [ISIN]: 'slab' })[0]).toMatchObject({ taxType: 'slab', taxTypeSource: 'user' });
+  });
+});
+
+describe('saved families: a fund that was check gets its true type', () => {
+  const rs = (n: number) => Math.round(n * 100);
+  const D = '2026-11-29';
+  const me: Member = { id: 'p', name: 'P', relation: 'self', age: 40, regime: 'new', type: 'person', income: [{ kind: 'salary', amount: rs(10_00_000), from: 'manual' }] };
+  const b = (g: Partial<GainBuckets>): GainBuckets => ({ equitySt: 0, equityLt: 0, otherLt: 0, slab: 0, ...g });
+  const tax = (g: Partial<GainBuckets>) => taxForYear(me, normalIncomeOf(me, R, D)!, b(g), R, D).tax;
+
+  // Nippon India Gold Savings Fund, Direct Growth.
+  const ISIN = 'INF204K01YC4';
+  const saved: Security = { isin: ISIN, name: 'Nippon India Gold Savings Fund', taxType: 'check', listed: false };
+  const file: FundsFile = { date: '2026-11-28', funds: { [ISIN]: { c: OLD_FOF, n: 'Nippon India Gold Savings Fund - Direct Plan Growth Option' } } };
+  const txn = (id: string, date: string, side: 'buy' | 'sell', rupees: number) => ({ id, memberId: 'p', isin: ISIN, date, side, qty: QTY_SCALE, amount: rs(rupees), source: 't' });
+
+  it('a gold FoF held over 24 months is taxed 12.5% with no exemption, and the rebate no longer hides it', () => {
+    const [sec] = withFunds([saved], file, {});
+    expect(sec).toMatchObject({ taxType: 'other_lt', listed: false, taxTypeSource: 'amfi' });
+    // Bought Mar 2023 for ₹1,00,000, sold Jun 2026 for ₹2,00,000: ₹1,00,000 long-term gain.
+    const l = buildLedger([txn('1', '2023-03-01', 'buy', 1_00_000), txn('2', '2026-06-01', 'sell', 2_00_000)], [sec!], R);
+    expect(l.realised.map((x) => [x.taxType, x.term, x.gain])).toEqual([['other_lt', 'lt', rs(1_00_000)]]);
+    // Salary ₹10 L, new regime: ₹9.25 L after the ₹75,000 standard deduction, under the ₹12 L line, so no tax of its own.
+    expect(tax({})).toBe(0);
+    // Before: the gain sat in slab income (₹10.25 L) and the s.156 rebate cancelled it. Tax ₹0.
+    expect(tax({ slab: rs(1_00_000) })).toBe(0);
+    // Now: 12.5% of ₹1,00,000 = ₹12,500, plus 4% cess = ₹13,000. The rebate does not cover special-rate gains.
+    expect(tax({ otherLt: rs(1_00_000) })).toBe(rs(13_000));
+  });
+});
+
+describe('the notice: funds whose type this build now knows', () => {
+  const gold = 'INF204K01YC4', tataFof = 'INF277KA1EV6', nifty = 'INF789F01XA0', baf = 'INF000000BAF';
+  const file: FundsFile = {
+    date: '2026-11-28',
+    funds: {
+      [gold]: { c: OLD_FOF, n: 'Nippon India Gold Savings Fund - Direct Plan Growth Option' },
+      [tataFof]: { c: NEW_FOF, n: 'Tata Multi Sector Passive FOF - Direct Plan - Growth' },
+      [nifty]: { c: NEW_INDEX, n: 'UTI Nifty 50 Index Fund - Direct Plan - Growth' },
+      [baf]: { c: 'Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage', n: 'Example Balanced Advantage Fund' },
+    },
+  };
+  const s = (isin: string): Security => ({ isin, name: isin, taxType: 'check', listed: false });
+  const secs = withFunds([s(gold), s(tataFof), s(nifty), s(baf)], file, {});
+
+  it('lists funds typed by a name word or a curated entry, not ones typed by heading alone or still check', () => {
+    expect(newlyKnownFunds(secs).map((x) => x.isin)).toEqual([gold, tataFof]);
+  });
+  it('leaves out a fund the family picked itself', () => {
+    expect(newlyKnownFunds(withFunds([s(gold), s(tataFof)], file, { [gold]: 'slab' })).map((x) => x.isin)).toEqual([tataFof]);
+  });
+});

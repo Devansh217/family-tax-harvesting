@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { isBondLike } from '../../engine/isin';
+import { newlyKnownFunds } from '../../engine/market';
 import type { TaxType } from '../../engine/types';
 import { useApp } from '../app-context';
 import { UnknownTermRow, useOpenUnknownTerms } from './UnknownTerms';
@@ -62,5 +64,46 @@ export function FundsToCheck({ memberId }: { memberId: string }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** Device-only memory of funds already named in the notice below: short hashes, never ISINs or names. */
+const SEEN_KEY = 'fundTypesSeen-v1';
+const hash = (isin: string) => { let h = 2166136261; for (const ch of isin) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
+const readSeen = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[]; } catch { return []; } };
+
+/**
+ * Names, once, the funds held or sold this year whose tax type the app now knows (a name rule or a curated SID entry,
+ * Nov 2026). They were taxed at slab rate with no moves until now, so a member's tax figures can change, and go up when
+ * the ₹12 L rebate was hiding a 12.5% gain (design §2, GUARDRAILS §3).
+ */
+export function NewlyKnownFunds({ memberId }: { memberId: string }) {
+  const { fam } = useApp();
+  const [seen, setSeen] = useState(readSeen);
+  const v = fam.members.find((x) => x.member.id === memberId);
+  const isins = new Set([
+    ...(v?.holdings ?? []).map((h) => h.isin),
+    ...fam.booked.filter((r) => r.memberId === memberId && r.sellDate >= fam.rules.start && r.sellDate <= fam.rules.end).map((r) => r.isin),
+  ]);
+  const secs = [...isins].map((i) => fam.securities.get(i)).filter((x) => x != null);
+  const fresh = newlyKnownFunds(secs).filter((s) => !seen.includes(hash(s.isin)));
+  if (!fresh.length) return null;
+  const dismiss = () => {
+    const next = [...seen, ...fresh.map((s) => hash(s.isin))];
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(next)); } catch { /* private mode: shows again next visit */ }
+    setSeen(next);
+  };
+  const n = fresh.length;
+  return (
+    <div className="banner" role="status" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+      <strong>We now know how {n === 1 ? '1 fund is' : `${n} funds are`} taxed. Your tax figures may change.</strong>
+      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+        {fresh.map((s) => (
+          <li key={s.isin}>{s.name}: <TaxTypeChip taxType={s.taxType} />{s.taxTypeSource === 'override' ? ' from the fund\u2019s own scheme document' : ' from its category and name'}</li>
+        ))}
+      </ul>
+      <p className="tiny muted" style={{ margin: 0 }}>Until now these were taxed at slab rate here and got no moves. Gains taxed at 12.5% are not covered by the &#8377;12 L rebate, so tax can go up.</p>
+      <div><button type="button" className="btn sm" onClick={dismiss}>Got it</button></div>
+    </div>
   );
 }

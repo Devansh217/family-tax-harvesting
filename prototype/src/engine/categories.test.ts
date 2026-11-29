@@ -15,7 +15,7 @@ describe('fund tax type from the AMFI category', () => {
   it('separates domestic equity index funds from the rest', () => {
     expect(classifyFund('Other Scheme - Index Funds', 'UTI Nifty 50 Index Fund').taxType).toBe('equity');
     expect(classifyFund('Index Funds - Equity Funds', 'UTI Nifty 50 Index Fund').taxType).toBe('equity');
-    expect(classifyFund('Other Scheme - Index Funds', 'Motilal Oswal Nasdaq 100 Index').taxType).toBe('check');
+    expect(classifyFund('Other Scheme - Index Funds', 'Motilal Oswal Nasdaq 100 Index').taxType).toBe('other_lt');
     expect(classifyFund('Other Scheme - Gold ETF', 'Nippon Gold BeES')).toEqual({ taxType: 'other_lt', listed: true, returnClass: 'gold' });
     expect(classifyFund('Exchange Traded Funds (ETFs) - Gold ETF', 'Nippon Gold BeES')).toEqual({ taxType: 'other_lt', listed: true, returnClass: 'gold' });
     expect(classifyFund('Exchange Traded Funds (ETFs) - Equity ETF', 'Nippon Nifty BeES')).toEqual({ taxType: 'equity', listed: true, returnClass: 'equity' });

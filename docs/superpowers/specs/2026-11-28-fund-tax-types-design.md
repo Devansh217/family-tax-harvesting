@@ -147,11 +147,23 @@ A curator turns the report into new entries by hand. A later, optional helper (`
 - Overrides file shape test.
 - Build report: fixture NAVAll with a new heading, a stale entry and an orphan ISIN.
 
-## Build split (tracked in #40 until the build starts)
+## Build split (D1a #90, D1b #91, D1c #92)
 
 1. **D1a engine and data:** category defaults (§2), overrides shape and test (§3), engine fix (§7), first curated entries. `status: ready`.
 2. **D1b prompt:** suggestions (§4), confirm-only prompt with sold funds (§5). Shares `FundsToCheck.tsx` with C3 #33 (finding 17c); build after C3 or tell C3 to leave 17c to D1b.
 3. **D1c build report:** §6. Independent of D1b.
+
+## Build notes (D1a, #90, 29 Nov 2026)
+
+Calls made while building, all toward fewer applied types except the first:
+- **Nifty, BSE and CRISIL debt indices.** Most debt index funds are named after a Nifty or BSE debt index ("Nifty SDL Dec 2028", "Nifty 1D Rate Liquid", "BSE Liquid Rate"), so "no equity index word" read literally would leave almost all of them `check`. The build first removes a debt-index phrase (the index name followed by SDL, AAA, G-Sec, Gilt, 1D Rate, Liquid Rate, PSU/CPSE Bond or "N yr") and only then looks for an equity index word. The G-Sec 70:30 equity index fund ("Nifty LargeMidcap250 Plus 8-13yr G-Sec") still stays `check`: its Nifty is followed by an equity index name.
+- **"Domestic" with an overseas word stays `check`** ("MSCI India Domestic & World Healthcare 45").
+- **An overseas word and a debt word together stay `check`**, like a commodity word and a debt word.
+- **Domestic FoFs with multi, hybrid, dynamic, asset allocation, equity or arbitrage in the name stay `check`**, whatever else they say.
+- **Stale** means read 12 or more calendar months ago (`overrideIsStale`), since `read` holds only the month.
+- **The notice** is shown once per device (dismissed funds are kept as short hashes in `localStorage`, never ISINs), so the saved family's shape does not change. It names funds held or sold this tax year.
+- **Held-back equity moves** for a family pick that contradicts a curated entry moved to D1b (#91), with the row that explains them.
+- Against AMFI's NAVAll of 29 Nov 2026 the new rules move 505 plan options out of `check`: 330 to slab, 175 to Long-term 12.5%, none to equity.
 
 ## Decisions (founder, 28 Nov 2026)
 

@@ -90,7 +90,7 @@ describe('tax type per lot', () => {
     expect(longTermMonthsFor('other_lt', true, R)).toBe(12);
     expect(longTermMonthsFor('equity', false, R)).toBe(12);
     expect(longTermMonthsFor('slab', false, R)).toBeNull();
-    expect(longTermMonthsFor('check', false, R)).toBe(12);
+    expect(longTermMonthsFor('check', false, R)).toBe(24);
   });
   it('the ledger types and dates each lot: old debt lots long-term after 24 months, new ones always slab', () => {
     const t = (id: string, date: string, side: 'buy' | 'sell') => ({ id, memberId: 'p', isin: 'INF1', date, side, qty: QTY_SCALE, amount: rs(side === 'buy' ? 100 : 150), source: 't' });
