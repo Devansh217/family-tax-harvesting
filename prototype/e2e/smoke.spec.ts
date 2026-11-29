@@ -323,7 +323,7 @@ for (const size of SIZES) {
         await expect(section.locator('.move-title').filter({ hasText: 'Gift Pushpa ₹1.92 L once a year · Pushpa runs the ₹16,000 SIP in Test Bond Fund' })).toBeVisible();
         await expect(section.getByText(/^about ₹[\d,]+$/)).toBeVisible();
         await expect(section.getByText('less tax a year')).toBeVisible();
-        await expect(section.getByText('Not suggested for Hari: income on money you give them is still taxed as yours.')).toBeVisible();
+        await expect(section.getByText("Not suggested for Hari: income on money given to them is still taxed as the giver's, or a parent's for a child under 18.")).toBeVisible();
         await section.getByText('Why?').click();
         await expect(section.getByText(/over 10 years, at assumed average returns$/)).toBeVisible();
         await expectNoSideScroll(page);
@@ -335,7 +335,7 @@ for (const size of SIZES) {
         await expect(section.locator('.move-title').filter({ hasText: 'Gift Kabir 300 shares of ITC' })).toBeVisible();
         // The index fund has a harvest still to do this season, so it isn't gifted until that's done.
         await expect(section.locator('.move-title').filter({ hasText: /Nifty 50 index fund \(sample\)/ })).toHaveCount(0);
-        await expect(section.getByText('Not suggested for Meera: income on money you give them is still taxed as yours.')).toBeVisible();
+        await expect(section.getByText("Not suggested for Meera: income on money given to them is still taxed as the giver's, or a parent's for a child under 18.")).toBeVisible();
       });
 
       test('placement: confirm a guessed SIP, and sleep on a big gift', async ({ page }) => {
@@ -376,14 +376,14 @@ for (const size of SIZES) {
         await open(page, 'plan');
         const section = placementSection(page);
         await expect(section.getByRole('link', { name: "Add Pushpa's income to see what moving money to them could save." })).toHaveAttribute('href', '#member-p');
-        await expect(section.getByText('No gift to suggest this season.')).toHaveCount(0);
+        await expect(section.getByText('No other gift to suggest this season.')).toHaveCount(0);
 
         // Gita, who runs the SIP, with no income entered: she is asked for hers, and the money is not called placed.
         await restore(page, { ...base, members: base.members.map((m) => (m.id === 'g' ? { ...m, income: undefined } : m)) });
         await open(page, 'plan');
         await expect(section.getByRole('link', { name: "Add Gita's income to see what moving their money could save." })).toHaveAttribute('href', '#member-g');
         await expect(section.locator('.move-title')).toHaveCount(0);
-        await expect(section.getByText('No gift to suggest this season.')).toHaveCount(0);
+        await expect(section.getByText('No other gift to suggest this season.')).toHaveCount(0);
       });
 
       test('placement: stop a confirmed SIP the files no longer show', async ({ page }) => {
@@ -400,7 +400,7 @@ for (const size of SIZES) {
         await row.getByLabel('Stopped').check();
         await section.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(sipMove).toHaveCount(0);
-        await expect(section.getByText('No gift to suggest this season.')).toBeVisible();
+        await expect(section.getByText('No other gift to suggest this season.')).toBeVisible();
       });
 
       test('placement: add a SIP the files don\'t show', async ({ page }) => {

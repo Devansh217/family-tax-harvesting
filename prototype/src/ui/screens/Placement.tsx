@@ -223,14 +223,14 @@ export function Placement() {
   return (
     <section className="stack" aria-labelledby="placement-h">
       <h2 id="placement-h">Gifts to family who pay less tax</h2>
-      <p className="small muted" style={{ maxWidth: '72ch' }}>Money in the name of someone who pays less tax is taxed at their rate, so a gift to them can lower the family's tax. Savings are estimates.</p>
+      <p className="small muted" style={{ maxWidth: '72ch' }}>What money earns in someone's name is usually taxed as their income, so a gift to family who pay less tax can lower the family's tax. Savings are estimates.</p>
       <SipEditor guesses={view.sipGuesses} unconfirmed={view.unconfirmed} />
       {moves.length > 0 && <div className="sheet">{moves.map((m) => <PlacementRow key={m.id} move={m} />)}</div>}
       {moves.length === 0 && !view.unconfirmed && view.missingIncome.length === 0 && (
-        <p className="small muted">No gift to suggest this season.</p>
+        <p className="small muted">No other gift to suggest this season.</p>
       )}
       {view.clubbedLeftOut.length > 0 && (
-        <p className="small muted" style={{ maxWidth: '72ch' }}>{`Not suggested for ${nameList(view.clubbedLeftOut.map(nameOf))}: income on money you give them is still taxed as yours.`}</p>
+        <p className="small muted" style={{ maxWidth: '72ch' }}>{`Not suggested for ${nameList(view.clubbedLeftOut.map(nameOf))}: income on money given to them is still taxed as the giver's, or a parent's for a child under 18.`}</p>
       )}
       {view.missingIncome.map((id) => (
         <p key={id} className="small"><a href={`#member-${id}`}>{view.missingGiverIncome.includes(id)
