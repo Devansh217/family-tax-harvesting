@@ -132,6 +132,12 @@ describe('gift moves', () => {
     expect(gifts[0]).toMatchObject({ fromId: 'a', qty: q(125), gain: rs(1_25_000) });
   });
 
+  it('does not gift a listed close-ended scheme: the receiver cannot buy it back (#77)', () => {
+    const members = [person('a', 'self'), person('p', 'parent', { age: 64 })];
+    const fam = computeFamily({ ...base, members, securities: [{ ...base.securities[0]!, closedEnded: true }] }, ASOF, R);
+    expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
+  });
+
   it('does not gift mutual fund units', () => {
     const fam = computeFamily({
       members: [person('a', 'self'), person('p', 'parent')],
@@ -346,6 +352,35 @@ describe('switch regular plans to direct', () => {
     expect(fam.moves.some((x) => x.kind === 'harvest_gain' && x.isin === 'INFREG')).toBe(false);
   });
 
+  it('a close-ended or interval scheme a CAS marks regular never gets a switch: its direct plan cannot be bought (#77)', () => {
+    const run = (o: Partial<Security>) => computeFamily({
+      members: [person('a', 'self')], securities: fundsOf([{ isin: 'INFFMP', plan: 'regular', option: 'growth', price: rs(180), ...o }]),
+      txns: [buy('a', 'INFFMP', '2023-01-01', 1000, 100)],
+    }, ASOF, R).moves.some((x) => x.kind === 'switch_direct');
+    expect(run({ name: 'Example Debt Fund - Regular Plan - Growth' })).toBe(true); // an open-ended regular fund still switches
+    expect(run({ name: 'Example Debt Fund - Regular Plan - Growth', closedEnded: true })).toBe(false); // AMFI's heading
+    expect(run({ name: 'Example Fixed Maturity Plan Series 12 - Regular Plan - Growth' })).toBe(false); // matured, gone from AMFI's file: by name
+    expect(run({ name: 'Example Interval Fund - Quarterly Plan A - Regular Plan' })).toBe(false);
+  });
+
+  it('a close-ended or interval scheme never gets a sell-and-buy-back harvest or gift: it cannot be bought back (#77)', () => {
+    const kinds = (o: Partial<Security>) => computeFamily({
+      members: [person('a', 'self')], securities: fundsOf([{ isin: 'INFFMP', option: 'growth', price: rs(180), ...o }]),
+      txns: [buy('a', 'INFFMP', '2023-01-01', 1000, 100)],
+    }, ASOF, R).moves.filter((x) => x.isin === 'INFFMP').map((x) => x.kind);
+    expect(kinds({ name: 'Example Equity Fund - Growth' })).toContain('harvest_gain'); // an open-ended fund still harvests
+    for (const o of [
+      { name: 'Example Equity Fund - Regular Plan - Growth', plan: 'regular' as const, closedEnded: true },
+      { name: 'Example Fixed Maturity Plan Series 12 - Regular Plan - Growth', plan: 'regular' as const },
+      { name: 'Example Equity Fund - Growth', closedEnded: true, listed: true },
+    ]) {
+      const k = kinds(o);
+      expect(k).not.toContain('harvest_gain');
+      expect(k).not.toContain('switch_direct');
+      expect(k).not.toContain('gift');
+    }
+  });
+
   it('a listed fund (an ETF) marked regular never gets a switch: it has no direct plan', () => {
     const securities = fundsOf([{ isin: 'INFETF', name: 'Example Nifty 50 ETF', plan: 'regular', option: 'growth', listed: true, price: rs(180) }]);
     const fam = computeFamily({ members: [person('a', 'self')], securities, txns: [buy('a', 'INFETF', '2023-01-01', 1000, 100)] }, ASOF, R);
@@ -475,6 +510,18 @@ describe('dated moves hold their room', () => {
     expect(m).toMatchObject({ noRoom: true, qty: 0, gain: 0, saving: 0, date: '2026-12-04' });
     expect(m.reasons).toEqual(['No room left for this move']);
     expect(fam.totals.laterSaving).toBe(0);
+  });
+
+  it('a dated switch on a close-ended scheme says why it is gone, not that the room ran out (#77)', () => {
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'INFFMP', name: 'Example Fund - Regular Plan - Growth', taxType: 'equity', listed: false, category: 'Equity Scheme - Large Cap Fund', plan: 'regular', option: 'growth', price: rs(180), closedEnded: true }],
+      txns: [buy('a', 'INFFMP', '2023-01-01', 1000, 100)],
+      datedMoves: [{ moveId: idOf('switch_direct', 'a', 'INFFMP'), date: '2026-12-04' }],
+    }, ASOF, R);
+    const m = fam.moves.find((x) => x.id === idOf('switch_direct', 'a', 'INFFMP'))!;
+    expect(m).toMatchObject({ noRoom: true, qty: 0 });
+    expect(m.reasons).toEqual(['This is a close-ended or interval scheme: it cannot be bought back, so this move no longer applies']);
   });
 
   it('buyOn is the next trading day after the picked date', () => {

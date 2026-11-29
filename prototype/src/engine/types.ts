@@ -88,6 +88,8 @@ export interface Security {
   /** SEBI category heading from AMFI, e.g. "Hybrid Scheme - Conservative Hybrid Fund". */
   category?: string;
   plan?: 'direct' | 'regular';
+  /** A close-ended or interval scheme (AMFI's heading, set on each compute): its units cannot be bought on any day. */
+  closedEnded?: boolean;
   option?: 'growth' | 'idcw';
   /** Distributor (ARN) code from the CAS, for regular plans. */
   distributor?: string;

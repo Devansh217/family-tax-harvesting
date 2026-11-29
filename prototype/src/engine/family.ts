@@ -1,4 +1,4 @@
-import { isElssFund } from './categories';
+import { isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
 import { buildLedger, effectiveCost, lotKey, lotTerms, prorate, saleTerms } from './ledger';
@@ -577,8 +577,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     v.member, [...booked, ...plannedRealised.filter((r) => r.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows], rules, v.business);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
-  // A listed fund (an ETF) has no direct plan to switch to, so it is never treated as regular.
-  const isRegular = (sec: Security) => sec.plan === 'regular' && !sec.listed && !isElssFund(sec);
+  // A listed fund (an ETF) has no direct plan to switch to, and a close-ended or interval scheme's direct plan cannot be
+  // bought on any day, so neither is treated as regular.
+  const isRegular = (sec: Security) => sec.plan === 'regular' && !sec.listed && !isClosedScheme(sec) && !isElssFund(sec);
   const feeSaved = (sec: Security, value: Paise): Paise => Math.round((value * terGapFor(sec.category, sec.name)) / 100);
   const switchWaits = new Set<string>();
   // Switching sells and buys again, so ELSS (a fresh three-year lock) is left out; the caller has checked isRegular.
@@ -602,7 +603,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const sec = secs.get(h.isin)!;
     const id = idFor('gift', giver.member.id, h.isin, q.account, rec.member.id);
     const isDated = dated.has(id);
-    if (made.has(id) || h.taxType !== 'equity' || !h.listed || h.price == null || needSoon(giver.member.id, h.isin) || isElssFund(sec)) return;
+    if (made.has(id) || h.taxType !== 'equity' || !h.listed || h.price == null || needSoon(giver.member.id, h.isin) || isElssFund(sec) || isClosedScheme(sec)) return;
     if ((rec.roomAfterPlan < MIN_GAIN && !isDated) || !canGift(giver.member, rec.member, state.members, asOf)) return;
     const key = lotKey(giver.member.id, h.isin, q.account);
     const r = harvestableQty(q.lots, sec, asOf, rules, rec.roomAfterPlan, usedQty.get(key) ?? 0);
@@ -673,7 +674,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       .filter((h) => h.taxType === 'equity' && h.price != null && isRegular(secs.get(h.isin)!) && !needSoon(v.member.id, h.isin))
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, q })));
     const harvestQs = v.holdings
-      .filter((h) => h.taxType === 'equity' && h.price != null && !needSoon(v.member.id, h.isin))
+      // Selling and buying back the next day needs a fund that can be bought again: not a close-ended or interval scheme.
+      .filter((h) => h.taxType === 'equity' && h.price != null && !isClosedScheme(secs.get(h.isin)!) && !needSoon(v.member.id, h.isin))
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, q })));
     // Dated moves first, whichever kind, in date order: they hold their room before any undated one.
     const datedPass = [
@@ -840,7 +842,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const [first, toId] = p.kind === 'gift' ? p.who.split('>') : [p.who, undefined];
     const h = views.find((v) => v.member.id === first)?.holdings.find((x) => x.isin === p.isin && x.accounts.includes(p.account));
     if (!h || (p.kind === 'gift' && !views.some((v) => v.member.id === toId))) continue;
-    const base = { isin: p.isin, name: h.name, account: p.account, qty: 0, value: 0, taxAvoided: 0, costs: 0, saving: 0, reasons: [p.kind === 'harvest_loss' ? 'Nothing left to do for this move' : 'No room left for this move'], noRoom: true };
+    const base = { isin: p.isin, name: h.name, account: p.account, qty: 0, value: 0, taxAvoided: 0, costs: 0, saving: 0, reasons: [p.kind === 'harvest_loss' ? 'Nothing left to do for this move'
+      : isClosedScheme(secs.get(p.isin) ?? { name: h.name }) ? 'This is a close-ended or interval scheme: it cannot be bought back, so this move no longer applies'
+      : 'No room left for this move'], noRoom: true };
     if (p.kind === 'gift') push({ ...base, kind: 'gift', fromId: first!, toId: toId!, gain: 0 });
     else if (p.kind === 'harvest_loss') push({ ...base, kind: 'harvest_loss', memberId: first!, loss: 0, term: 'st' });
     else if (p.kind === 'switch_direct') push({ ...base, kind: 'switch_direct', memberId: first!, gain: 0, tax: 0, feeSavedPerYear: 0, taxFreeGain: 0, when: 'now' });

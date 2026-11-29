@@ -89,10 +89,15 @@ export function parseAmfiFunds(text: string): FundsFile['funds'] {
   const lines = text.split(/\r?\n/);
   const header = (lines.find((l) => /Scheme Name/i.test(l)) ?? '').split(';').map((s) => s.trim());
   const iPlan = header.findIndex((h) => /^Plan$/i.test(h)), iOpt = header.findIndex((h) => /^Option$/i.test(h));
-  let heading: string | null = null, switchable = false;
+  let heading: string | null = null, switchable = false, kind: FundEntry['k'];
   for (const line of lines) {
     const h = line.trim().match(HEADING);
-    if (h) { heading = h[2]!.trim(); switchable = h[1] === 'Open Ended' && !/\bETFs?\b|Exchange Traded/i.test(heading); continue; }
+    if (h) {
+      heading = h[2]!.trim();
+      kind = h[1] === 'Close Ended' ? 'c' : h[1] === 'Interval Fund' ? 'i' : undefined;
+      switchable = !kind && !/\bETFs?\b|Exchange Traded/i.test(heading);
+      continue;
+    }
     const f = line.split(';');
     if (!heading || f.length < 4 || !/^\d+$/.test((f[0] ?? '').trim())) continue;
     const name = (f[3] ?? '').trim();
@@ -104,6 +109,7 @@ export function parseAmfiFunds(text: string): FundsFile['funds'] {
       if (!/^INF[A-Z0-9]{9}$/.test(isin)) return;
       const entry: FundEntry = { n: name, c: heading! };
       if (p) { entry.p = p; entry.o = optionKey(option, col === 1); }
+      if (kind) entry.k = kind;
       funds[isin] = entry;
     });
   }
