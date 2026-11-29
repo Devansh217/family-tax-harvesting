@@ -88,14 +88,25 @@ describe('direct vs regular from the ISIN (B4)', () => {
       expect(fam.undatedSwitches).toEqual([expect.objectContaining({ memberId: 'a', isin: 'INF000A01RG1', toIsin: 'INF000A01DG1', qty: q(1000), value: rs(1_80_000), gain: rs(80_000) })]);
       const c = fam.undatedSwitches[0]!;
       expect(c.feeSavedPerYear).toBe(rs(1_800)); // 1% of ₹1.8 lakh
-      expect(c.taxIfLongTerm).toBe(Math.round(rs(80_000) * 0.125 * 1.04)); // no tax-free room used
+      expect(c.taxIfLongTerm).toBe(0); // inside the ₹1.25 lakh tax-free room
       expect(c.taxIfShortTerm).toBe(Math.round(rs(80_000) * 0.2 * 1.04));
       // The card never adds to the season's figures.
       expect(fam.totals.taxFreeGains).toBe(0);
       expect(fam.totals.laterSaving).toBe(0);
     });
 
-    it('a dated fund gets the move and no card', () => {
+    it('the tax both ways comes from the one tax function: a gain that crosses the ₹12 lakh line loses the rebate', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const near = { ...member, income: [{ kind: 'other' as const, amount: rs(11_50_000), from: 'manual' as const }] };
+      const s = applyImport({ ...emptyState(), members: [near] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      const c = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R).undatedSwitches[0]!;
+      // A flat rate on the ₹80,000 gain would show 0 long-term and ₹16,640 short-term: the lost rebate costs far more.
+      expect(c.taxIfLongTerm).toBeGreaterThan(0);
+      expect(c.taxIfShortTerm).toBeGreaterThan(Math.round(rs(80_000) * 0.2 * 1.04));
+    });
+
+        it('a dated fund gets the move and no card', () => {
       const read = readHoldings([sheet]);
       if (read.confidence !== 'high') throw new Error('holdings not read');
       let s: AppState = { ...emptyState(), members: [member] };

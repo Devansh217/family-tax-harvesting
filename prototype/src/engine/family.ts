@@ -913,16 +913,24 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const sec = secs.get(h.isin)!;
       if (h.price == null || sec.taxType !== 'equity' || !isRegular(sec) || needSoon(v.member.id, h.isin) || terGapFor(sec.category, sec.name) <= 0.1) continue;
       for (const { account, lots } of queues(ledger, v.member.id, h.isin)) {
-        const guessed = lots.filter((l) => l.estimated);
+        // From the first guessed lot on: the switch moves stop there (first in, first out sells it first), so dated
+        // units behind it get no move either and belong on the card.
+        const first = lots.findIndex((l) => l.estimated);
+        const guessed = first < 0 ? [] : lots.slice(first);
         const qty = guessed.reduce((a, l) => a + l.qty, 0);
         if (qty === 0) continue;
         const value = valueOf(sec, qty);
         const fee = feeSaved(sec, value);
         if (fee < MIN_NET_SAVING) continue;
         const gain = value - guessed.reduce((a, l) => a + l.cost, 0);
+        // The tax both ways through the one tax function: on top of booked, planned and this member's moves, after the
+        // tax-free room they leave, with the rebate and the ₹12 L line counted. Each card is worked out on its own.
+        const taxAs = (term: 'lt' | 'st') => Math.max(0, gain) === 0 ? 0 : Math.max(0, summaryWith(v, [{
+          memberId: v.member.id, isin: h.isin, account, buyDate: rules.start, sellDate: asOf, qty, proceeds: value, cost: value - gain, gain, term, taxType: 'equity',
+        }]).tax - summaryWith(v, []).tax);
         undatedSwitches.push({
           memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, gain, feeSavedPerYear: fee,
-          taxIfLongTerm: Math.round(Math.max(0, gain) * LT), taxIfShortTerm: Math.round(Math.max(0, gain) * ST),
+          taxIfLongTerm: taxAs('lt'), taxIfShortTerm: taxAs('st'),
           ...(state.funds && directTwin(sec, state.funds) ? { toIsin: directTwin(sec, state.funds) } : {}),
         });
       }

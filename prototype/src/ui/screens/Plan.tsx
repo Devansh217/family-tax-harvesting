@@ -140,6 +140,8 @@ export function MoveRow({ move }: { move: Move }) {
  * Regular-plan funds whose buy dates are guessed (#82): the fee saving, and the tax on switching both ways. Not a move:
  * nothing to tick or date, and nothing here counts in the season's figures.
  */
+const taxOr = (t: number) => (t === 0 ? 'no tax' : `about ${inr(t)}`);
+
 function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
   const { state, nameOf, indexOf } = useApp();
   if (list.length === 0) return null;
@@ -148,7 +150,7 @@ function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
     <section className="stack" aria-labelledby="undated-switch-h">
       <div className="row-between"><h2 id="undated-switch-h">Switch to direct: buy dates needed</h2><span className="fig small muted">{inr(fees)} a year in fees</span></div>
       <p className="small muted" style={{ marginTop: -6, maxWidth: '72ch' }}>
-        These regular-plan funds would cost less in the direct plan of the same fund. Their buy dates aren&rsquo;t clear, so the tax on switching isn&rsquo;t known: it is shown both ways. Import the fund transaction statement (the detailed CAS from CAMS, KFintech or MF Central) for an exact, tax-safe suggestion.
+        These regular-plan funds would cost less in the direct plan of the same fund. Their buy dates aren&rsquo;t clear, so the tax on switching isn&rsquo;t known: it is shown both ways, on top of this year's other gains and income and after any tax-free room left. Each fund is worked out on its own. Import the fund transaction statement (the detailed CAS from CAMS, KFintech or MF Central) for an exact, tax-safe suggestion.
       </p>
       <div className="sheet">
         {list.map((c) => {
@@ -163,7 +165,7 @@ function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
                 </p>
                 <p className="tiny muted">
                   {c.gain > 0
-                    ? `Tax on switching: about ${inr(c.taxIfLongTerm)} if held over a year, about ${inr(c.taxIfShortTerm)} if not`
+                    ? `Tax on switching: ${taxOr(c.taxIfLongTerm)} if held over a year, ${taxOr(c.taxIfShortTerm)} if not`
                     : 'No tax on switching: these units are not at a gain'}
                   {' · '}saves about {inr(c.feeSavedPerYear)} a year in fees (estimate){c.toIsin ? '' : ' · find the direct plan at the fund house'}
                 </p>

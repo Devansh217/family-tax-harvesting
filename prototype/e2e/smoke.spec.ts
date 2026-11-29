@@ -304,7 +304,7 @@ for (const size of SIZES) {
         await open(page, 'plan');
         const card = page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Switch to direct: buy dates needed' }) });
         await expect(card).toBeVisible();
-        await expect(card.getByText('Tax on switching: about ₹10,400 if held over a year, about ₹16,640 if not', { exact: false })).toBeVisible();
+        await expect(card.getByText('Tax on switching: no tax if held over a year, about ₹16,640 if not', { exact: false })).toBeVisible();
         await expect(card.getByText('saves about ₹1,800 a year in fees (estimate)', { exact: false })).toBeVisible();
         await expect(card.getByRole('link', { name: 'Import the fund statement' })).toHaveAttribute('href', '#import-a');
         await expect(card.getByRole('button')).toHaveCount(0); // nothing to tick or date
