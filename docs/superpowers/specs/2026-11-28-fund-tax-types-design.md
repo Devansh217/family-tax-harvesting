@@ -1,6 +1,6 @@
 # Fund tax types from sources, not user picks (design)
 
-28 Nov 2026. Issue #40 (D1). Research: `docs/research/2026-11-28-fund-tax-types.md` (**FUNDTAX**). Fresh-run notes: "Fund tax types shouldn't be asked of users" and finding 17c ("a sold ETF needs checking but there's no Pick"). **Status: approved by the founder on 28 Nov 2026 (decisions at the end). The build waits until the SEBI circular itself is read.** Nothing here is built.
+28 Nov 2026. Issue #40 (D1). Research: `docs/research/2026-11-28-fund-tax-types.md` (**FUNDTAX**). Fresh-run notes: "Fund tax types shouldn't be asked of users" and finding 17c ("a sold ETF needs checking but there's no Pick"). **Status: approved by the founder on 28 Nov 2026 (decisions at the end). The SEBI circular itself was read on 29 Nov 2026 and confirms the bands (FUNDTAX §3), so D1a can start.** Nothing here is built.
 
 ## Why
 
@@ -13,7 +13,7 @@ Today the member page's "Funds to check" asks the family to pick Equity, Long-te
 - **Some headings are settled by the bands.** Conservative hybrid (25% equity cap) and balanced hybrid (60% cap) can never be equity. Gold, silver and overseas funds are never equity (FUNDTAX §3.2, §6).
 - **Domestic FoFs are equity only in one narrow case:** 90% or more in one exchange-traded fund that holds 90% or more in listed Indian shares (s.198(8)(i)). An FoF of ordinary equity funds is `other_lt` (FUNDTAX §2.4).
 - **The `other_lt` holding periods are right in the engine today.** Unlisted non-equity units are long-term after 24 months (s.2(101)); listed ETFs of any asset after 12 months. `otherLongTermMonths: 24` stays (FUNDTAX §2.3). Only the display term of an unanswered `check` fund needs a fix (§7).
-- **The SEBI circular text was not read** (sebi.gov.in unreachable). The bands above rest on a law-firm note. The build should not start until someone reads the circular, or the founder accepts that risk.
+- **The SEBI circular text was read on 29 Nov 2026** (FUNDTAX §3, S7). Every hybrid, FoF and index band above matches the circular. It adds two points the design already covers: Life Cycle Funds move from equity to non-equity along a glide path, so they stay `check` and any curated entry carries a year; and SEBI's FoF labels ("Equity oriented FOF", "Income plus Arbitrage FoF") are portfolio labels, not tax types, so they never set `equity` (FUNDTAX §3.4).
 
 ## Goals
 
@@ -156,7 +156,7 @@ A curator turns the report into new entries by hand. A later, optional helper (`
 ## Decisions (founder, 28 Nov 2026)
 
 1. **Design approved**, including the rule that equity is never applied without a cited source or the family's tap.
-2. **Wait for the SEBI text.** D1a does not start until someone reads the SEBI circular itself (No. HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, 26 Feb 2026) and confirms the hybrid bands in FUNDTAX §3. The law-firm note is not enough.
+2. **Wait for the SEBI text.** D1a does not start until someone reads the SEBI circular itself (No. HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, 26 Feb 2026) and confirms the hybrid bands in FUNDTAX §3. The law-firm note is not enough. **Met on 29 Nov 2026:** the circular was read and every band matched (FUNDTAX §3, §3.4).
 3. **No suggestion for balanced advantage funds.** They show the three choices until a curated entry exists (§4 table updated).
 4. **CA questions added** to `docs/research/2026-11-15-questions-for-ca-and-lawyer.md` as questions 21 to 27.
 6. **Tightened after approval** by the guardrail review on PR #59, all in the direction of fewer applied types: no "income" debt word and an explicit debt word list (§2); a wrong `slab` named as an anti-goal (rebate); no Equity suggestion anywhere (§4); disagreeing family picks shown and their equity moves held back (§3); the possible tax rise on saved families stated (§2). The founder should glance at these before D1a starts.

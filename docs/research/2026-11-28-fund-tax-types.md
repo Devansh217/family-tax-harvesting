@@ -9,7 +9,7 @@ Labels used for evidence: **Regulator** (Income-tax Act 2025 text, SEBI, SCRA), 
 **Source status.**
 - The Income-tax Act 2025 sections were read on incometaxindia.gov.in (section pages and the "as amended by Finance Act 2026" listing). WebFetch got 403 there, so they were read in the built-in browser.
 - The Securities Contracts (Regulation) Act 1956 was read from the IFSCA copy of the bare Act (PDF).
-- **sebi.gov.in could not be opened** from this machine (DNS failure in every tool; the archive copy was refused; a GitHub mirror returned 404). The SEBI Feb 2026 circular is therefore described from a law-firm note (ELP) and a taxguru reproduction. Its number and title come from the sebi.gov.in search listing. Every SEBI rule in §2 is Practitioner-sourced and marked **(unconfirmed)** until someone reads the SEBI PDF.
+- **The SEBI Feb 2026 circular was read on 29 Nov 2026** from the sebi.gov.in PDF itself [S7], all 23 pages with Annexures A to C. On 28 Nov sebi.gov.in could not be reached, so §3 was first written from a law-firm note (ELP) and a taxguru reproduction. Every row in §3 now matches the circular's own text; §3.4 adds what the secondary notes left out.
 - AMC documents were read in full text: one SID per example, plus one factsheet. The AMFI scheme master CSV and NAVAll.txt were downloaded and inspected.
 
 The app's tax types, for reference (`prototype/src/engine/types.ts`, `tax.ts`):
@@ -27,8 +27,8 @@ The app's tax types, for reference (`prototype/src/engine/types.ts`, `tax.ts`):
 3. **A domestic FoF is equity oriented only in one narrow case.** s.198(8)(i): at least 90% in units of another fund **traded on a recognised stock exchange**, which itself holds at least 90% in listed domestic equity shares. So an FoF of an equity ETF can qualify. An FoF of unlisted equity mutual funds or index funds cannot, and is `other_lt` with a 24-month period (Regulator, **High**). AMFI asked for this to be widened in its Budget 2026-27 suggestions; the Year-2026 text shows it was not.
 4. **The equity test is 65% of total proceeds in listed domestic equity shares**, computed as "the annual average of the monthly averages of the opening and closing figures" (s.198(8)). Hedged (arbitrage) shares count by the letter of the Act, because they are still equity shares held. Derivatives and foreign shares do not count (Regulator for the text, **High**; Opinion for the arbitrage reading, **Medium**).
 5. **The specified MF test is now "more than 65% in debt and money market instruments"**, or 65% or more in units of such funds, on an annual average of daily closing figures (s.76(5)(b)). The old "not more than 35% in equity" wording is gone. So gold, silver and international funds are no longer specified MFs at transfer under the 2025 Act (Regulator, **High**). Units bought between Apr 2023 and Mar 2025 in those funds are `other_lt`, not `slab` (Opinion, **Medium**; CA question).
-6. **SEBI circular:** "Categorization and Rationalization of Mutual Fund Schemes", No. HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, dated 26 Feb 2026. It took effect on issue; existing schemes had 6 months to comply (Practitioner via ELP and taxguru; SEBI text **(unconfirmed)**).
-7. **SEBI bands that settle the tax type:** conservative hybrid (10-25% equity) and balanced hybrid (40-60%) can never pass 65%. Aggressive hybrid (65-80%), arbitrage and equity savings (65% minimum) normally pass, but SEBI counts "equity and equity-related", which is not the Act's test. Dynamic asset allocation and multi asset have no SEBI band that decides it (Practitioner, **Medium**).
+6. **SEBI circular:** "Categorization and Rationalization of Mutual Fund Schemes", No. HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, dated 26 Feb 2026. It took effect on issue (para 3); existing schemes had 6 months to comply (cl. 2.6.7) (Regulator, **High**, read 29 Nov 2026).
+7. **SEBI bands that settle the tax type:** conservative hybrid (10-25% equity) and balanced hybrid (40-60%) can never pass 65%. Aggressive hybrid (65-80%), arbitrage and equity savings (65% minimum) normally pass, but SEBI counts "equity and equity-related", which is not the Act's test. Dynamic asset allocation and multi asset have no SEBI band that decides it (Regulator for the bands, **High**; Opinion for the tax reading, **Medium**).
 8. **No dataset gives the tax type.** The AMFI scheme master CSV has category but no tax or equity-share field. The only per-scheme statement is the SID's free-text taxation section, which varies: the quant multi asset SID says "Equity oriented fund"; a Tata balanced advantage SID gives the equity rates without the words; a Tata domestic equity FoF SID gives the non-equity rates (Institution, **High** for those three documents).
 9. **Best machine-readable source for a CI build script:** the AMFI scheme master CSV (`portal.amfiindia.com/DownloadSchemeData_Po.aspx?mf=0`) for code, ISIN, category and launch date, joined to a small hand-kept override table for the `check` categories. The override table cites each scheme's SID taxation section. Monthly portfolio files are per-AMC and not uniform, so they are not a reliable feed for an automatic 65% test.
 10. **Recommendation for the engine (Opinion):** keep `check` for dynamic asset allocation, multi asset, hybrid index/ETF, domestic FoF and life-cycle headings. Change the unlisted holding period for these when the family answers "not equity" to 24 months, as `other_lt` already does. Do not guess equity status from the SEBI label.
@@ -99,7 +99,7 @@ AMFI's Budget 2026-27 submission says FoFs that invest in equity oriented funds 
 
 ## 3. SEBI Feb 2026 categorisation circular
 
-All rows in this section come from the ELP note [S8] and the taxguru reproduction [S9]. The SEBI PDF [S7] could not be opened, so every row is **(unconfirmed)** against the primary text.
+First written on 28 Nov from the ELP note [S8] and the taxguru reproduction [S9]. **Checked on 29 Nov 2026 against the SEBI PDF itself [S7]: every band below matches the circular's text** (clause 2.6.3, table C "Hybrid Schemes", and table E "Other Schemes"). Clause numbers are the circular's.
 
 ### 3.1 Identity and timing
 
@@ -110,7 +110,7 @@ All rows in this section come from the ELP note [S8] and the taxguru reproductio
 | Date | 26 Feb 2026 |
 | Modifies | Clause 2.6 of the SEBI Master Circular for Mutual Funds of 27 Jun 2024. SIDs from mid-2026 cite a newer Master Circular dated 20 Mar 2026. |
 | Effective | On issue. Existing schemes had 6 months to comply (to about 26 Aug 2026). Sectoral and thematic overlap limits have a 3-year glide path. |
-| Other changes | Solution-oriented category discontinued. Life Cycle Funds added (Annex B, not read). Multi-underlying FoF framework of 30 Jun 2025 merged in. |
+| Other changes | Solution-oriented category discontinued; existing schemes stop subscriptions at once and merge (cl. 2.6.3.16). Life Cycle Funds added (Annex B, read; see §3.4). Multi-underlying FoF framework of 30 Jun 2025 is Annex C (read; see §3.4). Foreign securities are not a separate asset class (cl. 2.6.3.17). |
 
 ### 3.2 Hybrid and other rules relevant to tax type
 
@@ -125,6 +125,7 @@ All rows in this section come from the ELP note [S8] and the taxguru reproductio
 | Equity Savings | At least 65% equity, net equity 15-40%, at least 10% debt | Yes, on gross holdings |
 | FoF (domestic and overseas) | At least 95% in the underlying fund(s) | Only through limb (i), see §2.4 |
 | Index funds and ETFs | At least 95% in the index's securities | Domestic equity index: yes. Others: no |
+| Life Cycle Funds (new) | Glide path to a set maturity, 5 to 30 years; equity 65-95% when 15+ years out, falling to 5-20% in the last year (Annex B) | **Changes over the fund's life.** Equity in early years, then not. Never a fixed default |
 
 Notes:
 - SEBI's percentages are "equity and equity-related instruments" of total assets. That includes derivatives and may include foreign shares. The Act counts only listed domestic shares on a monthly-average basis. So **no SEBI minimum guarantees the tax test**, though 65% minimums make passing very likely (Opinion, **Medium**).
@@ -133,9 +134,18 @@ Notes:
 
 ### 3.3 New disclosure duties
 
-- Monthly category-wise portfolio overlap on the AMC website (for sectoral and thematic schemes).
+- Monthly category-wise portfolio overlap on the AMC website: equity vs equity, debt vs debt, hybrid vs hybrid (cl. 2.6.8). Sectoral and thematic schemes must keep overlap with other equity schemes (except large cap) at 50% or less, with 3 years to comply (cl. 2.6.3.5 to 2.6.3.7).
 - Equity savings SIDs must state hedged and unhedged exposure, maximum arbitrage and any defensive allocation.
-- **No duty to state tax status** was found in either secondary source (Practitioner, Medium).
+- **No duty to state tax status** was found in either secondary source, and none is in the circular itself (§3.4).
+
+### 3.4 What the primary text adds (read 29 Nov 2026)
+
+- **Arbitrage fund debt** is limited to government securities under 1 year and G-sec repo, and arbitrage funds may not hold InvITs (table C, row 6).
+- **Hybrid residual** may hold InvITs (not arbitrage funds), exchange-traded commodity derivatives, and gold and silver ETFs (cl. 2.6.3.15). So a hybrid's non-equity part need not be debt.
+- **Conservative hybrid debt is 75-90%** of total assets. That is always more than 65%, so a conservative hybrid that keeps to its band is a specified MF under s.76(5)(b) whatever else it holds (Opinion, **High**). CA question 26 (a 70% debt example) describes a fund outside the band; it is narrowed in the questions doc.
+- **Life Cycle Funds (Annex B).** Six glide-path tables (5, 10, 15, 20, 25 and 30 years). Equity is 65-95% when 15 or more years remain, 65-80% at 10-15, 50-65% at 5-10, 35-50% at 3-5, 20-35% at 1-3 and 5-20% in the last year. Gold, silver, ETCDs and InvITs up to 10% throughout. A life cycle fund may therefore pass the 65% test for years and then fail it; the annual average decides each year. The app must keep these `check`, and a curated entry for one needs a year on it (Opinion, **High**).
+- **Multi-underlying FoFs (Annex C).** SEBI's own FoF sub-categories include "Equity oriented FOF (Domestic)", "Aggressive Hybrid FoF", "Conservative Hybrid FoF", "Income plus Arbitrage FoF" (debt-oriented funds up to 65%, the rest arbitrage funds), "Dynamic Asset Allocation FoF", "Multi Asset Allocation FoF", "Commodity based FoF" (gold and silver funds), overseas FoFs, and domestic-plus-overseas FoFs (at least 35% in each leg). These are SEBI labels for the portfolio, not tax types: an "Equity oriented FOF (Domestic)" of unlisted equity funds fails s.198(8)(i) and is `other_lt` (§2.4). This confirms the design's rule that a SEBI label never sets `equity`.
+- **Income plus Arbitrage FoF.** Debt-oriented funds are capped at 65%, and s.76(5)(b) makes an FoF a specified MF at "65% or more" in units of such funds. So one held below the cap is not a specified MF, but one sitting at exactly 65% would be. As an FoF of unlisted funds it is never equity oriented. Most read as `other_lt`, 24 months, but the answer turns on each fund's annual average (Opinion, **Medium**). The design keeps these `check`, which stays right; a curated entry needs the SID's own taxation section.
 
 ---
 
@@ -213,7 +223,7 @@ Engine points to raise as issues (not changed here):
 
 ### 7.1 Unconfirmed
 
-1. The SEBI circular text and annexures on sebi.gov.in (could not be reached). All of §3 rests on ELP and taxguru.
+1. ~~The SEBI circular text and annexures.~~ **Read 29 Nov 2026** [S7]; §3 confirmed.
 2. The clause numbers in the SEBI Master Circular of 20 Mar 2026.
 3. Whether the SEBI SID and KIM formats mandate a taxation section, and its required wording.
 4. The SEBI-mandated monthly portfolio disclosure format (spreadsheet layout and deadline).
@@ -221,7 +231,7 @@ Engine points to raise as issues (not changed here):
 6. The 1961 Act's exact 2023 specified MF wording and the "security (other than a unit)" wording, quoted here from memory and an older page.
 7. How factsheets across AMCs show gross versus net equity.
 8. Access terms for RTA, BSE StAR MF and NSE NMF scheme masters.
-9. Life Cycle Funds asset rules (Annex B of the circular).
+9. ~~Life Cycle Funds asset rules (Annex B of the circular).~~ **Read 29 Nov 2026**; see §3.4.
 
 ### 7.2 Questions for a CA
 
@@ -245,7 +255,7 @@ Engine points to raise as issues (not changed here):
 | S4 | Income-tax Act 2025, s.2 (clause 101, page marked Year 2025). https://www.incometaxindia.gov.in/w/section-2-1 ; Act listing as amended by Finance Act 2026: https://www.incometaxindia.gov.in/web/guest/income-tax-act-202511 (read Nov 2026) | Regulator | **High** |
 | S5 | Securities Contracts (Regulation) Act 1956, s.2(h)(id), IFSCA copy. https://www.ifsca.gov.in/Document/Legal/75-the-securities-contracts-regulation-act-195612092020035255.pdf (read Nov 2026) | Regulator | **High** |
 | S6 | AMFI, Suggestions for Union Budget 2026-27. https://www.amfiindia.com/uploads/Suggestions_Union_Budget2026_27_cf01baf81e.pdf (read Nov 2026) | Institution | **High** |
-| S7 | SEBI circular HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, 26 Feb 2026. https://www.sebi.gov.in/legal/circulars/feb-2026/categorization-and-rationalization-of-mutual-fund-schemes_99983.html ; PDF https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1772079826878.pdf (could not be opened, Nov 2026) | Regulator | not read |
+| S7 | SEBI circular HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, 26 Feb 2026. https://www.sebi.gov.in/legal/circulars/feb-2026/categorization-and-rationalization-of-mutual-fund-schemes_99983.html ; PDF https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1772079826878.pdf (read 29 Nov 2026, 23 pages with Annexures A to C; SHA-256 fd065b17…8875d3) | Regulator | **High** |
 | S8 | ELP, "SEBI's Revised Categorisation and Rationalisation of Mutual Fund Schemes", Mar 2026. https://elplaw.in/wp-content/uploads/2026/03/SEBIs-Revised-Categorisation-and-Rationalisation-of-Mutual-Fund-Schemes.pdf (read Nov 2026) | Practitioner | Medium |
 | S9 | taxguru reproduction of the SEBI circular. https://taxguru.in/?p=1028699 (read Nov 2026) | Practitioner | Medium |
 | S10 | Tata Balanced Advantage Fund SID, 28 Nov 2025. https://www.tatamutualfund.com/system/files/2025-12/Tata%20Balanced%20Advantage%20Fund-SID_0.pdf (read Nov 2026) | Institution | **High** |
