@@ -84,6 +84,7 @@ button.li { width: 100%; border: 0; background: none; font: inherit; text-align:
 .seg-used { background: var(--used); } .seg-plan { background: var(--plan); } .seg-free { background: var(--room); } .seg-bonus { background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--accent-soft) 2px 5px); }
 .stackbar { display: flex; height: 34px; border-radius: 10px; overflow: hidden; gap: 2px; }
 .stackbar > span { display: flex; align-items: center; justify-content: center; min-width: 3px; font-size: 12px; font-weight: 700; color: var(--on-room); background: var(--room); transition: flex-basis .45s cubic-bezier(.16, 1, .3, 1); overflow: hidden; white-space: nowrap; }
+.stackbar > span.alt { background: #3B6548; }
 .stackbar > span.used { background: var(--track); color: var(--ink-2); }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
