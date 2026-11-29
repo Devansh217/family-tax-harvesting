@@ -164,7 +164,7 @@ function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
                   <span>{nameOf(c.memberId)}{c.account ? ` · ${c.account}` : ''} · {units(c.qty)} {unitWord(c.isin, c.qty)} worth {inr(c.value)}</span>
                 </p>
                 <p className="tiny muted">
-                  {c.gain > 0
+                  {c.atGain
                     ? `Tax on switching${list.filter((x) => x.memberId === c.memberId).length > 1 ? ' (if switched alone)' : ''}: ${taxOr(c.taxIfLongTerm)} if held over a year, ${taxOr(c.taxIfShortTerm)} if not`
                     : 'No tax on switching: these units are not at a gain'}
                   {' · '}saves about {inr(c.feeSavedPerYear)} a year in fees (estimate){c.toIsin ? '' : ' · find the direct plan at the fund house'}

@@ -207,12 +207,14 @@ export const taxFreeGainOf = (m: Move): Paise =>
 
 /**
  * A regular-plan equity fund whose units have only guessed buy dates, so it gets no switch move ("Known lots only").
- * The fee saving needs no dates; the tax is shown both ways, as if all the units were long-term (no tax-free room
- * used) and as if all were short-term. Never dated, never detected as done, never in the season's figures.
+ * The fee saving needs no dates; the tax is shown both ways, with the guessed lots as long-term and as short-term
+ * (dated lots keep their own term), after the tax-free room left. Never dated, never detected as done, never in the season's figures.
  */
 export interface UndatedSwitch {
   memberId: string; isin: string; name: string; account: string; toIsin?: string;
   qty: Qty; value: Paise; gain: Paise; feeSavedPerYear: Paise; taxIfLongTerm: Paise; taxIfShortTerm: Paise;
+  /** Some lot is at a gain (the net `gain` can be a loss while a dated lot still owes tax). */
+  atGain: boolean;
 }
 
 export interface HoldingsNotes {
@@ -922,15 +924,22 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const value = valueOf(sec, qty);
         const fee = feeSaved(sec, value);
         if (fee < MIN_NET_SAVING) continue;
-        const gain = value - guessed.reduce((a, l) => a + l.cost, 0);
-        // The tax both ways through the one tax function: on top of booked, planned and this member's moves, after the
-        // tax-free room they leave, with the rebate and the ₹12 L line counted. Each card is worked out on its own.
-        const taxAs = (term: 'lt' | 'st') => Math.max(0, gain) === 0 ? 0 : Math.max(0, summaryWith(v, [{
-          memberId: v.member.id, isin: h.isin, account, buyDate: rules.start, sellDate: saleDay, qty, proceeds: value, cost: value - gain, gain, term, taxType: 'equity',
-        }]).tax - summaryWith(v, []).tax);
+        // One row per lot, through the one tax function: on top of booked, planned and this member's moves, after the
+        // tax-free room they leave, with the rebate and the ₹12 L line counted. Dated lots keep their real term; only
+        // the guessed ones are taken both ways, so a loss in one term never hides a gain in the other. Each card is
+        // worked out on its own.
+        const rowsAs = (guess: 'lt' | 'st') => guessed.map((l) => {
+          const proceeds = valueOf(sec, l.qty);
+          const gain = lotGain(l, l.qty, sec, rules);
+          const term = l.estimated ? guess : isLongTerm(l.date, saleDay, rules.longTermMonths) ? 'lt' as const : 'st' as const;
+          return { memberId: v.member.id, isin: h.isin, account, buyDate: l.date, sellDate: saleDay, qty: l.qty, proceeds, cost: proceeds - gain, gain, term, taxType: 'equity' as const };
+        });
+        const gain = rowsAs('lt').reduce((a, r) => a + r.gain, 0);
+        const base = summaryWith(v, []).tax;
+        const taxAs = (guess: 'lt' | 'st') => Math.max(0, summaryWith(v, rowsAs(guess)).tax - base);
         undatedSwitches.push({
           memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, gain, feeSavedPerYear: fee,
-          taxIfLongTerm: taxAs('lt'), taxIfShortTerm: taxAs('st'),
+          taxIfLongTerm: taxAs('lt'), taxIfShortTerm: taxAs('st'), atGain: rowsAs('lt').some((r) => r.gain > 0),
           ...(state.funds && directTwin(sec, state.funds) ? { toIsin: directTwin(sec, state.funds) } : {}),
         });
       }

@@ -106,7 +106,7 @@ describe('direct vs regular from the ISIN (B4)', () => {
       expect(c.taxIfShortTerm).toBeGreaterThan(Math.round(rs(80_000) * 0.2 * 1.04));
     });
 
-        it('after 31 March, before the rules move on, the card still shows the tax (the sale is dated in the tax year, like moves)', () => {
+    it('after 31 March, before the rules move on, the card still shows the tax (the sale is dated in the tax year, like moves)', () => {
       const read = readHoldings([sheet]);
       if (read.confidence !== 'high') throw new Error('holdings not read');
       const s = applyImport({ ...emptyState(), members: [member] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
@@ -114,7 +114,7 @@ describe('direct vs regular from the ISIN (B4)', () => {
       expect(c.taxIfShortTerm).toBeGreaterThan(0);
     });
 
-        it('a dated fund gets the move and no card', () => {
+    it('a dated fund gets the move and no card', () => {
       const read = readHoldings([sheet]);
       if (read.confidence !== 'high') throw new Error('holdings not read');
       let s: AppState = { ...emptyState(), members: [member] };
@@ -123,6 +123,36 @@ describe('direct vs regular from the ISIN (B4)', () => {
       const fam = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R);
       expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(true);
       expect(fam.undatedSwitches).toEqual([]);
+    });
+
+    describe('a guessed lot with dated units behind it: each lot keeps its own term (guardrail review of #83, round 3)', () => {
+      // A guessed lot of 1,000 units at ₹1 lakh, then a dated short-term buy of 1,000; the price is ₹80.
+      const mixed = (datedCost: number) => {
+        const s: AppState = {
+          ...emptyState(), members: [member],
+          securities: [{ isin: 'INF000A01RG1', name: 'Example Flexi Cap Fund', taxType: 'equity', listed: false, price: rs(80) }],
+          txns: [
+            { id: 'g1', memberId: 'a', isin: 'INF000A01RG1', date: '2025-10-29', side: 'buy', qty: q(1000), amount: rs(1_00_000), source: 't', importId: 'i0', account: '', estimated: true },
+            { id: 'd1', memberId: 'a', isin: 'INF000A01RG1', date: '2026-06-01', side: 'buy', qty: q(1000), amount: rs(datedCost), source: 't', importId: 'i0', account: '' },
+          ],
+        };
+        return computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R).undatedSwitches[0]!;
+      };
+
+      it('the dated short-term gain is taxed even when the guessed lot is long-term at a loss', () => {
+        const c = mixed(50_000);
+        // Long-term losses never offset short-term gains: the ₹30,000 dated gain is taxed at 20% plus cess.
+        expect(c.taxIfLongTerm).toBe(Math.round(rs(30_000) * 0.2 * 1.04));
+        expect(c.taxIfShortTerm).toBe(Math.round(rs(10_000) * 0.2 * 1.04));
+      });
+
+      it('a net loss across the lots can still owe tax on the dated gain', () => {
+        const c = mixed(65_000);
+        expect(c.gain).toBeLessThan(0);
+        expect(c.atGain).toBe(true); // the card shows the tax, not "not at a gain"
+        expect(c.taxIfLongTerm).toBe(Math.round(rs(15_000) * 0.2 * 1.04));
+        expect(c.taxIfShortTerm).toBe(0);
+      });
     });
 
     it('a direct-plan fund gets no card', () => {
