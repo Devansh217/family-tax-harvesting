@@ -132,6 +132,12 @@ describe('gift moves', () => {
     expect(gifts[0]).toMatchObject({ fromId: 'a', qty: q(125), gain: rs(1_25_000) });
   });
 
+  it('does not gift a listed close-ended scheme: the receiver cannot buy it back (#77)', () => {
+    const members = [person('a', 'self'), person('p', 'parent', { age: 64 })];
+    const fam = computeFamily({ ...base, members, securities: [{ ...base.securities[0]!, closedEnded: true }] }, ASOF, R);
+    expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
+  });
+
   it('does not gift mutual fund units', () => {
     const fam = computeFamily({
       members: [person('a', 'self'), person('p', 'parent')],
