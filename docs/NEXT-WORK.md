@@ -4,7 +4,7 @@
 
 **Handoff board:** the pinned issue [#50](https://github.com/Devansh217/family-tax-harvesting/issues/50) shows what is in flight right now and what waits on the founder (rules: `docs/HANDOFF.md`).
 
-**Board:** https://github.com/users/Devansh217/projects/1. Every issue has a **Status** (Blocked, Can start, In progress, Done) and a **Priority** number (1–14 is the founder's order below; 15+ are not yet placed). Sort by Priority and take the first "Can start" item.
+**Board:** https://github.com/users/Devansh217/projects/1. Every issue has a **Status** (Blocked, Can start, In progress, In review, Done) and a **Priority** number (1–14 is the founder's order below; 15+ are not yet placed). Sort by Priority and take the first "Can start" item.
 
 Moved there on 25 Nov 2026. Each item from this file became one issue. The issue holds the full detail and a "Picking this up" guide, so any session or agent can take it up without reading this file. This file keeps only the conventions and the map from the old item IDs (B2, F3 and so on, still used in designs and plans) to issue numbers.
 
@@ -13,12 +13,13 @@ Moved there on 25 Nov 2026. Each item from this file became one issue. The issue
 - **One issue = one session of work.** The title starts with the item ID, e.g. "B2: Generic Tax P&L reader".
 - **Labels:**
   - `epic A: …` to `epic G: …`: the area.
-  - `status: …`: `building`, `ready` (design and plan approved), `cause known` (needs a short design), `needs brainstorm`, `needs research`.
+  - `status: …`: `building`, `in review` (PR open, waiting on review or merge), `ready` (design and plan approved), `cause known` (needs a short design), `needs brainstorm`, `needs research`.
   - `blocked`: can't start yet. The issue opens with a red **Blocked by** box naming the issues that must close first, and GitHub's own "blocked by" link is set, so the issue shows as blocked in lists and boards.
 - **Not blocked** issues open with a green **Not blocked** box.
 - **Shares files with:** issues that change the same files say so. Don't build them at the same time; rebase on whichever merges first.
 - **Picking one up:** follow the "Picking this up" steps in the issue: check blockers, comment "Taking this", set `status: building` and move its board card to In progress, read `CLAUDE.md`, `docs/GUARDRAILS.md` and `docs/fresh-run-notes.md`, then start with the skill the issue names.
 - **Fresh-run notes:** use `docs/fresh-run-notes.md` to fill gaps where an issue is silent, and before calling work done check the matching finding is fixed. If a finding is handled nowhere, or your change doesn't match what the notes describe, say so in the PR. Don't silently skip it.
+- **Opening the PR:** set `status: in review` in place of `status: building`, move the card to In review and set the native Status to In review.
 - **Closing:** the PR says `Closes #N`. Before merge, run the `guardrail-reviewer` agent and put its findings in the PR. After merge, remove the `blocked` label from any issue it blocked that has no other open blocker, and move that issue's card from Blocked to Can start.
 - **New work:** open an issue with an epic and status label (and a Blocked by box if it needs one). Don't keep it only in a chat or in this file.
 - **Public repo:** no personal data in issues, PRs or commits. Real statements stay in the git-ignored `data/private/`.
