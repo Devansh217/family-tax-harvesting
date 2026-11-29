@@ -1,6 +1,6 @@
 import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
-import { APPROX_MARGIN, countingPositions, normAccount, isHoldingsFileRow } from '../engine/openingLots';
+import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { isBondLike } from '../engine/isin';
 import { dateLabel, possessive } from './format';
@@ -113,8 +113,7 @@ export function planGaps(
     // Lots with guessed dates, plus units a holdings file shows that the history does not explain at all (bought
     // before the tradebook, in a security that also traded since).
     const missing = new Map<string, number>();
-    // Only the rows that count: an older holdings file's count never stands for what is held (`countingPositions`).
-    for (const p of countingPositions(positions.flatMap((x) => (x.isin && x.qty != null ? [{ ...x, isin: x.isin, qty: x.qty, source: x.source ?? '' }] : [])))) {
+    for (const p of positions) {
       if (p.memberId !== id || !p.isin || p.qty == null) continue;
       missing.set(p.isin, Math.max(missing.get(p.isin) ?? 0, p.qty));
     }

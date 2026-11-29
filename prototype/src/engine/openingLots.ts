@@ -24,9 +24,37 @@ export const TRIMMING_HOLDINGS_SOURCES = ['Zerodha holdings'];
 export const HOLDINGS_FILE_PREFIX = 'Broker holdings · ';
 /** A row of a holdings file that decides what is held in its account (and may fill in or trim lots there). */
 export const isHoldingsFileRow = (source: string, isin: string) =>
-  TRIMMING_HOLDINGS_SOURCES.includes(source) || source.startsWith(HOLDINGS_FILE_PREFIX) || (void isin, false);
-/** A broker holdings file's fund row: its units include the member's folio units, which a fund CAS explains. */
-const isBrokerFund = (p: HeldPosition) => p.source.startsWith(HOLDINGS_FILE_PREFIX) && p.isin.startsWith('INF');
+  TRIMMING_HOLDINGS_SOURCES.includes(source) || (source.startsWith(HOLDINGS_FILE_PREFIX) && !isin.startsWith('INF'));
+/** A fund row of a broker holdings file: kept per import like its share rows, but a fund snapshot (`withSnapshots`). */
+export const isHoldingsFileFund = (source: string, isin: string) => source.startsWith(HOLDINGS_FILE_PREFIX) && isin.startsWith('INF');
+/** Angel One's own fund statement, read before B3: the Angel One workbook's fund rows replace it (`supersededBy`). */
+const ANGEL_FUND_STATEMENT = 'Angel One fund holdings';
+
+/**
+ * The fund snapshot row that stands in for `p` (itself unless another row replaces it), so a fund is never counted twice
+ * from two files saying the same thing: of a broker's holdings files the newest per account (on a tie the last import)
+ * decides its fund rows, and the Angel One workbook's fund rows replace Angel One's older fund statement.
+ */
+/**
+ * A broker file's fund row that a newer file of the same broker and account no longer lists, while that file lists
+ * other funds and may trim: the fund was sold or moved. A newer file with no fund rows at all could be a shares-only
+ * export, so it drops nothing.
+ */
+export function fundRowGone(p: HeldPosition, positions: HeldPosition[]): boolean {
+  if (!isHoldingsFileFund(p.source, p.isin)) return false;
+  return positions.some((x) => x.memberId === p.memberId && x.source === p.source && normAccount(x.account) === normAccount(p.account)
+    && isHoldingsFileFund(x.source, x.isin) && x.isin !== p.isin && x.canTrim === true && (x.asOf ?? '') > (p.asOf ?? '')
+    && !positions.some((y) => y.memberId === p.memberId && y.isin === p.isin && (y.importId ?? '') === (x.importId ?? '') && y.asOf === x.asOf));
+}
+
+export function supersededBy<P extends HeldPosition>(p: P, positions: P[]): P {
+  const brokerFunds = (match: (x: P) => boolean) => positions
+    .filter((x) => x.memberId === p.memberId && x.isin === p.isin && x.qty > 0 && isHoldingsFileFund(x.source, x.isin) && match(x))
+    .reduce<P | undefined>((b, x) => (!b || (x.asOf ?? '') >= (b.asOf ?? '') ? x : b), undefined);
+  if (isHoldingsFileFund(p.source, p.isin)) return brokerFunds((x) => x.source === p.source && normAccount(x.account) === normAccount(p.account)) ?? p;
+  if (p.source.startsWith(ANGEL_FUND_STATEMENT)) return brokerFunds((x) => x.source === `${HOLDINGS_FILE_PREFIX}Angel One`) ?? p;
+  return p;
+}
 
 /**
  * Lots built from a holdings file's average cost are sized so their gain times (1 + this) fits the room: the average
@@ -50,87 +78,50 @@ export { normAccount };
 /** The holdings file that decides what a member holds in one account. */
 export interface DecidingFile { importId: string; asOf: ISODate; canTrim: boolean; positions: HeldPosition[] }
 
-/** A holdings file decides shares and funds apart: a broker may export them as separate files for one account. */
-type Kind = 'share' | 'fund';
-const kindOf = (p: HeldPosition): Kind => (isBrokerFund(p) ? 'fund' : 'share');
-const acctKeyOf = (p: { memberId: string; account?: string }) => `${p.memberId}|${normAccount(p.account)}`;
-
-/** A deciding file for one kind of row in one account (`member|normAccount(account)|kind`). */
-interface KindFile extends DecidingFile { acct: string; kind: Kind }
-
 /**
- * Per member, account and kind (shares, or a broker file's funds), the holdings file that decides what is held there:
- * the one with the latest date, and on a tie the import that came last. Undated files never decide. A blank account
- * label never trims. A fund row saved before fund rows were checked (no `canTrim`) trims only beside its own file's
- * share rows that may trim.
+ * Per member and account (`member|normAccount(account)`), the holdings file that decides what is held there: the one
+ * with the latest date, and on a tie the import that came last. Only that file's positions count for the account.
+ * Undated files never decide. A blank account label never trims.
  */
-function filesByKind(positions: HeldPosition[]): Map<string, KindFile> {
+export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFile> {
   const best = new Map<string, { importId: string; asOf: ISODate }>();
   for (const p of positions) {
     if (!isHoldingsFileRow(p.source, p.isin) || !p.asOf) continue;
-    const k = `${acctKeyOf(p)}|${kindOf(p)}`;
+    const k = `${p.memberId}|${normAccount(p.account)}`;
     const b = best.get(k);
     if (!b || p.asOf >= b.asOf) best.set(k, { importId: p.importId ?? '', asOf: p.asOf });
   }
-  const ofImport = (acct: string, kind: Kind, b: { importId: string; asOf: ISODate }) => positions.filter((p) =>
-    isHoldingsFileRow(p.source, p.isin) && acctKeyOf(p) === acct && kindOf(p) === kind && (p.importId ?? '') === b.importId && p.asOf === b.asOf);
-  const out = new Map<string, KindFile>();
-  for (const [k, b] of best) {
-    const kind = k.endsWith('|fund') ? 'fund' : 'share';
-    const acct = k.slice(0, -(kind.length + 1));
-    const mine = ofImport(acct, kind, b);
-    const shares = kind === 'fund' ? ofImport(acct, 'share', b) : [];
-    const sharesTrim = shares.length > 0 && shares.every((p) => p.canTrim === true);
-    const canTrim = !acct.endsWith('|') && mine.every((p) => p.canTrim === true || (p.canTrim == null && kind === 'fund' && sharesTrim));
-    out.set(k, { ...b, canTrim, positions: mine, acct, kind });
-  }
-  return out;
-}
-
-/**
- * Per member and account (`member|normAccount(account)`), the holdings file that decides what is held there: its
- * share file (latest date, on a tie the last import), with that file's fund rows when they decide the funds too; an
- * account with only a broker fund file gets that. Undated files never decide. A blank account label never trims.
- */
-export function decidingFiles(positions: HeldPosition[]): Map<string, DecidingFile> {
-  const kinds = filesByKind(positions);
   const out = new Map<string, DecidingFile>();
-  for (const f of kinds.values()) {
-    if (f.kind !== 'share' && kinds.has(`${f.acct}|share`)) continue;
-    const funds = f.kind === 'share' ? kinds.get(`${f.acct}|fund`) : undefined;
-    const sameFile = funds && funds.importId === f.importId && funds.asOf === f.asOf;
-    out.set(f.acct, { importId: f.importId, asOf: f.asOf, canTrim: f.canTrim, positions: sameFile ? [...f.positions, ...funds.positions] : f.positions });
+  for (const [k, b] of best) {
+    const mine = positions.filter((p) => isHoldingsFileRow(p.source, p.isin) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === b.importId && p.asOf === b.asOf);
+    out.set(k, { ...b, canTrim: !k.endsWith('|') && mine.every((p) => p.canTrim === true), positions: mine });
   }
   return out;
 }
 
 /**
  * The positions that count: every statement's rows, but of the holdings files kept per import only the deciding file's
- * for each account and kind (`filesByKind`). A row from another file of that account counts only when it is that
- * security's newest row and the deciding file neither may trim nor lists it (a file drops units only when it may trim).
+ * for each account (`decidingFiles`). A row from another file of that account counts only when it is that share's
+ * newest row and the deciding file neither may trim nor lists the share (a file drops units only when it may trim).
  * Every consumer of saved positions (fill-in, unit checks, Plan gaps) uses these, never every stored import's rows.
  */
-export function countingPositions<P extends HeldPosition>(positions: P[]): P[] {
-  return countWith(positions, filesByKind(positions));
-}
-
-function countWith<P extends HeldPosition>(positions: P[], files: Map<string, KindFile>): P[] {
+export function countingPositions<P extends HeldPosition>(positions: P[], files: Map<string, DecidingFile> = decidingFiles(positions)): P[] {
+  const acctKey = (p: HeldPosition) => `${p.memberId}|${normAccount(p.account)}`;
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
-  const fileKey = (p: HeldPosition) => `${acctKeyOf(p)}|${kindOf(p)}`;
-  // Per security and account, one holdings-file position at most: the newest (latest date, undated oldest; on a tie the
-  // last import), so several files listing the same security never fill it in twice.
+  // Per share and account, one holdings-file position at most: the newest (latest date, undated oldest; on a tie the
+  // last import), so several files listing the same share never fill it in twice.
   const newest = new Map<string, HeldPosition>();
   for (const p of positions) {
     if (!isHoldingsFile(p)) continue;
-    const k = `${acctKeyOf(p)}|${p.isin}`;
+    const k = `${acctKey(p)}|${p.isin}`;
     const b = newest.get(k);
     if (!b || (p.asOf ?? '') >= (b.asOf ?? '')) newest.set(k, p);
   }
   return positions.filter((p) => {
-    if (!isHoldingsFile(p)) return true;
-    const f = files.get(fileKey(p));
+    if (!isHoldingsFile(p)) return supersededBy(p, positions) === p && !fundRowGone(p, positions);
+    const f = files.get(acctKey(p));
     if (f?.positions.includes(p)) return true;
-    const onlyOne = newest.get(`${acctKeyOf(p)}|${p.isin}`) === p;
+    const onlyOne = newest.get(`${acctKey(p)}|${p.isin}`) === p;
     return onlyOne && (!f || (!f.canTrim && !f.positions.some((x) => x.isin === p.isin)));
   });
 }
@@ -175,48 +166,30 @@ export function effectiveTxnsWithNotes(
   // (its buy leg would count the units twice).
   let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${t.account ?? ''}`) && !(t.buyback && t.side === 'sell')));
 
-  const files = filesByKind(positions);
+  const files = decidingFiles(positions);
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
-  const counting = countWith(positions, files);
+  const counting = countingPositions(positions, files);
   // Holdings files fill in every row; other statements only rows with cost and long-term units.
   const fills = counting.filter((p) => p.qty > 0 && (isHoldingsFile(p) || (p.cost != null && p.ltQty != null)));
   const holdingKey = (memberId: string, isin: string, account?: string) => `${memberId}|${isin}|${normAccount(account)}`;
   const replaced = new Set(fills.map((p) => holdingKey(p.memberId, p.isin, p.account)));
-  const holdingsImports = new Set(positions.filter((p) => isHoldingsFile(p) && p.importId).map((p) => p.importId!));
-  const savedByHoldingsFile = (t: Txn) => [...holdingsImports].some((id) => t.id === `${t.memberId}|${t.isin}|opening|${id}`);
-  out = out.filter((t) => !(t.estimated && (replaced.has(holdingKey(t.memberId, t.isin, t.account)) || savedByHoldingsFile(t))));
+  // A guessed lot a holdings file's own share row saved goes: that row fills itself in. Its fund rows are a fund
+  // snapshot (`withSnapshots`), which keeps their saved lot, so a guessed lot saved for a fund row stays.
+  const savedByHoldingsRow = new Set(positions.filter((p) => isHoldingsFile(p) && p.importId).map((p) => `${p.memberId}|${p.isin}|opening|${p.importId}`));
+  out = out.filter((t) => !(t.estimated && (replaced.has(holdingKey(t.memberId, t.isin, t.account)) || savedByHoldingsRow.has(t.id))));
 
   const prices = new Map(securities.map((x) => [x.isin, x.price]));
   const added: Txn[] = [];
   const corporateActions: CorporateActionNote[] = [];
-  for (const p0 of fills) {
-    const p = withoutFolio(p0, out, asOf);
-    if (!p) continue;
+  for (const p of fills) {
     const r = fillIn(out, p, p.asOf ?? asOf, prices.get(p.isin));
     if (r.scaled) out = out.map((t) => r.scaled!.get(t) ?? t);
     added.push(...r.lots);
     if (r.corporateAction) corporateActions.push({ memberId: p.memberId, isin: p.isin, account: p.account ?? '', kind: r.corporateAction });
   }
   const filled = added.length ? [...out, ...added] : out;
-  const { left, trimmed, staleFiles } = unitsThatLeft(out, filled, files);
+  const { left, trimmed, staleFiles } = unitsThatLeft(out, filled.filter((t) => !isFundSnapshotGuess(t, positions)), files, positions);
   return { txns: withSnapshots(left.length ? [...filled, ...left] : filled, positions, asOf), trimmed, staleFiles, corporateActions };
-}
-
-/** Folio units (fund CAS) a member holds in a fund on `ref`, outside the holdings file's account. */
-function folioHeld(txns: Txn[], p: HeldPosition, ref: ISODate): Qty {
-  return Math.max(0, txns
-    .filter((t) => t.memberId === p.memberId && t.isin === p.isin && t.date <= ref && isFolio(t) && normAccount(t.account) !== normAccount(p.account))
-    .reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0));
-}
-
-/** A broker fund row less the folio units a fund CAS already explains (no long-term count: the file's is for both). */
-function withoutFolio(p: HeldPosition, txns: Txn[], asOf: ISODate): HeldPosition | undefined {
-  if (!isBrokerFund(p)) return p;
-  const folio = folioHeld(txns, p, p.asOf ?? asOf);
-  if (folio === 0) return p;
-  const qty = p.qty - folio;
-  if (qty <= 0) return undefined;
-  return { ...p, qty, ltQty: undefined, ...(p.cost != null ? { cost: prorate(p.cost, qty, p.qty) } : {}) };
 }
 
 /** A split or consolidation: the file's units are a whole multiple (or fraction) of the history's, at its cost within this. */
@@ -407,16 +380,12 @@ export const UNSETTLED_DAYS = 3;
  * settled into it (`UNSETTLED_DAYS`). `trades` are the imported transactions (to
  * find the account's last trade), `held` the same plus the units filled in from holdings files.
  */
-function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, KindFile>) {
+function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFile>, positions: HeldPosition[]) {
   const left: Txn[] = [];
   const trimmed: TrimNote[] = [];
   const staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }> = [];
-  for (const f of files.values()) {
+  for (const [k, f] of files) {
     if (!f.canTrim) continue;
-    const k = f.acct;
-    // A fund file trims only funds; a share file leaves funds to the account's fund file when it has one.
-    const fundFile = files.has(`${k}|fund`);
-    const mineToTrim = (isin: string) => (f.kind === 'fund' ? isin.startsWith('INF') : !(fundFile && isin.startsWith('INF')));
     const memberId = f.positions[0]!.memberId;
     const account = f.positions[0]!.account ?? '';
     const inAccount = (t: Txn) => `${t.memberId}|${normAccount(t.account)}` === k;
@@ -444,9 +413,10 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, KindFile>)
       recent.set(k, (recent.get(k) ?? 0) + t.qty);
     }
     const isins: string[] = [];
+    // The file's fund rows list units too (an ETF bought on the exchange is one): units beyond them left the account.
+    const fileFunds = positions.filter((p) => isHoldingsFileFund(p.source, p.isin) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === f.importId);
     for (const [isin, byLabel] of units) {
-      if (!mineToTrim(isin)) continue;
-      const listed = f.positions.filter((p) => p.isin === isin).reduce((a, p) => a + (isBrokerFund(p) ? Math.max(0, p.qty - folioHeld(trades, p, f.asOf)) : p.qty), 0);
+      const listed = [...f.positions, ...fileFunds].filter((p) => p.isin === isin).reduce((a, p) => a + p.qty, 0);
       // Per label: the ledger keeps one queue each, so a label with more sold than bought holds nothing to net off.
       let extra = [...byLabel.values()].reduce((a, u) => a + Math.max(0, u.qty), 0) - listed;
       if (extra <= 0) continue;
@@ -472,13 +442,26 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, KindFile>)
 // Shares (INE…) saved from a combined CAS before its demat rows were marked are demat rows too: a fund folio holds no shares.
 const isDematSnapshot = (p: HeldPosition) => p.source.startsWith('Demat CAS') || (p.source.startsWith('Combined CAS') && p.isin.startsWith('INE'));
 /** A platform's fund statement (Angel One) lists units held in folios; the fund CAS's folio purchases explain them. */
-// Broker holdings files' fund rows are holdings-file rows (filled in less the folio units, `withoutFolio`), not snapshots.
-const LEGACY_ANGEL_FUNDS = 'Angel One fund holdings';
-const isFundSnapshot = (p: HeldPosition) => p.source.startsWith(LEGACY_ANGEL_FUNDS);
+// A broker holdings file's fund rows (`Broker holdings · …`) are such a snapshot too: never the broker account's units.
+const isFundSnapshot = (p: HeldPosition) =>
+  p.source.startsWith('Angel One fund holdings') || (p.source.startsWith(HOLDINGS_FILE_PREFIX) && p.isin.startsWith('INF'));
 const isSnapshot = (p: HeldPosition) => isDematSnapshot(p) || isFundSnapshot(p);
 const SNAPSHOT_ACCOUNT = 'Demat (CAS)';
 /** Units in a fund folio (from a fund CAS): a demat CAS never lists them, so they explain none of its units. */
 const isFolio = (t: Txn) => t.source.startsWith('Mutual fund CAS') || t.source.startsWith('Combined CAS');
+/** A broker holdings file's fund row also lists the units its own account's trades hold (an ETF, a fund bought there). */
+const inFileAccount = (p: HeldPosition, t: Txn) => isHoldingsFileFund(p.source, p.isin) && !t.estimated && normAccount(t.account) === normAccount(p.account);
+/** A guessed lot saved for a fund snapshot row: `withSnapshots` sizes it, so the account trim never counts it. */
+const isFundSnapshotGuess = (t: Txn, positions: HeldPosition[]) => !!t.estimated && t.id.includes('|opening|')
+  && positions.some((p) => isFundSnapshot(p) && p.memberId === t.memberId && p.isin === t.isin);
+
+/** A guessed lot for a broker file's fund row that saved none (its import came after the account's trades, or its own
+ * import was removed): dated the day before the file, at the row's cost or else its value. */
+function guessedLot(p: HeldPosition, ref: ISODate): Txn | undefined {
+  const amount = p.cost;
+  if (amount == null) return undefined;
+  return { id: `${p.memberId}|${p.isin}|opening|${p.importId ?? ''}`, memberId: p.memberId, isin: p.isin, date: addDays(ref, -1), side: 'buy', qty: p.qty, amount, source: p.source, account: p.account ?? '', estimated: true, ...(p.importId ? { importId: p.importId } : {}) };
+}
 
 /**
  * Units a demat CAS shows that no other account explains on the statement's date. Its guessed lots saved at import
@@ -486,11 +469,18 @@ const isFolio = (t: Txn) => t.source.startsWith('Mutual fund CAS') || t.source.s
  * difference. Everything else held then counts: trades, holdings-file lots, other files' guessed lots.
  */
 function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate): Txn[] {
-  const snaps = positions.filter((p) => isSnapshot(p) && p.qty > 0);
-  if (!snaps.length) return txns;
-  const snapOf = (t: Txn) => (t.estimated && t.id.includes('|opening|')
-    ? snaps.find((p) => p.memberId === t.memberId && p.isin === t.isin && ((t.account ?? '') === (p.account || SNAPSHOT_ACCOUNT) || t.id.endsWith(`|opening|${p.importId}`)))
-    : undefined);
+  const all = positions.filter((p) => isSnapshot(p) && p.qty > 0);
+  if (!all.length) return txns;
+  // A guessed lot of a replaced fund row belongs to the row that replaced it (`supersededBy`): one lot, never two.
+  // Broker files' fund rows first: a demat CAS on or after such a file counts the units the file explains (below).
+  const snaps = all.filter((p) => supersededBy(p, positions) === p && !fundRowGone(p, positions))
+    .sort((a, b) => Number(isDematSnapshot(a)) - Number(isDematSnapshot(b)));
+  const matches = (t: Txn) => (p: HeldPosition) => p.memberId === t.memberId && p.isin === t.isin && ((t.account ?? '') === (p.account || SNAPSHOT_ACCOUNT) || t.id.endsWith(`|opening|${p.importId}`));
+  const snapOf = (t: Txn) => {
+    if (!t.estimated || !t.id.includes('|opening|')) return undefined;
+    const own = snaps.find(matches(t)) ?? all.find(matches(t));
+    return own && supersededBy(own, positions);
+  };
   const saved = new Map<HeldPosition, Txn>();
   const rest: Txn[] = [];
   for (const t of txns) {
@@ -499,17 +489,26 @@ function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate): T
     if (!saved.has(p) || t.id.endsWith(`|opening|${p.importId}`)) saved.set(p, t);
   }
   const added: Txn[] = [];
+  const fileUnits: Array<{ p: HeldPosition; qty: Qty }> = [];
   for (const p of snaps) {
     const ref = p.asOf ?? asOf;
     const explained = rest
-      .filter((t) => t.memberId === p.memberId && t.isin === p.isin && t.date <= ref && (isDematSnapshot(p) ? !isFolio(t) : isFolio(t)))
-      .reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0);
+      .filter((t) => t.memberId === p.memberId && t.isin === p.isin && t.date <= ref && (isDematSnapshot(p) ? !isFolio(t) : isFolio(t) || inFileAccount(p, t)))
+      .reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0)
+      // A demat CAS lists the units a broker file dated on or before it shows beyond that account's trades.
+      + (isDematSnapshot(p) ? fileUnits.filter((f) => f.p.memberId === p.memberId && f.p.isin === p.isin && (f.p.asOf ?? asOf) <= ref).reduce((a, f) => a + f.qty, 0) : 0);
     const keep = p.qty - Math.max(0, explained);
-    const lot = saved.get(p);
-    // Angel's old fund statement gives way to its holdings workbook, which lists the same funds.
-    const superseded = isFundSnapshot(p) && positions.some((x) => x.memberId === p.memberId && x.isin === p.isin && x.source === `${HOLDINGS_FILE_PREFIX}Angel One`);
-    if (keep <= 0 || !lot || superseded) continue;
-    added.push({ ...lot, qty: keep, amount: Math.round((lot.amount * keep) / lot.qty) });
+    if (keep <= 0) continue;
+    const lot = saved.get(p) ?? (isHoldingsFileFund(p.source, p.isin) ? guessedLot(p, ref) : undefined);
+    if (!lot) continue;
+    // Units beyond a broker account's trades were bought before them: dated first, they come first in first in, first
+    // out, so no move is sized on the dated units behind them.
+    const firstTrade = isHoldingsFileFund(p.source, p.isin)
+      ? rest.filter((t) => t.memberId === p.memberId && t.isin === p.isin && !t.estimated && normAccount(t.account) === normAccount(p.account)).reduce<ISODate | undefined>((a, t) => (!a || t.date < a ? t.date : a), undefined)
+      : undefined;
+    const date = firstTrade && firstTrade <= lot.date ? addDays(firstTrade, -1) : lot.date;
+    if (isHoldingsFileFund(p.source, p.isin)) fileUnits.push({ p, qty: keep });
+    added.push({ ...lot, date, qty: keep, amount: Math.round((lot.amount * keep) / lot.qty) });
   }
   return added.length ? [...rest, ...added] : rest;
 }

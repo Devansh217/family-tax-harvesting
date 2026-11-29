@@ -575,7 +575,49 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     });
   });
 
-  describe('fund rows as holdings-file rows (guardrail review of #81, round 2)', () => {
+  describe('fund rows stay a fund snapshot (guardrail review of #81, round 4)', () => {
+    const ETF = 'INF000E01ET1';
+    const FUND = 'INF000A01AB1';
+    const SHARE = 'INE000A01011';
+    const etfRow = (units: number, price = 300_00) => ({ isin: ETF, name: 'EXAMPLE NIFTY ETF', price, priceDate: '2026-11-22', qty: units * QTY_SCALE, cost: units * 200_00 });
+    const sharesOnly = { ...angel, prices: [angel.prices[0]!] };
+    const fundsOnly = (skipped = 0) => ({ ...angel, skipped, prices: [angel.prices[2]!] });
+    const held = (s: AppState, isin: string) => fam(s).members[0]!.holdings.find((h) => h.isin === isin)?.lots.reduce((a, l) => a + l.qty, 0) ?? 0;
+
+    it('a share file trims ETF units no file lists, whatever fund file the account has', () => {
+      for (const funds of [fundsOnly(), fundsOnly(1)]) {
+        const tb = at(withMember(), 'tb.xlsx', oldBuy(ETF, 200));
+        expect(held(at(at(tb, 's.xlsx', sharesOnly), 'f.xlsx', funds), ETF)).toBe(0);
+        expect(held(at(at(tb, 'f.xlsx', funds), 's.xlsx', sharesOnly), ETF)).toBe(0);
+      }
+    });
+
+    it('a share export listing an ETF and a separate fund export both count, in either order', () => {
+      const shares = { ...angel, prices: [angel.prices[0]!, etfRow(100)] };
+      for (const base of [withMember(), at(withMember(), 'tb.xlsx', oldBuy(ETF, 100))]) {
+        for (const s of [at(at(base, 's.xlsx', shares), 'f.xlsx', fundsOnly()), at(at(base, 'f.xlsx', fundsOnly()), 's.xlsx', shares)]) {
+          expect(held(s, ETF)).toBe(100 * QTY_SCALE);
+          expect(held(s, FUND)).toBe(100 * QTY_SCALE);
+          expect(held(s, SHARE)).toBe(500 * QTY_SCALE);
+        }
+      }
+    });
+
+    it('a fund row keeps the buy date entered at import', () => {
+      const lot = fam(at(withMember(), 'f.xlsx', fundsOnly())).members[0]!.holdings.find((h) => h.isin === FUND)!.lots[0]!;
+      expect(lot.date).toBe('2025-11-22');
+    });
+
+    it('units a workbook lists beyond a tradebook come first, so no move is sized on the dated units behind them', () => {
+      const workbook = { ...angel, prices: [angel.prices[0]!, etfRow(100, 2000_00)] };
+      for (const s of [at(at(withMember(), 'tb.xlsx', oldBuy(ETF, 60)), 'h.xlsx', workbook), at(at(withMember(), 'h.xlsx', workbook), 'tb.xlsx', oldBuy(ETF, 60))]) {
+        expect(held(s, ETF)).toBe(100 * QTY_SCALE);
+        expect(fam(s).moves.filter((m) => m.isin === ETF)).toEqual([]);
+      }
+    });
+  });
+
+  describe('fund rows of a broker workbook (guardrail review of #81, round 2)', () => {
     const ETF = 'INF000E01ET1';
     const FUND = 'INF000A01AB1';
     const etf = (units: number, date = '2026-11-22') => ({ ...angel, prices: [angel.prices[0]!, { isin: ETF, name: 'EXAMPLE NIFTY ETF', price: 300_00, priceDate: date, qty: units * QTY_SCALE, cost: units * 200_00 }] });
