@@ -1,12 +1,14 @@
 # Questions for a CA and a lawyer
 
-Drafted 15 Nov 2026 from the open questions in the research notes (`docs/research/`). Two sheets, ready to send: one for a chartered accountant (tax), one for a lawyer (SEBI, IRDAI, data protection, consumer law). Within each sheet, questions are ranked by what they block first. Each says what the app does today, so a "yes, that's right" is a useful answer.
+Drafted 15 Nov 2026 from the open questions in the research notes (`docs/research/`); questions 21 to 39 and Sheet C added 28 and 29 Nov 2026. Three sheets, ready to send: one for a chartered accountant (tax), one for a lawyer (SEBI, IRDAI, data protection, consumer law), and two support tickets for the brokers. Within each sheet, the first sections are ranked by what they block; later additions follow, and Sheet A opens with the one to ask first. Each says what the app does today, so a "yes, that's right" is a useful answer.
 
 All tax questions are for **FY 2026-27 under the Income-tax Act 2025, as amended by the Finance Act 2026**.
 
 ---
 
 ## Sheet A: for a chartered accountant
+
+**Ask first:** question 39 (marginal relief above ₹12 L). The app may show too little tax today for a new-regime member just over ₹12 L who has capital gains, and the fix (#49) waits on the answer. Then questions 1 to 3.
 
 ### Blocks the beta (the engine's tax maths depends on it)
 
@@ -46,8 +48,31 @@ Question 5 above is partly answered there from the Act's text: unlisted non-equi
 23. **Arbitrage positions.** For the 65% test in s.198(8), do shares held against short futures count in full?
 24. **SID says equity, average says not.** If a balanced advantage or multi asset fund's SID says "equity oriented" but its annual average falls under 65%, which treatment applies to the investor, and who bears the error?
 25. **Gold FoF bought in 2024.** A gold FoF unit bought in June 2024 and sold in December 2026: deemed short-term under s.76, or long-term after 24 months under s.2(101)? In other words, is specified-fund status tested at transfer under the 2025 wording?
-26. **Conservative hybrid with gold.** A conservative hybrid holding 70% debt, 10% gold and 20% equity: specified mutual fund or not?
+26. **Conservative hybrid with gold.** SEBI's circular of 26 Feb 2026 requires 75-90% debt in a conservative hybrid, and lets the rest include gold and silver ETFs. Is such a fund always a specified mutual fund under s.76(5)(b), even with 10% gold, and what if it drifts below 65% debt for part of the year? *App today:* conservative hybrids are slab-taxed (specified MF).
 27. **STT on an equity FoF.** Is STT charged when an equity FoF unit is redeemed, as s.198 needs for the 12.5% rate?
+
+### Lot dates, transfers and corporate actions (from `2026-11-22-lot-dating-transfers.md` §5)
+
+28. **Gift shown as a sale in the broker report.** Zerodha shows a Console gift as an exit at the transfer-day closing price in the giver's Tax P&L. When filing, should the giver leave that line out? Is there any risk if the AIS shows the transfer? *App plan:* flag it and leave it out of booked gains once the user confirms it was a gift.
+29. **Sales with no purchase date.** For a sale whose purchase date can't be found, is there an accepted way to classify it for filing? *App today:* for planning, it counts a guessed-date gain as long-term and a guessed-date loss as short-term or not at all. Is that the safe reading?
+30. **Moving shares between one's own demat accounts.** Does the receiving account's FIFO queue place the shares at the credit date, while they keep the original purchase date and cost (as CBDT Circular 768 does for depository transfers)? Which section of the 2025 Act or which circular says so?
+31. **Choosing lots through a second demat.** Is keeping lots in two demat accounts on purpose, to choose which lots a sale uses, acceptable planning, or a sham risk?
+32. **Splits and consolidations.** Under the 2025 Act, does the holding period of the new shares run from the original shares' purchase date? s.90(9)(d) covers cost; we found no text on the period.
+33. **Buybacks from 1 Apr 2026.** Confirm the Finance Act 2026 section, that a non-promoter's gain is the payout less cost at 12.5% or 20%, and the holding period used. How is a buyback accepted in March 2026 and paid in April 2026 treated? *App today:* buyback exits from 1 Apr 2026 are capital gains; from 1 Oct 2024 to 31 Mar 2026 they were dividend.
+34. **IPO shares.** For the 12-month test, does the holding start on the allotment date or the demat credit date?
+35. **Section text check.** Confirm against the official 2025 Act the clause letters taken from reproductions: s.70(1)(b) gift, the demerger clause of s.70(1), s.2(101)(c) previous owner and free allotment, s.90(6)(d) bonus at nil cost, s.90(7) grandfathering, s.73(1) Table Sl. 1, 14 and 15.
+36. **Bonus and dividend stripping** (also in question 19): the new-Act section for old s.94(7) and (8), now needed for bonus lots.
+
+### Family placement (A1: "where to put new money" across members)
+
+Question 7 now also covers mutual fund **units**: does the receiver keep the giver's cost and purchase date for gifted units under the 2025 Act, as for shares?
+
+37. **A yearly cash gift that a parent invests.** A child gifts a parent cash by bank transfer every year, and the parent runs a SIP in their own folio. Is a repeated, planned gift of this kind open to a "substance" or sham challenge that a one-off gift (question 11) is not?
+38. **HUF money.** Can money held by an HUF be placed with individual members (as a gift, a partition or otherwise) without the income coming back to the HUF? *App today:* never suggests moving HUF money to a member.
+
+### The ₹12 L line (C1d #49)
+
+39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today:* the relief caps **all** tax, including on gains. So a member with ₹2 L of other income and about ₹10 L of long-term gains pays about ₹10,000 at ₹12.1 L total, but the full 12.5% on gains above the exemption at ₹11.9 L. If the answer is no, the app's tax for that band is too low.
 
 ---
 
@@ -72,6 +97,18 @@ Context to give them: a free, invite-only app for family and friends this year, 
 10. **Loans.** Do RBI's digital lending rules affect an app that only compares prepaying a loan with investing, and never routes users to a lender?
 11. **AI disclosure (IA Reg 18(9)):** what must be disclosed when suggestions are computed by software and some explanations use an AI model?
 12. **Plan buddy (later):** is showing one member's plan to another family member a third-party data share under DPDP and IA confidentiality, even with that member's consent?
+
+---
+
+## Sheet C: support tickets for the brokers
+
+Not for a CA. Ready to send from the founder's own account; no client data needs to go in them.
+
+**Zerodha (Console support).**
+> In Console's Tax P&L and holdings, a lot whose buy price was never updated shows "N/A" as the buy average. How does such a lot count in "Quantity Long Term"? Is it treated as long-term, short-term, or left out until the purchase details are updated?
+
+**Angel One (support).**
+> In the holdings report, how are "LTCG Quantity" and "STCG Quantity" worked out? For shares transferred in from another demat, are they dated on the credit date or the original purchase date? Can a customer update the purchase date and price for transferred-in shares, and where?
 
 ---
 
