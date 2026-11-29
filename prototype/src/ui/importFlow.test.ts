@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { computeFamily } from '../engine/family';
 import { FY_2026_27 as R } from '../engine/rules';
 import { QTY_SCALE } from '../engine/types';
-import { emptyState, type AppState } from '../store';
+import { withFunds } from '../engine/market';
+import { readHoldings } from '../parsers/holdings';
+import type { CellSheet } from '../parsers/soldLots';
+import { applyImport, emptyState, type AppState } from '../store';
 import { importAndDetect } from './importFlow';
 import { planView } from './plan';
 
@@ -40,5 +43,45 @@ describe('import → detect → Plan (m6)', () => {
     expect(plan.done[0]!.move).toMatchObject({ id: move.id, memberId: 'a', kind: 'harvest_gain', name: move.name });
     expect(plan.gainDone).toBe(rs(1_00_000));
     expect(plan.gainTotal).toBe(rs(1_00_000));
+  });
+});
+
+describe('direct vs regular from the ISIN (B4)', () => {
+  // Made-up fund row in Angel One's fund holdings layout: a bare fund name, no plan.
+  const sheet: CellSheet = { sheet: 'Fund Holdings', rows: [
+    ['Angel One'], ['Client ID', 'X000000'], ['Holdings as on 20/11/2026'],
+    ['Fund Name', 'ISIN', 'Category', 'Sub Category', 'Folio No', 'Source', 'Units', 'Invested Value', 'Value as on 20/11/2026', 'Average NAV', 'NAV as on 20/11/2026', 'Unrealized P&L', 'Unrealized P&L %'],
+    ['Example Flexi Cap Fund', 'INF000A01RG1', 'Equity', 'Flexi Cap Fund', '1', 'Angel One', '1000', '100000', '180000', '100', '180', '80000', '80'],
+  ] };
+  const funds = { date: '2026-11-27', funds: {
+    INF000A01RG1: { n: 'Example Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund', p: 'r' as const, o: 'growth' },
+    INF000A01DG1: { n: 'Example Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund', p: 'd' as const, o: 'growth' },
+  } };
+  const member = { id: 'a', name: 'Asha', relation: 'self' as const, age: 40, regime: 'new' as const, income: [{ kind: 'other' as const, amount: rs(20_00_000), from: 'manual' as const }] };
+
+  it('a regular-plan ISIN from an Angel holdings file gets a switch_direct move with its direct twin', () => {
+    const read = readHoldings([sheet]);
+    if (read.confidence !== 'high') throw new Error('holdings not read');
+    let s: AppState = { ...emptyState(), members: [member] };
+    // A fund tradebook dates the units (bought in 2023, so long-term).
+    s = { ...s, txns: [{ id: 'b1', memberId: 'a', isin: 'INF000A01RG1', date: '2023-01-02', side: 'buy', qty: q(1000), amount: rs(1_00_000), source: 't', importId: 'i0', account: '' }] };
+    s = applyImport(s, 'a', 'holdings.xlsx', read.result, {});
+    const securities = withFunds(s.securities, funds, {});
+    expect(securities.find((x) => x.isin === 'INF000A01RG1')).toMatchObject({ plan: 'regular', taxType: 'equity' });
+    const fam = computeFamily({ ...s, securities, funds: funds.funds }, '2026-11-29', R);
+    expect(fam.moves.find((m) => m.kind === 'switch_direct')).toMatchObject({ isin: 'INF000A01RG1', toIsin: 'INF000A01DG1' });
+    // Without the funds file the plan is unknown, so no switch is suggested.
+    expect(computeFamily(s, '2026-11-29', R).moves.some((m) => m.kind === 'switch_direct')).toBe(false);
+  });
+
+  it('a fund AMFI lists with no plan never gets a switch move', () => {
+    const read = readHoldings([sheet]);
+    if (read.confidence !== 'high') throw new Error('holdings not read');
+    let s: AppState = { ...emptyState(), members: [member] };
+    s = { ...s, txns: [{ id: 'b1', memberId: 'a', isin: 'INF000A01RG1', date: '2023-01-02', side: 'buy', qty: q(1000), amount: rs(1_00_000), source: 't', importId: 'i0', account: '' }] };
+    s = applyImport(s, 'a', 'holdings.xlsx', read.result, {});
+    const legacy = { date: '2026-11-27', funds: { INF000A01RG1: { n: 'Example Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund' }, INF000A01DG1: funds.funds.INF000A01DG1 } };
+    const fam = computeFamily({ ...s, securities: withFunds(s.securities, legacy, {}), funds: legacy.funds }, '2026-11-29', R);
+    expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(false);
   });
 });

@@ -51,7 +51,7 @@ describe('price files', () => {
       '135763;INF846K01WS2;INF846K01WQ6;X Conservative Hybrid;Direct Plan;IDCW Option;28.6857;13-Nov-2026',
     ].join('\n');
     const f = parseAmfiFunds(text);
-    expect(f['INF879O01027']).toEqual({ n: 'Parag Parikh Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund' });
+    expect(f['INF879O01027']).toEqual({ n: 'Parag Parikh Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund', p: 'd', o: 'growth' });
     expect(f['INF846K01WS2']?.c).toBe('Hybrid Schemes - Conservative Hybrid Fund');
     expect(f['INF846K01WQ6']?.c).toBe('Hybrid Schemes - Conservative Hybrid Fund');
   });
@@ -105,5 +105,54 @@ describe('share names: ambiguous names are left out', () => {
     expect(r.bySymbol).not.toHaveProperty('XYZPP');
     expect(r.byName).toMatchObject({ SOLOINDUSTRIESLTD: 'INE777A01011', TATAMOTORSPASSENGERVEHICLESLTD: 'INE155A01022' });
     expect(r.bySymbol).toMatchObject({ ABC: 'INE001A01011', ABCDVR: 'INE001A01029' });
+  });
+});
+
+describe('funds file: plan and option per ISIN (B4)', () => {
+  const HEADER = 'Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date';
+  const text = [
+    HEADER,
+    'Open Ended Schemes(Equity Scheme - Flexi Cap Fund)',
+    '1;INF000A01RG1;-;Example Flexi Cap Fund;Regular Plan;Growth Option;30.1;27-Nov-2026',
+    '2;INF000A01DG1;-;Example Flexi Cap Fund;Direct Plan;Growth;31.2;27-Nov-2026',
+    '3;INF000A01RP1;INF000A01RR1;Example Flexi Cap Fund;Regular Plan;IDCW (Income Distribution CUM Capital Withdrawal);12.0;27-Nov-2026',
+    '4;INF000A01LG1;-;Example Flexi Cap Fund;;;10.0;27-Nov-2026',
+  ].join('\n');
+
+  it('keeps the plan as d or r and a plain option key, and leaves an empty plan out', () => {
+    const f = parseAmfiFunds(text);
+    expect(f['INF000A01RG1']).toEqual({ n: 'Example Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund', p: 'r', o: 'growth' });
+    expect(f['INF000A01DG1']).toMatchObject({ p: 'd', o: 'growth' });
+    expect(f['INF000A01RP1']).toMatchObject({ p: 'r', o: 'idcw' });
+    expect(f['INF000A01RR1']).toMatchObject({ p: 'r', o: 'idcw reinvest' });
+    expect(f['INF000A01LG1']).toEqual({ n: 'Example Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund' });
+  });
+
+  it('an old file with no Plan column gives no plan', () => {
+    const old = [
+      'Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Net Asset Value;Date',
+      'Open Ended Schemes(Equity Scheme - Flexi Cap Fund)',
+      '1;INF000A01RG1;-;Example Flexi Cap Fund - Regular Plan - Growth;30.1;27-Nov-2026',
+    ].join('\n');
+    expect(parseAmfiFunds(old)['INF000A01RG1']).toEqual({ n: 'Example Flexi Cap Fund - Regular Plan - Growth', c: 'Equity Scheme - Flexi Cap Fund' });
+  });
+
+  it('withFunds sets the plan from the funds file for every reader; AMFI wins over a reader; no plan keeps the reader’s', () => {
+    const file = { date: '2026-11-27', funds: {
+      R: { n: 'F', c: 'Equity Scheme - Flexi Cap Fund', p: 'r' as const, o: 'idcw' },
+      D: { n: 'F', c: 'Equity Scheme - Flexi Cap Fund', p: 'd' as const, o: 'growth' },
+      U: { n: 'F', c: 'Equity Scheme - Flexi Cap Fund' },
+    } };
+    const out = withFunds([
+      { isin: 'R', name: 'F', taxType: 'check', listed: false },
+      { isin: 'D', name: 'F', taxType: 'check', listed: false, plan: 'regular', option: 'growth', distributor: 'ARN-1' },
+      { isin: 'U', name: 'F', taxType: 'check', listed: false, plan: 'regular' },
+      { isin: 'X', name: 'F', taxType: 'check', listed: false },
+    ], file, {});
+    expect(out[0]).toMatchObject({ plan: 'regular', option: 'idcw' });
+    expect(out[1]).toMatchObject({ plan: 'direct', option: 'growth' });
+    expect(out[1]!.distributor).toBeUndefined();
+    expect(out[2]).toMatchObject({ plan: 'regular' });
+    expect(out[3]!.plan).toBeUndefined();
   });
 });
