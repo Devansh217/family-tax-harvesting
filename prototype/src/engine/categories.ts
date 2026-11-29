@@ -60,8 +60,9 @@ export const isElssFund = (sec: { category?: string; name?: string }): boolean =
 
 /**
  * A close-ended or interval scheme: by AMFI's heading (`closedEnded`, from funds.json), or by its name when AMFI no
- * longer lists it (a matured or older series read from a CAS). Its units cannot be bought on any day, so it never gets
- * a switch to its direct plan. A wrong match only drops a move; it never adds one.
+ * longer lists it (a matured or older series read from a CAS). Its units cannot be bought again on any day, so it never
+ * gets a move that sells and buys back: a switch to its direct plan, a gain harvest or a gift. A loss sale still can,
+ * since it needs no buy-back. A wrong match only drops a move; it never adds one.
  */
 const CLOSED_NAME = /\b(fixed\s+(maturity|term|horizon|tenure)|fmp|ftif|interval\s+(fund|plan)|capital\s+protection|close[ds]?[\s-]*ended)\b/i;
 export const isClosedScheme = (sec: { closedEnded?: boolean; name?: string }): boolean =>
