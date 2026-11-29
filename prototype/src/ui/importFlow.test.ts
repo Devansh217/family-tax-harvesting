@@ -106,6 +106,14 @@ describe('direct vs regular from the ISIN (B4)', () => {
       expect(c.taxIfShortTerm).toBeGreaterThan(Math.round(rs(80_000) * 0.2 * 1.04));
     });
 
+        it('after 31 March, before the rules move on, the card still shows the tax (the sale is dated in the tax year, like moves)', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const s = applyImport({ ...emptyState(), members: [member] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      const c = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2027-04-02', R).undatedSwitches[0]!;
+      expect(c.taxIfShortTerm).toBeGreaterThan(0);
+    });
+
         it('a dated fund gets the move and no card', () => {
       const read = readHoldings([sheet]);
       if (read.confidence !== 'high') throw new Error('holdings not read');

@@ -926,7 +926,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         // The tax both ways through the one tax function: on top of booked, planned and this member's moves, after the
         // tax-free room they leave, with the rebate and the ₹12 L line counted. Each card is worked out on its own.
         const taxAs = (term: 'lt' | 'st') => Math.max(0, gain) === 0 ? 0 : Math.max(0, summaryWith(v, [{
-          memberId: v.member.id, isin: h.isin, account, buyDate: rules.start, sellDate: asOf, qty, proceeds: value, cost: value - gain, gain, term, taxType: 'equity',
+          memberId: v.member.id, isin: h.isin, account, buyDate: rules.start, sellDate: saleDay, qty, proceeds: value, cost: value - gain, gain, term, taxType: 'equity',
         }]).tax - summaryWith(v, []).tax);
         undatedSwitches.push({
           memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, gain, feeSavedPerYear: fee,
