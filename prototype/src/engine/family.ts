@@ -205,6 +205,16 @@ export const isMarked = (m: Move) => !!(m.oldData || m.roomMayBeSmaller);
 export const taxFreeGainOf = (m: Move): Paise =>
   m.kind === 'harvest_gain' || m.kind === 'gift' ? m.gain : m.kind === 'switch_direct' ? m.taxFreeGain ?? 0 : 0;
 
+/**
+ * A regular-plan equity fund whose units have only guessed buy dates, so it gets no switch move ("Known lots only").
+ * The fee saving needs no dates; the tax is shown both ways, as if all the units were long-term (no tax-free room
+ * used) and as if all were short-term. Never dated, never detected as done, never in the season's figures.
+ */
+export interface UndatedSwitch {
+  memberId: string; isin: string; name: string; account: string; toIsin?: string;
+  qty: Qty; value: Paise; gain: Paise; feeSavedPerYear: Paise; taxIfLongTerm: Paise; taxIfShortTerm: Paise;
+}
+
 export interface HoldingsNotes {
   trimmed: TrimNote[];
   staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>;
@@ -239,6 +249,8 @@ export interface FamilyView {
   oldAccounts: Array<{ memberId: string; account: string; newest: ISODate }>;
   /** Each member whose room a move uses while that room rests on old data (`roomMayBeSmaller`), in move order. */
   oldRoom: Array<{ memberId: string; since: ISODate }>;
+  /** Regular-plan funds with guessed buy dates: a switch to direct shown with the tax both ways, never a move (#82). */
+  undatedSwitches: UndatedSwitch[];
   /** The saved positions that count (`countingPositions`): older holdings files of an account with a newer one left out. */
   positions: HeldPosition[];
   /** The date of the oldest tradebook trade, per `${memberId}|${normAccount(account)}`. */
@@ -895,11 +907,33 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (!m.noRoom && m.roomMayBeSmaller && !oldRoom.some((o) => o.memberId === memberId)) oldRoom.push({ memberId, since: m.roomMayBeSmaller });
   }
 
+  const undatedSwitches: UndatedSwitch[] = [];
+  for (const v of views) {
+    for (const h of v.holdings) {
+      const sec = secs.get(h.isin)!;
+      if (h.price == null || sec.taxType !== 'equity' || !isRegular(sec) || needSoon(v.member.id, h.isin) || terGapFor(sec.category, sec.name) <= 0.1) continue;
+      for (const { account, lots } of queues(ledger, v.member.id, h.isin)) {
+        const guessed = lots.filter((l) => l.estimated);
+        const qty = guessed.reduce((a, l) => a + l.qty, 0);
+        if (qty === 0) continue;
+        const value = valueOf(sec, qty);
+        const fee = feeSaved(sec, value);
+        if (fee < MIN_NET_SAVING) continue;
+        const gain = value - guessed.reduce((a, l) => a + l.cost, 0);
+        undatedSwitches.push({
+          memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, gain, feeSavedPerYear: fee,
+          taxIfLongTerm: Math.round(Math.max(0, gain) * LT), taxIfShortTerm: Math.round(Math.max(0, gain) * ST),
+          ...(state.funds && directTwin(sec, state.funds) ? { toIsin: directTwin(sec, state.funds) } : {}),
+        });
+      }
+    }
+  }
+
   const sum = (f: (v: MemberView) => number) => views.reduce((a, v) => a + f(v), 0);
   const later = moves.filter(isLaterBenefit);
   const now = moves.filter((m) => !isLaterBenefit(m));
   return {
-    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, booked, plannedRealised, securities: secs,
+    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, undatedSwitches, positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, booked, plannedRealised, securities: secs,
     totals: {
       freeRoom: sum((v) => v.plan.room.free),
       bonusFree: sum((v) => v.plan.bonus.free),

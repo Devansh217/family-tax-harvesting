@@ -74,6 +74,44 @@ describe('direct vs regular from the ISIN (B4)', () => {
     expect(computeFamily(s, '2026-11-29', R).moves.some((m) => m.kind === 'switch_direct')).toBe(false);
   });
 
+  describe('a regular fund with guessed buy dates (#82)', () => {
+    const undated = (sheetRows = sheet) => {
+      const read = readHoldings([sheetRows]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const s = applyImport({ ...emptyState(), members: [member] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      return computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R);
+    };
+
+    it('gets no switch move, but a card with the fee saving and the tax both ways', () => {
+      const fam = undated();
+      expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(false);
+      expect(fam.undatedSwitches).toEqual([expect.objectContaining({ memberId: 'a', isin: 'INF000A01RG1', toIsin: 'INF000A01DG1', qty: q(1000), value: rs(1_80_000), gain: rs(80_000) })]);
+      const c = fam.undatedSwitches[0]!;
+      expect(c.feeSavedPerYear).toBe(rs(1_800)); // 1% of ₹1.8 lakh
+      expect(c.taxIfLongTerm).toBe(Math.round(rs(80_000) * 0.125 * 1.04)); // no tax-free room used
+      expect(c.taxIfShortTerm).toBe(Math.round(rs(80_000) * 0.2 * 1.04));
+      // The card never adds to the season's figures.
+      expect(fam.totals.taxFreeGains).toBe(0);
+      expect(fam.totals.laterSaving).toBe(0);
+    });
+
+    it('a dated fund gets the move and no card', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      let s: AppState = { ...emptyState(), members: [member] };
+      s = { ...s, txns: [{ id: 'b1', memberId: 'a', isin: 'INF000A01RG1', date: '2023-01-02', side: 'buy', qty: q(1000), amount: rs(1_00_000), source: 't', importId: 'i0', account: '' }] };
+      s = applyImport(s, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      const fam = computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R);
+      expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(true);
+      expect(fam.undatedSwitches).toEqual([]);
+    });
+
+    it('a direct-plan fund gets no card', () => {
+      const direct = { ...sheet, rows: sheet.rows.map((r) => r.map((c) => (c === 'INF000A01RG1' ? 'INF000A01DG1' : c))) };
+      expect(undated(direct).undatedSwitches).toEqual([]);
+    });
+  });
+
   it('a fund AMFI lists with no plan never gets a switch move', () => {
     const read = readHoldings([sheet]);
     if (read.confidence !== 'high') throw new Error('holdings not read');

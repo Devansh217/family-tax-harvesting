@@ -292,6 +292,25 @@ for (const size of SIZES) {
         await expect(page.getByText(/^Leaves out (1 move that rests|\d+ moves that rest) on old data\. See the plan\.$/)).toBeVisible();
       });
 
+      test('a regular fund with a guessed buy date shows the switch card with the tax both ways (#82)', async ({ page }) => {
+        // A made-up family: 1,000 units of a regular-plan equity fund at ₹180, cost ₹1,00,000, buy date guessed.
+        await restore(page, {
+          version: 1, isSample: false, ackGuidance: true,
+          members: [{ id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'other', amount: 20_00_000_00, from: 'manual' }] }],
+          securities: [{ isin: 'INF000A01RG1', name: 'Example Flexi Cap Fund', taxType: 'equity', listed: false, plan: 'regular', category: 'Equity Scheme - Flexi Cap Fund', price: 180_00 }],
+          txns: [{ id: 'a|INF000A01RG1|opening|i1', importId: 'i1', memberId: 'a', isin: 'INF000A01RG1', date: '2025-10-29', side: 'buy', qty: 1000_0000, amount: 1_00_000_00, source: 'Opening balance (estimated date)', account: 'Angel One', estimated: true }],
+          positions: [], done: {},
+        });
+        await open(page, 'plan');
+        const card = page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Switch to direct: buy dates needed' }) });
+        await expect(card).toBeVisible();
+        await expect(card.getByText('Tax on switching: about ₹10,400 if held over a year, about ₹16,640 if not', { exact: false })).toBeVisible();
+        await expect(card.getByText('saves about ₹1,800 a year in fees (estimate)', { exact: false })).toBeVisible();
+        await expect(card.getByRole('link', { name: 'Import the fund statement' })).toHaveAttribute('href', '#import-a');
+        await expect(card.getByRole('button')).toHaveCount(0); // nothing to tick or date
+        await page.screenshot({ path: test.info().outputPath('undated-switch.png'), fullPage: true });
+      });
+
       test('placement section shows a gift to a parent', async ({ page }) => {
         // Synthetic family: Gita (high income) runs a confirmed SIP in a debt fund; Pushpa (parent) has a low income;
         // Hari is Gita's spouse, so money given to him is clubbed back.

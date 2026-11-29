@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isLaterBenefit, taxFreeGainOf, type Move } from '../../engine/family';
+import { isLaterBenefit, taxFreeGainOf, type Move, type UndatedSwitch } from '../../engine/family';
 import { useApp } from '../app-context';
 import { datedRecord, statusRecord } from '../../engine/records';
 import { dateLabel, inr, inrShort, units, unitWord } from '../format';
@@ -9,7 +9,7 @@ import { Placement, placementTitle } from './Placement';
 import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
 import { buildIcs } from '../calendar';
 import { brokerOf } from '../warnings';
-import { cushionNudge, datePickerBounds, dateVerb, planGaps, planView, type PlanGap } from '../plan';
+import { cushionNudge, datePickerBounds, dateVerb, importHref, planGaps, planView, type PlanGap } from '../plan';
 
 export const movesNotDone = (moves: Move[], done: Record<string, boolean>) => moves.filter((m) => !done[m.id]);
 
@@ -136,6 +136,52 @@ export function MoveRow({ move }: { move: Move }) {
   );
 }
 
+/**
+ * Regular-plan funds whose buy dates are guessed (#82): the fee saving, and the tax on switching both ways. Not a move:
+ * nothing to tick or date, and nothing here counts in the season's figures.
+ */
+function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
+  const { state, nameOf, indexOf } = useApp();
+  if (list.length === 0) return null;
+  const fees = list.reduce((a, c) => a + c.feeSavedPerYear, 0);
+  return (
+    <section className="stack" aria-labelledby="undated-switch-h">
+      <div className="row-between"><h2 id="undated-switch-h">Switch to direct: buy dates needed</h2><span className="fig small muted">{inr(fees)} a year in fees</span></div>
+      <p className="small muted" style={{ marginTop: -6, maxWidth: '72ch' }}>
+        These regular-plan funds would cost less in the direct plan of the same fund. Their buy dates aren&rsquo;t clear, so the tax on switching isn&rsquo;t known: it is shown both ways. Import the fund transaction statement (the detailed CAS from CAMS, KFintech or MF Central) for an exact, tax-safe suggestion.
+      </p>
+      <div className="sheet">
+        {list.map((c) => {
+          const who = state.members.find((m) => m.id === c.memberId);
+          return (
+            <div key={`${c.memberId}|${c.isin}|${c.account}`} className="move">
+              <div className="grow stack" style={{ gap: 4 }}>
+                <p className="move-title">Switch {c.name} to the direct plan</p>
+                <p className="small muted row" style={{ gap: 6 }}>
+                  {who && <Avatar member={who} index={indexOf(who.id)} size="sm" />}
+                  <span>{nameOf(c.memberId)}{c.account ? ` · ${c.account}` : ''} · {units(c.qty)} {unitWord(c.isin, c.qty)} worth {inr(c.value)}</span>
+                </p>
+                <p className="tiny muted">
+                  {c.gain > 0
+                    ? `Tax on switching: about ${inr(c.taxIfLongTerm)} if held over a year, about ${inr(c.taxIfShortTerm)} if not`
+                    : 'No tax on switching: these units are not at a gain'}
+                  {' · '}saves about {inr(c.feeSavedPerYear)} a year in fees (estimate){c.toIsin ? '' : ' · find the direct plan at the fund house'}
+                </p>
+                <p className="tiny" style={{ color: 'var(--time)' }}>Units held under a year may also pay an exit load, often 1%. Check it in your fund statement.</p>
+                <p className="tiny"><a href={importHref(c.memberId)}>Import the fund statement</a></p>
+              </div>
+              <span className="stack" style={{ gap: 0, alignItems: 'flex-end', flex: 'none' }}>
+                <span className="fig" style={{ fontSize: 14 }}>{inr(c.feeSavedPerYear)}</span>
+                <span className="tiny muted">less in fees a year</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 /** What keeps the plan from being complete, each with the file or step that fixes it. */
 function PlanGaps({ gaps, empty }: { gaps: PlanGap[]; empty: boolean }) {
   if (gaps.length === 0) return null;
@@ -226,6 +272,7 @@ export function Plan() {
           </section>
         );
       })}
+      {!state.isSample && <UndatedSwitches list={fam.undatedSwitches} />}
       {done.length > 0 && (
         <section className="stack">
           <div className="row-between"><h2>Done this season</h2><span className="fig small muted">{done.length}</span></div>
