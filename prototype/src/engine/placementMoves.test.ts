@@ -387,6 +387,11 @@ describe('what happened to each confirmed SIP', () => {
     expect(s!.why).toBe('season_role');
   });
 
+  it('a holder with no income and no one to give to is not asked for it', () => {
+    const [s] = outcome({ members: [person('e', 'self', null), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s!.why).toBe('none');
+  });
+
   it('an HUF\'s SIP: placement never gifts from an HUF', () => {
     const huf: Member = { id: 'h', name: 'E HUF', type: 'huf', relation: 'other', age: 10, regime: 'new', hufMemberIds: ['e'], income: [] };
     const withIncome: Member = { ...huf, income: [{ kind: 'other', amount: rs(5_00_000), from: 'manual' }] };

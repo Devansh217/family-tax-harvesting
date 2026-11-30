@@ -255,8 +255,9 @@ function build(state: FamilyState, fam: FamilyView) {
   const clubbed = [...clubbedBy].filter((id) => !unclubbed.has(id));
   sipList.sort((a, b) => a.memberId.localeCompare(b.memberId) || a.isin.localeCompare(b.isin));
   // For each SIP holder: who they could give to that has no income entered yet.
+  const anyReceiver = new Set(members.filter((g) => members.some((m) => m.id !== g.id && canGift(g, m, members, asOf))).map((g) => g.id));
   const receiversMissing = new Map(members.map((g) => [g.id, members.filter((m) => m.id !== g.id && starts[m.id] == null && canGift(g, m, members, asOf)).map((m) => m.id).sort()]));
-  return { problem, info, sipGuesses, sipList, receiversMissing, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
+  return { problem, info, sipGuesses, sipList, receiversMissing, anyReceiver, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
 }
 
 /** The placement problem `computePlacement` solves: starts after this season, assets, members. Exported for tests. */
@@ -264,7 +265,7 @@ export const placementProblem = (state: FamilyState, fam: FamilyView): Placement
 
 /** Placement moves for the family, after this season's moves (spec 2026-11-24 §5.3 step 5). */
 export function computePlacement(state: FamilyState, fam: FamilyView): PlacementView {
-  const { problem, info, sipGuesses, sipList, receiversMissing, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
+  const { problem, info, sipGuesses, sipList, receiversMissing, anyReceiver, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
   const { asOf, rules } = fam;
   const result = problem.assets.some((a) => a.movable) ? solvePlacement(problem) : { placements: [] as Placement[] };
   const years = problem.years ?? PLACEMENT_YEARS;
@@ -369,7 +370,8 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
     if (s.exempt) why = 'not_taxed';
     else if (!s.known) why = 'unknown_type';
     else if (holder.type === 'huf') why = 'huf';
-    else if (problem.starts[s.memberId] == null) why = 'no_income';
+    // The holder's income is asked for only when there is someone they could give to, as the section's income link does.
+    else if (problem.starts[s.memberId] == null) why = anyReceiver.has(s.memberId) ? 'no_income' : 'none';
     // Each receiver's share is rounded to the paisa, so a rupee's tolerance tells all from part.
     else if (placedMonthly > 0) why = placedMonthly >= s.monthly - 100 ? 'placed' : 'part';
     else if (problem.fixedReceivers?.includes(s.memberId)) why = 'season_role';
