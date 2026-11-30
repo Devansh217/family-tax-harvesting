@@ -9,7 +9,7 @@ import { doneThisSeason, moveId, type MoveDraft } from './records';
 import { canGift, clubbing, isRelative } from './relations';
 import { normalIncomeOf } from './rules';
 import { activeSips, guessSips, type SipGuess } from './sips';
-import { QTY_SCALE, type ISODate, type Paise, type Qty, type Security } from './types';
+import { QTY_SCALE, type ISODate, type Member, type Paise, type Qty, type Security } from './types';
 
 /**
  * From the family to placement moves (spec 2026-11-24 §5): builds the placement problem from this season's view and
@@ -51,9 +51,11 @@ export interface SipOutcome {
   placedMonthly: Paise;
   toIds: string[];
   savingPerYear: Paise;
-  why: 'placed' | 'part' | 'not_taxed' | 'unknown_type' | 'huf' | 'no_income' | 'season_role' | 'none';
+  why: 'placed' | 'part' | 'not_taxed' | 'unknown_type' | 'huf' | 'no_income' | 'season_role' | 'receivers_gave' | 'none';
   /** For `no_income`: whose income is needed. Sorted. */
   needIncomeOf: string[];
+  /** For `receivers_gave`: the holder's possible receivers who gave this season, so can't receive (D11). Sorted. */
+  gaveThisSeason: string[];
 }
 
 type AssetInfo =
@@ -249,15 +251,18 @@ function build(state: FamilyState, fam: FamilyView) {
     if (m.id === g.id) continue;
     const gives = canGift(g, m, members, asOf);
     if (gives && starts[g.id] == null) { missing.add(g.id); missingGiver.add(g.id); }
-    if (gives && starts[m.id] == null) missing.add(m.id);
+    // A season giver can't receive (D11), so their income isn't asked for on that account.
+    if (gives && starts[m.id] == null && !fixedGivers.includes(m.id)) missing.add(m.id);
     if (starts[g.id] != null && isRelative(g, m, members) && m.resident !== false) (clubbing(g, m, members, asOf) !== null ? clubbedBy : unclubbed).add(m.id);
   }
   const clubbed = [...clubbedBy].filter((id) => !unclubbed.has(id));
   sipList.sort((a, b) => a.memberId.localeCompare(b.memberId) || a.isin.localeCompare(b.isin));
-  // For each SIP holder: who they could give to that has no income entered yet.
-  const anyReceiver = new Set(members.filter((g) => members.some((m) => m.id !== g.id && canGift(g, m, members, asOf))).map((g) => g.id));
-  const receiversMissing = new Map(members.map((g) => [g.id, members.filter((m) => m.id !== g.id && starts[m.id] == null && canGift(g, m, members, asOf)).map((m) => m.id).sort()]));
-  return { problem, info, sipGuesses, sipList, receiversMissing, anyReceiver, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
+  // For each SIP holder, the members they could give to: open ones (not a season giver, D11) and those barred because
+  // they gave this season.
+  const receiversOf = (g: Member) => members.filter((m) => m.id !== g.id && canGift(g, m, members, asOf));
+  const openReceivers = new Map(members.map((g) => [g.id, receiversOf(g).filter((m) => !fixedGivers.includes(m.id))]));
+  const gaveReceivers = new Map(members.map((g) => [g.id, receiversOf(g).filter((m) => fixedGivers.includes(m.id)).map((m) => m.id).sort()]));
+  return { problem, info, sipGuesses, sipList, openReceivers, gaveReceivers, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
 }
 
 /** The placement problem `computePlacement` solves: starts after this season, assets, members. Exported for tests. */
@@ -265,7 +270,7 @@ export const placementProblem = (state: FamilyState, fam: FamilyView): Placement
 
 /** Placement moves for the family, after this season's moves (spec 2026-11-24 §5.3 step 5). */
 export function computePlacement(state: FamilyState, fam: FamilyView): PlacementView {
-  const { problem, info, sipGuesses, sipList, receiversMissing, anyReceiver, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
+  const { problem, info, sipGuesses, sipList, openReceivers, gaveReceivers, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
   const { asOf, rules } = fam;
   const result = problem.assets.some((a) => a.movable) ? solvePlacement(problem) : { placements: [] as Placement[] };
   const years = problem.years ?? PLACEMENT_YEARS;
@@ -365,21 +370,27 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
     const mine = moves.filter((m): m is Extract<Move, { kind: 'place_sip' }> => m.kind === 'place_sip' && m.fromId === s.memberId && m.isin === s.isin);
     const placedMonthly = mine.reduce((a, m) => a + m.monthly, 0);
     const holder = problem.members.find((m) => m.id === s.memberId)!;
-    const waiting = problem.starts[s.memberId] == null ? [s.memberId] : receiversMissing.get(s.memberId) ?? [];
+    const open = openReceivers.get(s.memberId) ?? [];
+    const gaveOnly = open.length === 0 ? gaveReceivers.get(s.memberId) ?? [] : [];
+    const openMissing = open.filter((m) => problem.starts[m.id] == null).map((m) => m.id).sort();
+    const waiting = problem.starts[s.memberId] == null ? [s.memberId] : openMissing;
     let why: SipOutcome['why'];
     if (s.exempt) why = 'not_taxed';
     else if (!s.known) why = 'unknown_type';
     else if (holder.type === 'huf') why = 'huf';
     // The holder's income is asked for only when there is someone they could give to, as the section's income link does.
-    else if (problem.starts[s.memberId] == null) why = anyReceiver.has(s.memberId) ? 'no_income' : 'none';
+    // Their only possible receivers gave this season, so can't receive (D11): say that, income or not.
+    else if (problem.starts[s.memberId] == null) why = open.length > 0 ? 'no_income' : gaveOnly.length > 0 ? 'receivers_gave' : 'none';
     // Each receiver's share is rounded to the paisa, so a rupee's tolerance tells all from part.
     else if (placedMonthly > 0) why = placedMonthly >= s.monthly - 100 ? 'placed' : 'part';
     else if (problem.fixedReceivers?.includes(s.memberId)) why = 'season_role';
     else if (waiting.length > 0) why = 'no_income';
+    else if (gaveOnly.length > 0) why = 'receivers_gave';
     else why = 'none';
     return {
       memberId: s.memberId, isin: s.isin, monthly: s.monthly, placedMonthly, toIds: [...new Set(mine.map((m) => m.toId))].sort(),
       savingPerYear: mine.reduce((a, m) => a + m.savingPerYear, 0), why, needIncomeOf: why === 'no_income' ? waiting : [],
+      gaveThisSeason: why === 'receivers_gave' ? gaveOnly : [],
     };
   });
   return { moves, sipGuesses, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome, sips };

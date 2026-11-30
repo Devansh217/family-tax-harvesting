@@ -387,6 +387,31 @@ describe('what happened to each confirmed SIP', () => {
     expect(s!.why).toBe('season_role');
   });
 
+  describe('a receiver who gave this season can\'t receive (#101)', () => {
+    // A done placement from the parent to the spouse this season makes the parent a giver (D11).
+    const gave = { kind: 'place_holding', id: `${R.label}|place_holding|p|s|${shareX.isin}|`, fromId: 'p', toId: 's', isin: shareX.isin } as unknown as Move;
+    const state = (parentIncomeRs: number | null): FamilyState => ({
+      members: [earner(), parent(parentIncomeRs), person('s', 'spouse', 0)], securities: [hybrid, shareX], txns: [],
+      confirmedSips: [sipConfirmed('e', 10_000)], recommendations: [{ moveId: gave.id, at: ASOF, event: 'done', move: gave }],
+    });
+
+    it('is not asked for income, and the SIP line names the role rule', () => {
+      const { view } = run(state(null));
+      expect(view.missingIncome).not.toContain('p');
+      expect(view.sips[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'], needIncomeOf: [] });
+    });
+
+    it('with income entered, still says the role rule, not "no saving"', () => {
+      expect(outcome(state(3_00_000))[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'] });
+    });
+
+    it('an open receiver with no income is still asked for; the season giver is not', () => {
+      const s = state(null);
+      const [o] = outcome({ ...s, members: [...s.members, person('g', 'grandparent', null)] });
+      expect(o).toMatchObject({ why: 'no_income', needIncomeOf: ['g'] });
+    });
+  });
+
   it('a holder with no income and no one to give to is not asked for it', () => {
     const [s] = outcome({ members: [person('e', 'self', null), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
     expect(s!.why).toBe('none');
