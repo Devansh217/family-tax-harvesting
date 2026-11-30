@@ -71,12 +71,14 @@ const returnClassOf = (sec: Security): ReturnClass | null =>
   (sec.category ? classifyFund(sec.category, sec.name).returnClass : null) ?? (sec.taxType === 'equity' ? 'equity' : null);
 /**
  * Funds closed to new SIPs, so placement never starts one in another name. Since 15–16 Oct 2026 every gold and
- * gold-and-silver fund of funds (an unlisted `other_lt` fund named "gold") takes no new SIPs, STPs, lump sums or
- * switch-ins; SIPs already running continue. Silver-only FoFs and gold ETFs stay open. No SEBI circular: the fund
+ * gold-and-silver fund of funds (an unlisted `other_lt` fund named "gold", not overseas) takes no new SIPs, STPs, lump
+ * sums or switch-ins; SIPs already running continue. Silver-only FoFs, gold ETFs and overseas gold-mining FoFs (e.g.
+ * "… World Gold Fund", return class `international`) are not covered. No SEBI circular: the fund
  * houses' addenda (e.g. Motilal Oswal Gold and Silver Passive FoF, 15 Oct 2026), "until further notice". Issue #103:
  * remove this when they reopen.
  */
-const closedToNewSips = (sec: Security) => sec.taxType === 'other_lt' && !sec.listed && /\bgold\b/i.test(sec.name);
+const closedToNewSips = (sec: Security) =>
+  sec.taxType === 'other_lt' && !sec.listed && /\bgold\b/i.test(sec.name) && returnClassOf(sec) !== 'international';
 /** Only for an unplaceable asset with no known return class, so its owner's tax still counts it. */
 const FALLBACK: Record<TaxClass, ReturnClass> = { equity: 'equity', slab: 'debt', other_lt: 'balanced' };
 

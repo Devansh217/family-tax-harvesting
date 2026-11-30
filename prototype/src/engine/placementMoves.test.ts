@@ -429,6 +429,13 @@ describe('what happened to each confirmed SIP', () => {
       expect(s!.why).not.toBe('closed');
     });
 
+    it('an overseas gold-mining FoF is not closed: it holds shares, not gold ETFs', () => {
+      const mining: Security = { ...fof('INF000GMIN01', 'Test World Gold Fund - Direct Plan - Growth'), category: 'Other Scheme - FoF Overseas' };
+      const { view } = run({ members: [earner(), parent()], securities: [mining], txns: [], confirmedSips: [sipIn(mining)] });
+      expect(view.sips.map((s) => s.why)).not.toContain('closed');
+      expect(view.moves.some((m) => m.kind === 'place_sip')).toBe(true);
+    });
+
     it('a listed gold ETF is not closed', () => {
       const etf: Security = { isin: 'INF000GETF01', name: 'Test Gold ETF', taxType: 'other_lt', listed: true, category: 'Other Scheme - Gold ETF', price: rs(80) };
       const [s] = run({ members: [earner(), parent()], securities: [etf], txns: [], confirmedSips: [sipIn(etf)] }).view.sips;
