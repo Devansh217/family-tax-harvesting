@@ -36,6 +36,7 @@ export interface PlacementView {
 /**
  * One confirmed SIP and what placement did with it, checked in this order:
  * - `not_taxed`: the fund is tax-free, so no other name taxes it less;
+ * - `closed`: the fund takes no new SIPs (gold funds of funds since Oct 2026), so none can start in another name;
  * - `unknown_type`: no estimate, as the fund's tax type or category isn't known;
  * - `huf`: an HUF's SIP, and placement never gifts from an HUF;
  * - `placed` / `part`: all or some of it could run in other names (what limits a part isn't known: tax or a rule);
@@ -53,7 +54,7 @@ export interface SipOutcome {
   placedMonthly: Paise;
   toIds: string[];
   savingPerYear: Paise;
-  why: 'placed' | 'part' | 'not_taxed' | 'unknown_type' | 'huf' | 'no_income' | 'season_role' | 'receivers_gave' | 'none';
+  why: 'placed' | 'part' | 'not_taxed' | 'closed' | 'unknown_type' | 'huf' | 'no_income' | 'season_role' | 'receivers_gave' | 'none';
   /** For `no_income`: whose income is needed. Sorted. */
   needIncomeOf: string[];
   /** For `receivers_gave`: the holder's possible receivers who gave this season, so can't receive (D11). Sorted. */
@@ -72,6 +73,16 @@ const taxClassOf = (sec: Security): TaxClass | null =>
 /** The fund's return class from its SEBI category, or equity for shares and equity funds with no category. */
 const returnClassOf = (sec: Security): ReturnClass | null =>
   (sec.category ? classifyFund(sec.category, sec.name).returnClass : null) ?? (sec.taxType === 'equity' ? 'equity' : null);
+/**
+ * Funds closed to new SIPs, so placement never starts one in another name. Since 15–16 Oct 2026 every gold and
+ * gold-and-silver fund of funds (an unlisted `other_lt` fund named "gold", not overseas) takes no new SIPs, STPs, lump
+ * sums or switch-ins; SIPs already running continue. Silver-only FoFs, gold ETFs and overseas gold-mining FoFs (e.g.
+ * "… World Gold Fund", return class `international`) are not covered. No SEBI circular: the fund
+ * houses' addenda (e.g. Motilal Oswal Gold and Silver Passive FoF, 15 Oct 2026), "until further notice". Issue #103:
+ * remove this when they reopen.
+ */
+const closedToNewSips = (sec: Security) =>
+  sec.taxType === 'other_lt' && !sec.listed && /\bgold\b/i.test(sec.name) && returnClassOf(sec) !== 'international';
 /** Only for an unplaceable asset with no known return class, so its owner's tax still counts it. */
 const FALLBACK: Record<TaxClass, ReturnClass> = { equity: 'equity', slab: 'debt', other_lt: 'balanced' };
 
@@ -215,20 +226,22 @@ function build(state: FamilyState, fam: FamilyView) {
 
   const sipGuesses = guessSips(state.txns, state.securities, asOf);
   const confirmed = state.confirmedSips ?? [];
-  const sipList: Array<{ memberId: string; isin: string; monthly: Paise; known: boolean; exempt: boolean }> = [];
+  const sipList: Array<{ memberId: string; isin: string; monthly: Paise; known: boolean; exempt: boolean; closed: boolean }> = [];
   for (const s of activeSips(sipGuesses, confirmed)) {
     if (!members.some((m) => m.id === s.memberId)) continue;
     const sec = fam.securities.get(s.isin);
     const taxClass = sec ? taxClassOf(sec) : null;
     const rc = sec ? returnClassOf(sec) : null;
-    sipList.push({ memberId: s.memberId, isin: s.isin, monthly: s.monthly, known: !!taxClass && rc != null, exempt: sec?.taxType === 'exempt' });
+    const closed = !!sec && closedToNewSips(sec);
+    sipList.push({ memberId: s.memberId, isin: s.isin, monthly: s.monthly, known: !!taxClass && rc != null, exempt: sec?.taxType === 'exempt', closed });
     if (!sec || !taxClass) continue;
     const id = `sip|${s.memberId}|${s.isin}`;
     const guess = sipGuesses.filter((g) => g.memberId === s.memberId && g.isin === s.isin).sort((a, b) => a.account.localeCompare(b.account))[0];
-    assets.push({ id, ownerId: s.memberId, kind: 'sip', movable: rc != null, taxClass, annualReturn: nominalReturn(rc ?? FALLBACK[taxClass], 'base', rules), value: 0, gain: 0, yearlyAdd: s.monthly * 12 });
+    // A closed fund's SIP stays with its holder and still counts in their tax.
+    assets.push({ id, ownerId: s.memberId, kind: 'sip', movable: rc != null && !closed, taxClass, annualReturn: nominalReturn(rc ?? FALLBACK[taxClass], 'base', rules), value: 0, gain: 0, yearlyAdd: s.monthly * 12 });
     // A SIP is per member and fund, whatever account the guess saw: a fixed '' keeps its move id stable when the guess
     // comes and goes (GUARDRAILS §3).
-    if (rc != null) info.set(id, { kind: 'sip', memberId: s.memberId, sec, account: '', name: guess?.name ?? sec.name, monthly: s.monthly });
+    if (rc != null && !closed) info.set(id, { kind: 'sip', memberId: s.memberId, sec, account: '', name: guess?.name ?? sec.name, monthly: s.monthly });
   }
 
   // This season's gifts set roles placement keeps: a season giver never receives here, a season receiver never gives (D11).
@@ -379,6 +392,7 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
     const waiting = problem.starts[s.memberId] == null ? [s.memberId] : openMissing;
     let why: SipOutcome['why'];
     if (s.exempt) why = 'not_taxed';
+    else if (s.closed) why = 'closed';
     else if (!s.known) why = 'unknown_type';
     else if (holder.type === 'huf') why = 'huf';
     // Each receiver's share is rounded to the paisa, so a rupee's tolerance tells all from part.

@@ -33,6 +33,7 @@ function sipOutcomeLine(o: SipOutcome, nameOf: (id: string) => string): string {
     case 'placed': return `All of it could run in ${where}: ${saving}.`;
     case 'part': return `${inrShort(o.placedMonthly)} a month of it could run in ${where}: ${saving}. The rest stays in ${nameOf(o.memberId)}'s name.`;
     case 'not_taxed': return 'No saving: this fund is treated as tax-free, so no other name pays less tax on it.';
+    case 'closed': return 'Not moved: this gold fund isn\'t taking new SIPs for now, so one can\'t be started in another name. If the SIP you have is stopped, it can\'t be restarted while the fund is closed.';
     case 'unknown_type': return 'No estimate: this fund\'s type isn\'t known yet.';
     case 'huf': return 'Not moved: the app doesn\'t suggest gifts from an HUF.';
     case 'no_income': {

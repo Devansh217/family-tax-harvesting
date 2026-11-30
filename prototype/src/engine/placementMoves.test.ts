@@ -452,6 +452,42 @@ describe('what happened to each confirmed SIP', () => {
     expect(s!.why).toBe('not_taxed');
   });
 
+  describe('gold funds of funds, closed to new SIPs since Oct 2026', () => {
+    const fof = (isin: string, name: string): Security => ({ isin, name, taxType: 'other_lt', listed: false, category: 'Other Scheme - FoF Domestic', price: rs(30) });
+    const gold = fof('INF000GOLD01', 'Test Gold ETF Fund of Fund - Direct Plan - Growth');
+    const goldSilver = fof('INF000GOSI01', 'Test Gold and Silver Passive Fund of Funds Direct Growth');
+    const silver = fof('INF000SILV01', 'Test Silver ETF Fund of Fund - Direct Plan - Growth');
+    const sipIn = (sec: Security) => ({ memberId: 'e', isin: sec.isin, monthly: rs(10_000), confirmedAt: ASOF });
+
+    for (const sec of [gold, goldSilver]) {
+      it(`never moves the SIP, and says the fund is closed: ${sec.name}`, () => {
+        const { view, problem } = run({ members: [earner(), parent()], securities: [sec], txns: [], confirmedSips: [sipIn(sec)] });
+        expect(view.moves.filter((m) => m.kind === 'place_sip')).toEqual([]);
+        expect(view.sips.map((s) => s.why)).toEqual(['closed']);
+        // Its holder's tax still counts it.
+        expect(problem.assets.filter((a) => a.kind === 'sip').map((a) => [a.ownerId, a.movable])).toEqual([['e', false]]);
+      });
+    }
+
+    it('a silver-only FoF stays open: not marked closed', () => {
+      const [s] = run({ members: [earner(), parent()], securities: [silver], txns: [], confirmedSips: [sipIn(silver)] }).view.sips;
+      expect(s!.why).not.toBe('closed');
+    });
+
+    it('an overseas gold-mining FoF is not closed: it holds shares, not gold ETFs', () => {
+      const mining: Security = { ...fof('INF000GMIN01', 'Test World Gold Fund - Direct Plan - Growth'), category: 'Other Scheme - FoF Overseas' };
+      const { view } = run({ members: [earner(), parent()], securities: [mining], txns: [], confirmedSips: [sipIn(mining)] });
+      expect(view.sips.map((s) => s.why)).not.toContain('closed');
+      expect(view.moves.some((m) => m.kind === 'place_sip')).toBe(true);
+    });
+
+    it('a listed gold ETF is not closed', () => {
+      const etf: Security = { isin: 'INF000GETF01', name: 'Test Gold ETF', taxType: 'other_lt', listed: true, category: 'Other Scheme - Gold ETF', price: rs(80) };
+      const [s] = run({ members: [earner(), parent()], securities: [etf], txns: [], confirmedSips: [sipIn(etf)] }).view.sips;
+      expect(s!.why).not.toBe('closed');
+    });
+  });
+
   it('a stopped SIP is not listed', () => {
     expect(outcome({ members: [earner(), parent()], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 0)] })).toEqual([]);
   });
