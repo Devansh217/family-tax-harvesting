@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Move } from '../../engine/family';
-import { computePlacement } from '../../engine/placementMoves';
+import { computePlacement, type SipOutcome } from '../../engine/placementMoves';
 import { newShownRecords, statusRecord } from '../../engine/records';
 import type { ConfirmedSip, SipGuess } from '../../engine/sips';
 import type { Paise } from '../../engine/types';
@@ -11,12 +11,37 @@ import { nameList, sleepOnIt } from '../plan';
 
 type PlacementMove = Extract<Move, { kind: 'place_sip' | 'place_holding' }>;
 
-/** A placement move's one line. */
+/**
+ * A placement move's one line: the action first, and the gift kept in view, since the saving holds only if the money
+ * becomes the receiver's for good (GUARDRAILS §6).
+ */
 export function placementTitle(m: PlacementMove, nameOf: (id: string) => string): string {
   const to = nameOf(m.toId);
   return m.kind === 'place_sip'
-    ? `Gift ${to} ${inrShort(m.yearlyGift)} once a year · ${to} runs the ${inrShort(m.monthly)} SIP in ${m.name}`
-    : `Gift ${to} ${units(m.qty)} ${unitWord(m.isin, m.qty)} of ${m.name}`;
+    ? `Run ${inrShort(m.monthly)} a month of the SIP in ${m.name} from ${to}'s account · ${nameOf(m.fromId)} gifts ${to} ${inrShort(m.yearlyGift)} a year for it`
+    : `Move ${units(m.qty)} ${unitWord(m.isin, m.qty)} of ${m.name} into ${to}'s name, as a gift`;
+}
+
+/** "Kabir's name", or "the names of Kabir and Pushpa". */
+const inNames = (names: string[]) => (names.length === 1 ? `${names[0]}'s name` : `the names of ${nameList(names)}`);
+
+/** What happened to one confirmed SIP, in a line. */
+function sipOutcomeLine(o: SipOutcome, nameOf: (id: string) => string): string {
+  const where = inNames(o.toIds.map(nameOf));
+  const saving = `about ${inr(o.savingPerYear)} less tax a year (see below)`;
+  switch (o.why) {
+    case 'placed': return `All of it could run in ${where}: ${saving}.`;
+    case 'part': return `${inrShort(o.placedMonthly)} a month of it could run in ${where}: ${saving}. The rest stays in ${nameOf(o.memberId)}'s name.`;
+    case 'not_taxed': return 'No saving: this fund is treated as tax-free, so no other name pays less tax on it.';
+    case 'unknown_type': return 'No estimate: this fund\'s type isn\'t known yet.';
+    case 'huf': return 'Not moved: the app doesn\'t suggest gifts from an HUF.';
+    case 'no_income': {
+      const who = o.needIncomeOf.map(nameOf);
+      return `No estimate until ${who.length === 1 ? `${who[0]}'s income is` : `the incomes of ${nameList(who)} are`} added.`;
+    }
+    case 'season_role': return `Not moved: ${nameOf(o.memberId)} receives a gift this season, and the plan never has someone both give and receive in one season.`;
+    case 'none': return 'No saving found in another name.';
+  }
 }
 
 /**
@@ -55,7 +80,7 @@ const rupeesOk = (x: string, min: number) => x.trim() !== '' && Number.isFinite(
  * guesses not yet confirmed; Change edits every row. Otherwise "Change your SIPs" (or "Add your SIPs" when there
  * is none, with a line on why SIPs matter here) opens the same editor, where a SIP the files don't show can be added in a fund the member holds.
  */
-function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed: boolean }) {
+function SipEditor({ guesses, unconfirmed, outcomes }: { guesses: SipGuess[]; unconfirmed: boolean; outcomes: SipOutcome[] }) {
   const { state, fam, update, asOf, nameOf } = useApp();
   const fundName = (isin: string) => fam.securities.get(isin)?.name ?? isin;
   const rows = sipRows(guesses, state.confirmedSips ?? [], fundName);
@@ -79,7 +104,17 @@ function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed:
   return (
     <div className={unconfirmed || editing ? 'sheet pad stack' : 'stack'} style={unconfirmed || editing ? undefined : { gap: 8, alignItems: 'flex-start' }}>
       {unconfirmed && <p>{`You invest about ${inrShort(sum)} a month. Right?`}</p>}
-      {!editing && !unconfirmed && (
+      {!editing && !unconfirmed && outcomes.length > 0 && (
+        <ul className="stack" style={{ gap: 8, margin: 0, paddingLeft: 0, listStyle: 'none' }} aria-label="Your SIPs">
+          {outcomes.map((o) => (
+            <li key={`${o.memberId}|${o.isin}`} className="stack" style={{ gap: 2 }}>
+              <span className="small">{`${nameOf(o.memberId)} · ${fundName(o.isin)} · ${inrShort(o.monthly)} a month`}</span>
+              <span className="small muted">{sipOutcomeLine(o, nameOf)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!editing && !unconfirmed && outcomes.length === 0 && (
         <p className="small muted" style={{ maxWidth: '72ch' }}>Monthly SIPs are the easiest money to move: the next one can start in another name, with nothing to sell.</p>
       )}
       {!editing && (
@@ -224,7 +259,7 @@ export function Placement() {
     <section className="stack" aria-labelledby="placement-h">
       <h2 id="placement-h">Gifts to family who pay less tax</h2>
       <p className="small muted" style={{ maxWidth: '72ch' }}>What money earns in someone's name is usually taxed as their income, so a gift to family who pay less tax can lower the family's tax. Savings are estimates.</p>
-      <SipEditor guesses={view.sipGuesses} unconfirmed={view.unconfirmed} />
+      <SipEditor guesses={view.sipGuesses} unconfirmed={view.unconfirmed} outcomes={view.sips} />
       {moves.length > 0 && <div className="sheet">{moves.map((m) => <PlacementRow key={m.id} move={m} />)}</div>}
       {moves.length === 0 && !view.unconfirmed && view.missingIncome.length === 0 && (
         <p className="small muted">No other gift to suggest this season.</p>
