@@ -342,9 +342,10 @@ for (const size of SIZES) {
         // The same synthetic family, with no SIP confirmed: three monthly buys of ₹25,000 in the last three months, and
         // an older ₹12 L buy whose units are worth about ₹15 L, so gifting them asks first.
         const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-        const now = new Date();
+        // The app's today is India's (todayISO), so count months in IST: a UTC machine is a month behind after 18:30 on a month's last day.
+        const now = new Date(Date.now() + 5.5 * 3600_000);
         const sip = [3, 2, 1].map((k, i) => ({
-          id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD001', date: new Date(Date.UTC(now.getFullYear(), now.getMonth() - k, 5)).toISOString().slice(0, 10),
+          id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD001', date: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - k, 5)).toISOString().slice(0, 10),
           side: 'buy', qty: 2_500_000, amount: 25_000_00, source: 'Fund statement', account: 'Folio A',
         }));
         const big = { id: 'big', memberId: 'g', isin: 'INF0TESTD001', date: '2024-01-10', side: 'buy', qty: 1_500_000_000, amount: 12_00_000_00, source: 'Fund statement', account: 'Folio A' };
