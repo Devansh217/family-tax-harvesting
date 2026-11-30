@@ -387,6 +387,51 @@ describe('what happened to each confirmed SIP', () => {
     expect(s!.why).toBe('season_role');
   });
 
+  describe('a receiver who gave this season can\'t receive (#101)', () => {
+    // A done placement from the parent to the spouse this season makes the parent a giver (D11).
+    const gave = { kind: 'place_holding', id: `${R.label}|place_holding|p|s|${shareX.isin}|`, fromId: 'p', toId: 's', isin: shareX.isin } as unknown as Move;
+    const state = (parentIncomeRs: number | null): FamilyState => ({
+      members: [earner(), parent(parentIncomeRs), person('s', 'spouse', 0)], securities: [hybrid, shareX], txns: [],
+      confirmedSips: [sipConfirmed('e', 10_000)], recommendations: [{ moveId: gave.id, at: ASOF, event: 'done', move: gave }],
+    });
+
+    it('is not asked for income, and the SIP line names the role rule', () => {
+      const { view } = run(state(null));
+      expect(view.missingIncome).not.toContain('p');
+      expect(view.sips[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'], needIncomeOf: [] });
+    });
+
+    it('with income entered, still says the role rule, not "no saving"', () => {
+      expect(outcome(state(3_00_000))[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'] });
+    });
+
+    it('a holder whose only receivers gave this season is not asked for their own income either', () => {
+      const s = state(3_00_000);
+      const { view } = run({ ...s, members: [person('e', 'self', null), ...s.members.slice(1)] });
+      expect(view.missingIncome).toEqual([]);
+      expect(view.sips[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'] });
+    });
+
+    it('a holder who receives this season says so, income or not, and is not asked for income as a giver', () => {
+      // The done move is from the parent to the holder: the holder receives this season (D11), whatever else is true.
+      const into = { kind: 'place_holding', id: `${R.label}|place_holding|p|e|${shareX.isin}|`, fromId: 'p', toId: 'e', isin: shareX.isin } as unknown as Move;
+      for (const [income, others] of [[null, []], [null, [person('g', 'grandparent', 2_00_000)]], [30_00_000, []]] as const) {
+        const { view } = run({
+          members: [person('e', 'self', income), parent(), person('s', 'spouse', 0), ...others], securities: [hybrid, shareX], txns: [],
+          confirmedSips: [sipConfirmed('e', 10_000)], recommendations: [{ moveId: into.id, at: ASOF, event: 'done', move: into }],
+        });
+        expect(view.sips[0]!.why).toBe('season_role');
+        expect(view.missingGiverIncome).not.toContain('e');
+      }
+    });
+
+    it('an open receiver with no income is still asked for; the season giver is not', () => {
+      const s = state(null);
+      const [o] = outcome({ ...s, members: [...s.members, person('g', 'grandparent', null)] });
+      expect(o).toMatchObject({ why: 'no_income', needIncomeOf: ['g'] });
+    });
+  });
+
   it('a holder with no income and no one to give to is not asked for it', () => {
     const [s] = outcome({ members: [person('e', 'self', null), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
     expect(s!.why).toBe('none');

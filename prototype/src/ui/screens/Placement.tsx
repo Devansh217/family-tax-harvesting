@@ -41,6 +41,10 @@ function sipOutcomeLine(o: SipOutcome, nameOf: (id: string) => string): string {
       return `No estimate until ${who.length === 1 ? `${who[0]}'s income is` : `the incomes of ${nameList(who)} are`} added.`;
     }
     case 'season_role': return `Not moved: ${nameOf(o.memberId)} receives a gift this season, and the plan never has someone both give and receive in one season.`;
+    case 'receivers_gave': {
+      const who = o.gaveThisSeason.map(nameOf);
+      return `Not moved: ${nameList(who)} ${who.length === 1 ? 'gives' : 'give'} a gift this season, and the plan never has someone both give and receive in one season.`;
+    }
     case 'none': return 'No saving found in another name.';
   }
 }

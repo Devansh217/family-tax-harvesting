@@ -436,6 +436,19 @@ for (const size of SIZES) {
         await expect(section.getByText(/^Not suggested for Hari:/)).toBeVisible();
       });
 
+      test('placement: a SIP whose only receiver gave this season names the role rule (#101)', async ({ page }) => {
+        // A done gift from Pushpa this season makes her a giver, so she can't receive Gita's SIP (D11). The season is
+        // India's financial year, counted in IST as the app does.
+        const ist = new Date(Date.now() + 5.5 * 3600_000);
+        const fy = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+        const move = { kind: 'place_holding', id: `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}|place_holding|p|h|INF0TESTD001|`, fromId: 'p', toId: 'h', isin: 'INF0TESTD001' };
+        const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+        await restore(page, { ...base, recommendations: [{ moveId: move.id, at: ist.toISOString().slice(0, 10), event: 'done', move }] });
+        await open(page, 'plan');
+        const sip = placementSection(page).getByRole('listitem').filter({ hasText: 'Gita · Test Bond Fund · ₹20,000 a month' });
+        await expect(sip.getByText('Not moved: Pushpa gives a gift this season, and the plan never has someone both give and receive in one season.')).toBeVisible();
+      });
+
       test('importing the same tradebook twice names the earlier file the second time', async ({ page }) => {
         await startOwnFamilyImport(page);
         // The family table's first row opens that member's checklist.
