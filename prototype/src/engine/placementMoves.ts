@@ -38,9 +38,11 @@ export interface PlacementView {
  * - `not_taxed`: the fund is tax-free, so no other name taxes it less;
  * - `unknown_type`: no estimate, as the fund's tax type or category isn't known;
  * - `huf`: an HUF's SIP, and placement never gifts from an HUF;
- * - `no_income`: no estimate until `needIncomeOf` have income entered (the holder, or someone who could receive);
  * - `placed` / `part`: all or some of it could run in other names (what limits a part isn't known: tax or a rule);
- * - `season_role`: the holder receives a gift this season, so can't give here (D11);
+ * - `season_role`: the holder receives a gift this season, so can't give here (D11), income or not;
+ * - `no_income`: no estimate until `needIncomeOf` have income entered (the holder, or someone who could receive and
+ *   didn't give this season);
+ * - `receivers_gave`: everyone the holder could give to gave this season, so can't receive (D11), income or not;
  * - `none`: no saving found in another name.
  */
 export interface SipOutcome {
@@ -250,9 +252,10 @@ function build(state: FamilyState, fam: FamilyView) {
   for (const g of mayGive) for (const m of members) {
     if (m.id === g.id) continue;
     const gives = canGift(g, m, members, asOf);
-    if (gives && starts[g.id] == null) { missing.add(g.id); missingGiver.add(g.id); }
-    // A season giver can't receive (D11), so their income isn't asked for on that account.
-    if (gives && starts[m.id] == null && !fixedGivers.includes(m.id)) missing.add(m.id);
+    // D11: a season giver can't receive and a season receiver can't give, so no income is asked for on that account.
+    const open = gives && !fixedGivers.includes(m.id) && !fixedReceivers.includes(g.id);
+    if (open && starts[g.id] == null) { missing.add(g.id); missingGiver.add(g.id); }
+    if (open && starts[m.id] == null) missing.add(m.id);
     if (starts[g.id] != null && isRelative(g, m, members) && m.resident !== false) (clubbing(g, m, members, asOf) !== null ? clubbedBy : unclubbed).add(m.id);
   }
   const clubbed = [...clubbedBy].filter((id) => !unclubbed.has(id));
@@ -378,12 +381,12 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
     if (s.exempt) why = 'not_taxed';
     else if (!s.known) why = 'unknown_type';
     else if (holder.type === 'huf') why = 'huf';
-    // The holder's income is asked for only when there is someone they could give to, as the section's income link does.
-    // Their only possible receivers gave this season, so can't receive (D11): say that, income or not.
-    else if (problem.starts[s.memberId] == null) why = open.length > 0 ? 'no_income' : gaveOnly.length > 0 ? 'receivers_gave' : 'none';
     // Each receiver's share is rounded to the paisa, so a rupee's tolerance tells all from part.
     else if (placedMonthly > 0) why = placedMonthly >= s.monthly - 100 ? 'placed' : 'part';
+    // The role rules (D11) hold whatever anyone's income, so they come before any income ask.
     else if (problem.fixedReceivers?.includes(s.memberId)) why = 'season_role';
+    // The holder's income is asked for only when there is someone they could give to, as the section's income link does.
+    else if (problem.starts[s.memberId] == null) why = open.length > 0 ? 'no_income' : gaveOnly.length > 0 ? 'receivers_gave' : 'none';
     else if (waiting.length > 0) why = 'no_income';
     else if (gaveOnly.length > 0) why = 'receivers_gave';
     else why = 'none';
