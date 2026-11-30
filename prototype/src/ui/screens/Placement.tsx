@@ -31,9 +31,15 @@ function sipOutcomeLine(o: SipOutcome, nameOf: (id: string) => string): string {
   const saving = `about ${inr(o.savingPerYear)} less tax a year (see below)`;
   switch (o.why) {
     case 'placed': return `All of it could run in ${where}: ${saving}.`;
-    case 'part': return `${inrShort(o.placedMonthly)} a month of it could run in ${where}: ${saving}. Moving more saves no more tax.`;
-    case 'unknown_type': return 'No estimate: this fund\'s tax type isn\'t known yet.';
-    case 'no_income': return `No estimate until ${nameOf(o.memberId)}'s income is added.`;
+    case 'part': return `${inrShort(o.placedMonthly)} a month of it could run in ${where}: ${saving}. The rest stays in ${nameOf(o.memberId)}'s name.`;
+    case 'not_taxed': return 'No saving: this fund is treated as tax-free, so no other name pays less tax on it.';
+    case 'unknown_type': return 'No estimate: this fund\'s type isn\'t known yet.';
+    case 'huf': return 'Not moved: the app doesn\'t suggest gifts from an HUF.';
+    case 'no_income': {
+      const who = o.needIncomeOf.map(nameOf);
+      return `No estimate until ${who.length === 1 ? `${who[0]}'s income is` : `the incomes of ${nameList(who)} are`} added.`;
+    }
+    case 'season_role': return `Not moved: ${nameOf(o.memberId)} receives a gift this season, and the plan never has someone both give and receive in one season.`;
     case 'none': return 'No saving found in another name.';
   }
 }

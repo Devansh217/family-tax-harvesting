@@ -34,9 +34,14 @@ export interface PlacementView {
 }
 
 /**
- * One confirmed SIP and what placement did with it. `placed`: all of it could run in other names; `part`: some of it,
- * the amount that saves the most; `unknown_type`: no estimate, as the fund's tax type or category isn't known;
- * `no_income`: no estimate until the SIP holder's income is entered; `none`: no saving found in another name.
+ * One confirmed SIP and what placement did with it, checked in this order:
+ * - `not_taxed`: the fund is tax-free, so no other name taxes it less;
+ * - `unknown_type`: no estimate, as the fund's tax type or category isn't known;
+ * - `huf`: an HUF's SIP, and placement never gifts from an HUF;
+ * - `no_income`: no estimate until `needIncomeOf` have income entered (the holder, or someone who could receive);
+ * - `placed` / `part`: all or some of it could run in other names (what limits a part isn't known: tax or a rule);
+ * - `season_role`: the holder receives a gift this season, so can't give here (D11);
+ * - `none`: no saving found in another name.
  */
 export interface SipOutcome {
   memberId: string;
@@ -46,7 +51,9 @@ export interface SipOutcome {
   placedMonthly: Paise;
   toIds: string[];
   savingPerYear: Paise;
-  why: 'placed' | 'part' | 'unknown_type' | 'no_income' | 'none';
+  why: 'placed' | 'part' | 'not_taxed' | 'unknown_type' | 'huf' | 'no_income' | 'season_role' | 'none';
+  /** For `no_income`: whose income is needed. Sorted. */
+  needIncomeOf: string[];
 }
 
 type AssetInfo =
@@ -204,13 +211,13 @@ function build(state: FamilyState, fam: FamilyView) {
 
   const sipGuesses = guessSips(state.txns, state.securities, asOf);
   const confirmed = state.confirmedSips ?? [];
-  const sipList: Array<{ memberId: string; isin: string; monthly: Paise; known: boolean }> = [];
+  const sipList: Array<{ memberId: string; isin: string; monthly: Paise; known: boolean; exempt: boolean }> = [];
   for (const s of activeSips(sipGuesses, confirmed)) {
     if (!members.some((m) => m.id === s.memberId)) continue;
     const sec = fam.securities.get(s.isin);
     const taxClass = sec ? taxClassOf(sec) : null;
     const rc = sec ? returnClassOf(sec) : null;
-    sipList.push({ memberId: s.memberId, isin: s.isin, monthly: s.monthly, known: !!taxClass && rc != null });
+    sipList.push({ memberId: s.memberId, isin: s.isin, monthly: s.monthly, known: !!taxClass && rc != null, exempt: sec?.taxType === 'exempt' });
     if (!sec || !taxClass) continue;
     const id = `sip|${s.memberId}|${s.isin}`;
     const guess = sipGuesses.filter((g) => g.memberId === s.memberId && g.isin === s.isin).sort((a, b) => a.account.localeCompare(b.account))[0];
@@ -247,7 +254,9 @@ function build(state: FamilyState, fam: FamilyView) {
   }
   const clubbed = [...clubbedBy].filter((id) => !unclubbed.has(id));
   sipList.sort((a, b) => a.memberId.localeCompare(b.memberId) || a.isin.localeCompare(b.isin));
-  return { problem, info, sipGuesses, sipList, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
+  // For each SIP holder: who they could give to that has no income entered yet.
+  const receiversMissing = new Map(members.map((g) => [g.id, members.filter((m) => m.id !== g.id && starts[m.id] == null && canGift(g, m, members, asOf)).map((m) => m.id).sort()]));
+  return { problem, info, sipGuesses, sipList, receiversMissing, unconfirmed, clubbedLeftOut: clubbed.sort(), missingIncome: [...missing].sort(), missingGiverIncome: [...missingGiver].sort() };
 }
 
 /** The placement problem `computePlacement` solves: starts after this season, assets, members. Exported for tests. */
@@ -255,7 +264,7 @@ export const placementProblem = (state: FamilyState, fam: FamilyView): Placement
 
 /** Placement moves for the family, after this season's moves (spec 2026-11-24 §5.3 step 5). */
 export function computePlacement(state: FamilyState, fam: FamilyView): PlacementView {
-  const { problem, info, sipGuesses, sipList, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
+  const { problem, info, sipGuesses, sipList, receiversMissing, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome } = build(state, fam);
   const { asOf, rules } = fam;
   const result = problem.assets.some((a) => a.movable) ? solvePlacement(problem) : { placements: [] as Placement[] };
   const years = problem.years ?? PLACEMENT_YEARS;
@@ -354,12 +363,22 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
   const sips: SipOutcome[] = sipList.map((s) => {
     const mine = moves.filter((m): m is Extract<Move, { kind: 'place_sip' }> => m.kind === 'place_sip' && m.fromId === s.memberId && m.isin === s.isin);
     const placedMonthly = mine.reduce((a, m) => a + m.monthly, 0);
-    const why: SipOutcome['why'] = !s.known ? 'unknown_type'
-      : problem.starts[s.memberId] == null ? 'no_income'
-        : placedMonthly === 0 ? 'none'
-          // Shares are rounded to whole rupees a month, so allow a rupee of rounding.
-          : placedMonthly >= s.monthly - 100 ? 'placed' : 'part';
-    return { ...s, placedMonthly, toIds: [...new Set(mine.map((m) => m.toId))].sort(), savingPerYear: mine.reduce((a, m) => a + m.savingPerYear, 0), why };
-  }).map(({ known: _known, ...o }) => o);
+    const holder = problem.members.find((m) => m.id === s.memberId)!;
+    const waiting = problem.starts[s.memberId] == null ? [s.memberId] : receiversMissing.get(s.memberId) ?? [];
+    let why: SipOutcome['why'];
+    if (s.exempt) why = 'not_taxed';
+    else if (!s.known) why = 'unknown_type';
+    else if (holder.type === 'huf') why = 'huf';
+    else if (problem.starts[s.memberId] == null) why = 'no_income';
+    // Each receiver's share is rounded to the paisa, so a rupee's tolerance tells all from part.
+    else if (placedMonthly > 0) why = placedMonthly >= s.monthly - 100 ? 'placed' : 'part';
+    else if (problem.fixedReceivers?.includes(s.memberId)) why = 'season_role';
+    else if (waiting.length > 0) why = 'no_income';
+    else why = 'none';
+    return {
+      memberId: s.memberId, isin: s.isin, monthly: s.monthly, placedMonthly, toIds: [...new Set(mine.map((m) => m.toId))].sort(),
+      savingPerYear: mine.reduce((a, m) => a + m.savingPerYear, 0), why, needIncomeOf: why === 'no_income' ? waiting : [],
+    };
+  });
   return { moves, sipGuesses, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome, sips };
 }
