@@ -117,13 +117,14 @@ export function roundTripCost(sec: Pick<Security, 'listed'>, value: Paise, r: Ta
 }
 
 /**
- * Cost of only selling `value`: the sell side of `roundTripCost`. For a close-ended or interval scheme, which can't be
- * bought back. A fund redemption pays no stamp duty (only a purchase does).
+ * Cost of only selling `value` of a close-ended or interval scheme, which can't be bought back: the sell side of a
+ * listed round trip, whether or not AMFI's file marks it listed. A close-ended scheme can only be sold on the exchange
+ * before it matures (AMFI's close-ended headings read as unlisted here), and an interval fund's redemption costs less
+ * than an exchange sale (0.001% STT), so this never understates the cost. Exit loads are not counted.
  */
-export function saleCost(sec: Pick<Security, 'listed'>, value: Paise, r: TaxRules): Paise {
+export function saleCost(value: Paise, r: TaxRules): Paise {
   const c = r.costs;
-  if (sec.listed) return Math.round(value * (c.equityStt + c.exchangePerSide * (1 + c.gst)) + c.dpPerSale);
-  return 0;
+  return Math.round(value * (c.equityStt + c.exchangePerSide * (1 + c.gst)) + c.dpPerSale);
 }
 
 /** Off-market gift transfer of shares worth `value`. */

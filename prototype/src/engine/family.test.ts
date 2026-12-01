@@ -220,7 +220,7 @@ describe('wait and loss moves', () => {
     const open = run({});
     const closed = run({ closedEnded: true });
     expect(open.costs).toBe(roundTripCost({ listed: true }, open.value, R));
-    expect(closed.costs).toBe(saleCost({ listed: true }, closed.value, R));
+    expect(closed.costs).toBe(saleCost(closed.value, R));
     expect(closed.costs).toBeLessThan(open.costs);
     expect(closed.saving).toBe(closed.taxAvoided - closed.costs);
     expect(closed).toMatchObject({ closedScheme: true });
@@ -234,11 +234,27 @@ describe('wait and loss moves', () => {
     expect(run({ name: 'Example Interval Fund - Quarterly Plan A', listed: false })).toMatchObject({ closedScheme: true });
   });
 
-  it('saleCost is the sell side of roundTripCost', () => {
-    const v = rs(1_00_000);
-    const c = R.costs;
-    expect(saleCost({ listed: true }, v, R)).toBe(Math.round(v * (c.equityStt + c.exchangePerSide * (1 + c.gst)) + c.dpPerSale));
-    expect(saleCost({ listed: false }, v, R)).toBe(0); // fund redemptions pay no stamp duty; only the buy does
+  it('saleCost on a ₹50,000 sale is ₹67.74, worked by hand', () => {
+    // STT 0.1%: ₹50.00. Exchange fee 0.00307% with 18% GST: ₹1.8113. DP charge: ₹15.93. Total ₹67.7413, rounds to ₹67.74.
+    expect(saleCost(rs(50_000), R)).toBe(6_774);
+    // The same sale bought back the next day (listed) costs more: the buy side adds STT, exchange fee and stamp duty.
+    expect(roundTripCost({ listed: true }, rs(50_000), R)).toBeGreaterThan(6_774);
+  });
+
+  it('an unlisted close-ended equity scheme (AMFI heading) is still charged the exchange sale cost, never 0', () => {
+    const l = computeFamily({
+      members: [person('a', 'self')],
+      securities: [
+        { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+        { isin: 'L', name: 'Example Equity Scheme Series 3', taxType: 'equity' as const, listed: false, closedEnded: true, price: rs(500) },
+      ],
+      txns: [
+        buy('a', 'W', '2026-05-01', 1000, 50),
+        { id: 's1', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell', qty: q(1000), amount: rs(1_00_000), source: 't' },
+        buy('a', 'L', '2026-06-01', 100, 1000), // 100 units at ₹500 = ₹50,000
+      ],
+    }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    expect(l).toMatchObject({ closedScheme: true, value: rs(50_000), costs: 6_774 });
   });
 });
 

@@ -837,7 +837,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           const value = valueOf(sec, qty);
           // A close-ended or interval scheme can't be bought back: the move is the sale alone.
           const closed = isClosedScheme(sec);
-          const costs = closed ? saleCost(sec, value, rules) : roundTripCost(sec, value, rules);
+          const costs = closed ? saleCost(value, rules) : roundTripCost(sec, value, rules);
           const taxAvoided = Math.round(saved);
           if (taxAvoided - costs >= MIN_NET_SAVING || isDated) {
             push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}),
