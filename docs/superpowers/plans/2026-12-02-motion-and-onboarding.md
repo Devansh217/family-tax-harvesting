@@ -36,7 +36,7 @@
 - **A5:** the live sentence goes through one app-wide `#announcer` region, not a span inside each figure, so it doesn't change heading names.
 - **A7:** `readyToContinue` became `whatIsMissing`, which returns the first thing that stops Continue (or null) and is also the hint. Onboarding comes back after a reload while a card is incomplete, so no one lands on Home with an unnamed member.
 - **Toast:** one element for every toast; a new toast replaces the text in place, so two never show at once.
-- **Bundle:** over budget. First load +20.1 KB gzip (budget 8): the `m` component's core alone is that size. Features chunk 36.8 KB with `domMax` (budget 30); `domAnimation` would make it 20.1 KB but drops the layout slides. Reported on the PR for the founder to decide.
+- **Bundle:** over budget. First load +20.6 KB gzip (budget 8): the `m` component's core alone is that size. Features chunk 36.8 KB with `domMax` (budget 30); `domAnimation` would make it 20.1 KB but drops the layout slides. The founder chose to keep `domMax` (2 Dec 2026): the chunk loads after first paint, and the slides keep cards from jumping.
 
 ### Task A1: Install and the shell
 
