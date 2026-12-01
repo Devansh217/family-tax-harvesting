@@ -17,12 +17,16 @@ export interface Ctx {
   cloud: Cloud;
   asOf: ISODate;
   go: (route: string) => void;
-  toast: (msg: string) => void;
+  /** A short message at the foot of the screen, with at most one action (Undo, See the plan). */
+  toast: (msg: string, action?: ToastAction) => void;
   indexOf: (memberId: string) => number;
   nameOf: (memberId: string) => string;
   /** Set while the founder views another family read-only (admin screen). */
   viewing: { name: string } | null;
 }
+
+/** The one button a toast may carry. Running it closes the toast. */
+export interface ToastAction { label: string; run: () => void }
 
 export const AppCtx = createContext<Ctx | null>(null);
 export const useApp = () => {

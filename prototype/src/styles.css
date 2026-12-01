@@ -74,7 +74,7 @@ button.li { width: 100%; border: 0; background: none; font: inherit; text-align:
 
 /* Hero */
 .hero { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 18px; box-shadow: var(--shadow); }
-.hero-figure { font-family: var(--f-display); font-size: clamp(40px, 7vw, 56px); line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; display: block; color: var(--ink); }
+.hero-figure { font-family: var(--f-display); font-size: clamp(40px, 7vw, 44px); line-height: 50px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; display: block; color: var(--ink); }
 .hero-line { font-family: var(--f-display); font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--ink-2); }
 
 /* Meters */
@@ -106,6 +106,7 @@ button.li { width: 100%; border: 0; background: none; font: inherit; text-align:
 /* Buttons and fields */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .btn:hover { border-color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) { .btn { transition: transform .1s cubic-bezier(.16, 1, .3, 1); } .btn:active:not(:disabled) { transform: scale(.97); } }
 .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--ground); }
 .btn.primary:hover { opacity: .9; }
 .btn.danger { color: var(--tax); }
@@ -154,7 +155,26 @@ tfoot td { font-weight: 600; border-top: 1px solid var(--line-strong); border-bo
 .empty { padding: 28px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--ink-2); }
 details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--plan); }
 pre.lines { max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.5; background: var(--sunk); border-radius: 10px; padding: 10px; margin: 8px 0 0; white-space: pre; }
-.toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; background: var(--ink); color: var(--ground); padding: 10px 16px; border-radius: 12px; font-size: 14px; box-shadow: var(--shadow); }
+.toast { position: fixed; left: 0; right: 0; margin-inline: auto; width: max-content; max-width: calc(100% - 32px); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 20; display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--ground); padding: 6px 6px 6px 16px; min-height: 44px; border-radius: 14px; font-size: 14px; box-shadow: var(--shadow); }
+.toast > span { padding: 4px 10px 4px 0; }
+.toast-action { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--ground); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; flex: none; }
+.toast-action:focus-visible { outline-color: var(--ground); }
+/* The exiting screen pops out of flow (AnimatePresence popLayout) and is placed against this box. */
+.screens { position: relative; }
+.screens > div { display: flex; flex-direction: column; gap: 28px; }
+/* After a person card opens into the Member page, the sections rise in 40 ms apart (at most six steps). */
+.stagger { display: contents; }
+@media (prefers-reduced-motion: no-preference) {
+  .stagger > * { animation: rise .16s cubic-bezier(.16, 1, .3, 1) both; animation-delay: 200ms; }
+  .stagger > :nth-child(1) { animation-delay: 0ms; } .stagger > :nth-child(2) { animation-delay: 40ms; }
+  .stagger > :nth-child(3) { animation-delay: 80ms; } .stagger > :nth-child(4) { animation-delay: 120ms; }
+  .stagger > :nth-child(5) { animation-delay: 160ms; }
+  .stagger > header { animation: none; } /* its avatar is already flying in */
+}
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+/* The figure-changed cue (Figure.tsx): one fern underline flash at 0.3 opacity, never repeated. */
+.fig-cue { border-radius: 2px; animation: fig-cue .6s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes fig-cue { from { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--room) 30%, transparent); } to { box-shadow: inset 0 -3px 0 transparent; } }
 
 /* Import: family table (stacked cards on phones), member checklist, success card */
 /* A live region kept mounted while empty: out of the layout (no gap) but still in the accessibility tree. */

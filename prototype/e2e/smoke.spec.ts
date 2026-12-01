@@ -40,6 +40,9 @@ async function open(page: Page, route: string) {
   await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
 }
 
+/** The first screen of a real family with no files. */
+const ONBOARDING = 'Start with you, then add your family';
+
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 
 /** Plan's "Done this season" list. */
@@ -59,7 +62,9 @@ async function restore(page: Page, state: unknown) {
 async function startOwnFamilyImport(page: Page) {
   await open(page, 'home');
   await page.getByRole('button', { name: 'Start my own family' }).click();
-  await expect(page).toHaveURL(/#family$/);
+  // Leaving the sample opens "Start with you", which adds "You" to the family.
+  await expect(page).toHaveURL(/#home$/);
+  await expect(h1(page, ONBOARDING)).toBeVisible();
   await page.evaluate(() => { location.hash = 'import'; });
   await expect(h1(page, 'Import statements')).toBeVisible();
 }
@@ -214,11 +219,26 @@ for (const size of SIZES) {
         await expect(page.getByRole('region', { name: 'Before you start' })).toHaveCount(0);
       });
 
+      test('a missing screen file after a deploy reloads once, inside the screen transition', async ({ page }) => {
+        // The first request for Simulate's code fails, as it does when a deploy has replaced the file.
+        let failed = 0;
+        await page.route(/\/assets\/Simulate-[^/]+\.js$/, (route) => (failed++ === 0 ? route.abort() : route.continue()));
+        await open(page, 'home');
+        const reloaded = page.waitForEvent('load');
+        await page.evaluate(() => { location.hash = 'simulate'; });
+        await reloaded;
+        await expect(h1(page, 'Simulate a sale')).toBeVisible();
+        expect(failed).toBe(2);
+        // The failed file and the screen that could not load log errors before the reload (as on main); nothing after.
+        expect(errors.every((e) => /Failed to load resource|Simulate'\)|Failed to fetch|Importing a module script failed|error loading dynamically imported module/i.test(e)), errors.join('\n')).toBe(true);
+        errors.length = 0;
+      });
+
       test('Start my own family through setup', async ({ page }) => {
         await open(page, 'home');
         await page.getByRole('button', { name: 'Start my own family' }).click();
-        await expect(page).toHaveURL(/#family$/);
-        await expect(h1(page, 'Family')).toBeVisible();
+        await expect(page).toHaveURL(/#home$/);
+        await expect(h1(page, ONBOARDING)).toBeVisible();
         await open(page, 'setup');
         await expect(h1(page, 'Family setup')).toBeVisible();
         const name = page.getByLabel('Name', { exact: true });
@@ -231,8 +251,15 @@ for (const size of SIZES) {
         await expectNoSideScroll(page);
         await page.getByRole('button', { name: 'Done' }).click();
         await expect(page).toHaveURL(/#home$/);
+        // A family of one with no files lands on "Start with you", with the name from setup on the first card.
+        await expect(h1(page, ONBOARDING)).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Start my own family' })).toHaveCount(0);
+        await expect(page.getByLabel('Name', { exact: true }).first()).toHaveValue('Priya');
+        await page.getByRole('button', { name: 'Just me for now' }).click();
+        await expect(page).toHaveURL(/#import$/);
+        // The skip lasts until a reload, so go back without one.
+        await page.evaluate(() => { location.hash = 'home'; });
         await expect(h1(page, 'Your family')).toBeVisible();
-        await expect(page.getByText('sample family')).toHaveCount(0);
         await expect(page.getByRole('link', { name: /Priya/ }).first()).toBeVisible();
       });
 

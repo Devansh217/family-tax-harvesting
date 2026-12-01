@@ -9,6 +9,7 @@ import { dateLabel, inr, inrShort, units, unitWord } from '../format';
 import { Avatar, Svg, Icon } from '../parts';
 import { nameList, sleepOnIt } from '../plan';
 import { sipAmountNote, sipAmountOk, sipOutcomeLine, sipSourceLine } from '../sipLines';
+import { Figure } from '../Figure';
 
 type PlacementMove = Extract<Move, { kind: 'place_sip' | 'place_holding' }>;
 
@@ -224,7 +225,7 @@ function PlacementRow({ move }: { move: PlacementMove }) {
         </details>
       </div>
       <span className="stack" style={{ gap: 0, alignItems: 'flex-end', flex: 'none' }}>
-        <span className={`fig ${done ? 'good' : ''}`} style={{ fontSize: 14 }}>{`about ${inr(move.savingPerYear)}`}</span>
+        <Figure className={`fig ${done ? 'good' : ''}`} style={{ fontSize: 14 }} value={move.savingPerYear} say={`Now about ${inr(move.savingPerYear)} a year`}>{`about ${inr(move.savingPerYear)}`}</Figure>
         <span className="tiny muted">less tax a year</span>
       </span>
     </div>

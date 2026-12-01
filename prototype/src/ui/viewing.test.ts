@@ -21,5 +21,9 @@ describe('viewing another family', () => {
     expect(toast).toHaveBeenCalledWith('Read-only: you are viewing another family');
     expect(theirs.members.length).toBeGreaterThan(0);
     expect(v.nameOf(theirs.members[0]!.id)).toBe(theirs.members[0]!.name);
+    // A toast's action (Undo, See the plan) reaches the founder's toast unchanged.
+    const action = { label: 'Undo', run: vi.fn() };
+    v.toast('Marked done.', action);
+    expect(toast).toHaveBeenLastCalledWith('Marked done.', action);
   });
 });

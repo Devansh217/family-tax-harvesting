@@ -14,6 +14,7 @@ import { importHref } from '../plan';
 import { isPdf, readPdf as readPdfFile, readSpreadsheet } from '../readers';
 import { SampleBanner } from './Home';
 import { ItemCard, nextItemId, resultOf, type Item } from './ImportCard';
+import { Figure } from '../Figure';
 
 /**
  * `#import` shows the family table; `#import-<memberId>` (`importHref`, used by the Plan's gap links) that member's
@@ -90,7 +91,7 @@ function FamilyTable() {
         </table>
       </div>
       <div className="stack">
-        {guide.pct != null && <p>Moves use <strong className="fig">{guide.pct}%</strong> of the family's holdings by value</p>}
+        {guide.pct != null && <p>Moves use <Figure value={guide.pct} say={`Moves now use ${guide.pct}% of the family's holdings`}><strong className="fig">{guide.pct}%</strong></Figure> of the family's holdings by value</p>}
         <div><button className="btn primary" type="button" onClick={() => go('plan')}>{STOP}</button></div>
       </div>
 
@@ -260,7 +261,7 @@ function MemberChecklist({ memberId }: { memberId: string }) {
       )}
 
       <div className="stack">
-        {g.pct != null && <p>Moves use <strong className="fig">{g.pct}%</strong> of {whose(member.name)} holdings by value</p>}
+        {g.pct != null && <p>Moves use <Figure value={g.pct} say={`Moves now use ${g.pct}% of ${whose(member.name)} holdings`}><strong className="fig">{g.pct}%</strong></Figure> of {whose(member.name)} holdings by value</p>}
         <div><button className="btn primary" type="button" onClick={() => go('plan')}>{STOP}</button></div>
       </div>
 

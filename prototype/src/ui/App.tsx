@@ -1,6 +1,7 @@
 import { importOrReload } from './staleDeploy';
 import { importMemberOf } from './plan';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AnimatePresence, LazyMotion, MotionConfig, m } from 'motion/react';
 import { daysBetween, todayISO } from '../engine/dates';
 import { computeFamily } from '../engine/family';
 import { autoLink } from '../engine/links';
@@ -9,7 +10,8 @@ import { FY_2026_27 } from '../engine/rules';
 import type { AppState } from '../store';
 import { initialFamily, loadLocal, saveLocal } from '../storage/device';
 import { supabase } from '../cloud';
-import { AppCtx, useApp, type Ctx } from './app-context';
+import { AppCtx, useApp, type Ctx, type ToastAction } from './app-context';
+import { DUR, fade, loadFeatures, useInstant } from './motion';
 import { addSnapshot, loadMarket, snapshotOf, withFunds, withPrices, type Market } from './market';
 import { Svg, Icon } from './parts';
 import { Home } from './screens/Home';
@@ -49,7 +51,84 @@ export function App() {
       <div className="shell"><main><p className="muted" role="status" style={{ marginTop: 48, textAlign: 'center' }}>Opening your family…</p></main></div>
     );
   }
-  return <Main initial={initial} />;
+  return (
+    <LazyMotion features={loadFeatures} strict>
+      <MotionConfig reducedMotion="user"><Main initial={initial} /></MotionConfig>
+    </LazyMotion>
+  );
+}
+
+/** "Loading…" for a lazy screen, shown only after 200 ms so a fast load never flashes it. */
+function DelayedFallback() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setShown(true), 200); return () => window.clearTimeout(t); }, []);
+  return <p className="muted" role="status" style={{ marginTop: 48, textAlign: 'center' }}>{shown ? 'Loading…' : ''}</p>;
+}
+
+/**
+ * The routed screen. popLayout: the old screen fades out over 120 ms while the new one fades in over 160 ms and
+ * rises 8 px; nothing waits on the old one leaving. Suspense sits inside, so a lazy screen fades in once loaded.
+ */
+function ScreenTransition({ route, children }: { route: string; children: ReactNode }) {
+  const still = useInstant();
+  return (
+    <div className="screens">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <m.div
+          key={route}
+          data-screen={route}
+          initial={{ opacity: 0, y: still ? 0 : 8 }}
+          animate={{ opacity: 1, y: 0, transition: fade(DUR.in, still) }}
+          exit={{ opacity: 0, transition: fade(DUR.out, still) }}
+        >
+          <Suspense fallback={<DelayedFallback />}>{children}</Suspense>
+        </m.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** After a route change (never on first load), moves focus to the new screen's h1 once it has rendered. */
+function useFocusOnRoute(route: string) {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    let frame = 0;
+    const until = performance.now() + 3000; // a lazy screen may take a moment to load
+    const find = () => {
+      const h1 = document.querySelector<HTMLElement>(`[data-screen="${CSS.escape(route)}"] h1`);
+      if (h1) {
+        if (!h1.hasAttribute('tabindex')) h1.setAttribute('tabindex', '-1');
+        h1.focus({ preventScroll: true });
+      } else if (performance.now() < until) frame = requestAnimationFrame(find);
+    };
+    frame = requestAnimationFrame(find);
+    return () => cancelAnimationFrame(frame);
+  }, [route]);
+}
+
+function Toast({ toast, onClose }: { toast: { msg: string; action?: ToastAction; id: number } | null; onClose: () => void }) {
+  const still = useInstant();
+  return (
+    <AnimatePresence>
+      {toast && (
+        // One element for every toast: a new one replaces the text in place, so two never show at once.
+        <m.div
+          key="toast"
+          className="toast"
+          role="status"
+          initial={{ opacity: 0, y: still ? 0 : 8 }}
+          animate={{ opacity: 1, y: 0, transition: fade(DUR.toast, still) }}
+          exit={{ opacity: 0, y: still ? 0 : 8, transition: fade(DUR.toast, still) }}
+        >
+          <span>{toast.msg}</span>
+          {toast.action && (
+            <button className="toast-action" type="button" onClick={() => { toast.action!.run(); onClose(); }}>{toast.action.label}</button>
+          )}
+        </m.div>
+      )}
+    </AnimatePresence>
+  );
 }
 
 function InviteOnly() {
@@ -66,7 +145,7 @@ function InviteOnly() {
 function Main({ initial }: { initial: AppState }) {
   const [state, setState] = useState<AppState>(initial);
   const [route, setRoute] = useState(readRoute);
-  const [toastMsg, setToast] = useState<string | null>(null);
+  const [toastNow, setToast] = useState<{ msg: string; action?: ToastAction; id: number } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const timer = useRef<number>();
   const asOf = todayISO();
@@ -78,11 +157,14 @@ function Main({ initial }: { initial: AppState }) {
     return () => window.removeEventListener('hashchange', on);
   }, []);
 
-  const toast = useCallback((m: string) => {
-    setToast(m);
+  // A toast with an action stays 5 s, so there is time to reach it; a plain one 3.5 s.
+  const toast = useCallback((msg: string, action?: ToastAction) => {
+    setToast((t) => ({ msg, action, id: (t?.id ?? 0) + 1 }));
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(null), 2600);
+    timer.current = window.setTimeout(() => setToast(null), action ? 5000 : 3500);
   }, []);
+  const closeToast = useCallback(() => { window.clearTimeout(timer.current); setToast(null); }, []);
+  useFocusOnRoute(route);
   const cloud = useCloud(state, setState, toast);
   const [market, setMarket] = useState<Market>({ latest: null, previous: null, funds: null });
   // Settled once funds.json has arrived or failed for good (loadMarket never throws; a failure gives nulls).
@@ -181,7 +263,7 @@ function Main({ initial }: { initial: AppState }) {
             </div>
           )}
           <ChooseCopy />
-          <Suspense fallback={<p className="muted" role="status" style={{ marginTop: 48, textAlign: 'center' }}>Loading…</p>}>{screen}</Suspense>
+          <ScreenTransition route={route}>{screen}</ScreenTransition>
           <Footer />
         </main>
         <nav className="tabbar" aria-label="Main">
@@ -191,7 +273,9 @@ function Main({ initial }: { initial: AppState }) {
             </a>
           ))}
         </nav>
-        {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+        <Toast toast={toastNow} onClose={closeToast} />
+        {/* Figure.tsx reads figure changes here. */}
+        <p id="announcer" className="sr-only" aria-live="polite" />
       </div>
     </AppCtx.Provider>
   );
