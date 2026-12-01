@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plan after the review, in the demo's look</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.ph{--ground:#F5F3ED;--surface:#fff;--sunk:#EFECE3;--ink:#1C2A20;--ink-2:#5B5A4F;--line:#E7E3D8;--track:#ECE9DF;--room:#4A7C59;--room-ink:#33603F;--room-soft:#E5EFE6;--time:#A33E24;--time-soft:#FAE6DE;--plan:#2E4C9E;--shadow:0 1px 2px rgba(28,42,32,.05),0 8px 24px -12px rgba(28,42,32,.18);--ease:cubic-bezier(.16,1,.3,1)}
+.ph *{box-sizing:border-box}
+.ph p{margin:0}
+.fig{font-weight:600;font-variant-numeric:tabular-nums}
+.bar{display:flex;align-items:center;gap:12px;padding:12px 18px}
+.brand{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:19px;display:flex;align-items:center;gap:8px}
+.mark{width:26px;height:26px;border-radius:7px;background:var(--room);color:#fff;display:grid;place-items:center}
+.dots{flex:1;display:flex;gap:6px;justify-content:center}
+.dot{width:22px;height:6px;border-radius:9px;background:var(--room)}
+.ghost{all:unset;cursor:pointer;font-size:13px;font-weight:600;color:var(--room-ink);padding:0 10px;min-height:36px;display:inline-flex;align-items:center;border-radius:999px}
+.ghost:hover{background:var(--room-soft)}
+.ghost:focus-visible,.tick:focus-visible,.bigbtn:focus-visible{outline:2px solid var(--plan);outline-offset:2px}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--room-ink)}
+.muted{color:var(--ink-2)}
+h1.t{font-family:Fraunces,Georgia,serif;font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:0;text-align:center}
+.sprout{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;background:var(--room-soft);color:var(--room-ink)}
+.members{list-style:none;padding:0;margin:0;width:100%;display:flex;flex-direction:column;gap:8px}
+.members li{display:flex;gap:12px;align-items:center;padding:12px 14px;background:var(--surface);border-radius:14px;box-shadow:var(--shadow);opacity:.35;transition:opacity .2s}
+.members li.on{opacity:1}
+.m-tick{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--line);transform:scale(.6)}
+.on .m-tick{background:var(--room);animation:popR .28s var(--ease) forwards}
+.hero{position:relative;height:170px;display:grid;place-items:end center}
+.glow{position:absolute;bottom:-20px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(74,124,89,.3),transparent 65%);opacity:0}
+.glow.go{animation:glow .6s ease-out 1}
+@keyframes glow{0%{opacity:0}35%{opacity:1}100%{opacity:0}}
+.lvl{transition:transform .45s var(--ease)}
+.grain{position:absolute;bottom:96px;width:9px;height:14px;border-radius:50% 50% 50% 50%/65% 65% 35% 35%;background:var(--room);opacity:0;animation:fall .6s cubic-bezier(.5,0,.9,.6) forwards}
+@keyframes fall{0%{opacity:0;transform:translateY(-70px) rotate(0)}12%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translateY(40px) rotate(var(--r))}}
+.bigbtn{all:unset;cursor:pointer;font-family:Fraunces,Georgia,serif;font-size:44px;line-height:50px;font-weight:700;letter-spacing:-.03em;color:var(--room-ink);font-variant-numeric:tabular-nums;border-radius:8px;padding:0 6px}
+.bigbtn .u{border-bottom:2px dotted #A8C3AF}
+.bigbtn.go{animation:txt .6s ease-out 1}
+@keyframes txt{35%{text-shadow:0 0 18px rgba(74,124,89,.3)}}
+.why summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--plan);font-weight:600;font-size:14px}
+.why summary::-webkit-details-marker{display:none}
+.why summary svg{transition:transform .2s var(--ease)}
+.why[open] summary svg{transform:rotate(90deg)}
+.why .body{margin:0 0 6px;padding:10px 12px;border-radius:10px;background:var(--sunk);color:var(--ink-2);font-size:14px;line-height:1.45}
+.progress{height:8px;border-radius:9px;background:var(--track);overflow:hidden}
+.progress span{display:block;height:100%;background:var(--room);border-radius:9px;transition:width .45s var(--ease)}
+.moves{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+.move-wrap{position:relative;border-radius:14px;background:var(--room)}
+.swipe-tick{position:absolute;left:16px;top:24px;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px}
+.move{position:relative;display:flex;gap:6px;align-items:flex-start;padding:12px 14px 4px 8px;border-radius:14px;background:var(--surface);box-shadow:var(--shadow);touch-action:pan-y;cursor:grab;user-select:none}
+.move.snap{transition:transform .25s cubic-bezier(.34,1.3,.64,1)}
+.move.out{transition:transform .2s ease-in}
+.move.is-done{background:#F7FAF7}
+.tick{all:unset;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;flex:none;margin-top:-8px;border-radius:12px}
+.box{width:24px;height:24px;border-radius:999px;border:2px solid #857F70;display:grid;place-items:center}
+.box.on{background:var(--room);border-color:var(--room);animation:popR .28s var(--ease)}
+.box.on path{stroke-dasharray:20;stroke-dashoffset:20;animation:draw .25s ease-out forwards}
+@keyframes popR{0%{transform:scale(.6)}60%{transform:scale(1.1)}100%{transform:scale(1)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+.save{display:flex;flex-direction:column;align-items:flex-end;font-weight:700;color:var(--room-ink);font-variant-numeric:tabular-nums;flex:none}
+.back{animation:rise .2s ease-out}
+.cueA .num{animation:digA .2s ease-out}.cueB .num{animation:digB .2s ease-out}
+@keyframes digA{from{opacity:.15;transform:translateY(3px)}to{opacity:1;transform:none}}
+@keyframes digB{from{opacity:.15;transform:translateY(3px)}to{opacity:1;transform:none}}
+.flash{position:absolute;left:0;right:0;bottom:-2px;height:3px;border-radius:2px;background:var(--room);opacity:0}
+.cueA .flash{animation:flA .6s ease-out}.cueB .flash{animation:flB .6s ease-out}
+@keyframes flA{25%{opacity:.3}}@keyframes flB{25%{opacity:.3}}
+.toast{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--ink);color:#fff;font-size:14px;line-height:1.4;animation:rise .2s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.sheet{animation:up .32s var(--ease)}
+@keyframes up{from{transform:translateY(100%)}to{transform:none}}
+.scrim{animation:fade .2s ease-out}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.screen{animation:scr .16s ease-out}
+@keyframes scr{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.ph *{animation:none!important;transition:none!important}.members li{opacity:1}.grain{display:none}}
+</style>
+</helmet>
+<div class="ph" style="width: 390px; height: 1300px; background: #F5F3ED; color: #1C2A20; font-family: 'Public Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; position: relative; overflow: hidden; display: flex; flex-direction: column">
+  <header class="bar">
+    <span class="brand"><span class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V8"/><path d="M12 8c-1.6-1.2-1.6-3.6 0-5 1.6 1.4 1.6 3.8 0 5z"/><path d="M12 11.5c-2.6 0-4.2-1.4-4.8-3.6 2.6 0 4.2 1.4 4.8 3.6zM12 11.5c2.6 0 4.2-1.4 4.8-3.6-2.6 0-4.2 1.4-4.8 3.6z"/><path d="M12 16c-2.6 0-4.2-1.4-4.8-3.6 2.6 0 4.2 1.4 4.8 3.6zM12 16c2.6 0 4.2-1.4 4.8-3.6-2.6 0-4.2 1.4-4.8 3.6z"/></svg></span>Harvesting</span>
+    <div class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+    <button type="button" class="ghost" onClick="{{ replay }}">Replay</button>
+  </header>
+
+  <sc-if value="{{ adding }}" hint-placeholder-val="{{ false }}">
+    <section class="screen" style="padding: 30px 18px 0; display: flex; flex-direction: column; align-items: center; gap: 14px">
+      <div class="sprout"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V8"/><path d="M12 8c-1.6-1.2-1.6-3.6 0-5 1.6 1.4 1.6 3.8 0 5z"/><path d="M12 11.5c-2.6 0-4.2-1.4-4.8-3.6 2.6 0 4.2 1.4 4.8 3.6zM12 11.5c2.6 0 4.2-1.4 4.8-3.6-2.6 0-4.2 1.4-4.8 3.6z"/><path d="M12 16c-2.6 0-4.2-1.4-4.8-3.6 2.6 0 4.2 1.4 4.8 3.6zM12 16c2.6 0 4.2-1.4 4.8-3.6-2.6 0-4.2 1.4-4.8 3.6z"/></svg></div>
+      <h1 class="t">Adding up the family’s lots…</h1>
+      <ul class="members">
+        <sc-for list="{{ tally }}" as="m" hint-placeholder-count="3">
+          <li class="{{ m.cls }}"><span class="m-tick"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span><span class="fig">{{ m.name }}</span><span class="muted" style="margin-left: auto; font-size: 14px">room ₹1,25,000</span></li>
+        </sc-for>
+      </ul>
+      <button type="button" class="ghost" onClick="{{ skip }}">Skip</button>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{ showPlan }}" hint-placeholder-val="{{ true }}">
+    <section class="screen" style="padding: 0 18px; display: flex; flex-direction: column; gap: 14px">
+      <div class="hero">
+        <div class="{{ glowCls }}"></div>
+        <sc-if value="{{ grainsOn }}" hint-placeholder-val="{{ false }}">
+          <sc-for list="{{ grains }}" as="g" hint-placeholder-count="0"><span class="grain" style="{{ g.style }}"></span></sc-for>
+        </sc-if>
+        <svg viewBox="0 0 160 110" width="170" height="117" aria-hidden="true" style="position: relative">
+          <defs><clipPath id="bowl"><path d="M14 40h132l-14 58a10 10 0 0 1-10 8H38a10 10 0 0 1-10-8z"/></clipPath></defs>
+          <g clip-path="url(#bowl)">
+            <rect x="0" y="0" width="160" height="110" fill="#EFECE3"/>
+            <rect class="lvl" x="0" y="0" width="160" height="110" fill="#CFE0D3" style="{{ possibleStyle }}"/>
+            <rect class="lvl" x="0" y="0" width="160" height="110" fill="#4A7C59" style="{{ doneStyle }}"/>
+            <path d="M0 52h160M0 64h160M0 76h160M0 88h160M0 100h160" stroke="#33603F" stroke-opacity=".12" stroke-width="2"/>
+          </g>
+          <path d="M14 40h132l-14 58a10 10 0 0 1-10 8H38a10 10 0 0 1-10-8z" fill="none" stroke="#33603F" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M8 40h144" stroke="#33603F" stroke-width="6" stroke-linecap="round"/>
+        </svg>
+      </div>
+
+      <div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px">
+        <span class="kicker">This plan can make</span>
+        <button type="button" class="{{ bigCls }}" onClick="{{ openSheet }}" aria-label="{{ bigAria }}"><span class="u" aria-hidden="true">{{ shownText }}</span></button>
+        <p style="font-size: 16px; font-weight: 600">of gains tax-free this season, estimated.</p>
+        <p class="muted" style="font-size: 14px">Tap the figure to see how it adds up.</p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 4px; background: #fff; border-radius: 14px; box-shadow: 0 1px 2px rgba(28,42,32,.05), 0 8px 24px -12px rgba(28,42,32,.18)">
+        <p style="font-size: 15px">Worth up to <span class="fig">₹31,250</span> in tax later, in a year your gains pass ₹1,25,000.</p>
+        <details class="why"><summary><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>Why later, not now?</summary>
+          <p class="body">Gains made tax-free stop being taxed later, when you sell. That is worth up to ₹31,250 after costs, but only in a year your gains would go past the ₹1,25,000 exemption. Separately, ₹18,200 can come off this year’s tax.</p>
+        </details>
+      </div>
+
+      <p style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 6px 12px; background: #FAE6DE; color: #A33E24; font-size: 14px; font-weight: 600"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Last safe day to sell: Fri 27 Mar</p>
+
+      <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 4px">
+        <h2 style="margin: 0; font-size: 16px">Your moves</h2>
+        <span class="muted" style="font-size: 14px">Tick, or swipe right</span>
+      </div>
+      <div class="progress"><span style="{{ progStyle }}"></span></div>
+      <p class="{{ cueCls }}" style="position: relative; align-self: flex-start; font-size: 15px; margin-top: -6px"><span class="num fig" style="color: #33603F">{{ doneText }}</span> made tax-free <span class="muted">· {{ doneCount }} of 2 counted moves</span><span class="flash"></span></p>
+      <sc-if value="{{ heldOn }}" hint-placeholder-val="{{ false }}"><p style="font-size: 14px; line-height: 1.4; color: #5B5A4F; margin-top: -8px">Meera’s move is done but not counted: her room may be smaller. Import this year’s tax P&amp;L to count it.</p></sc-if>
+      <p aria-live="polite" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">{{ liveText }}</p>
+
+      <ul class="moves">
+        <sc-for list="{{ moves }}" as="m" hint-placeholder-count="3">
+          <li class="move-wrap">
+            <span class="swipe-tick" style="{{ m.tickStyle }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>{{ m.swipeWord }}</span>
+            <div class="{{ m.cls }}" style="{{ m.style }}" onPointerDown="{{ m.down }}" onPointerMove="{{ m.move }}" onPointerUp="{{ m.up }}" onPointerCancel="{{ m.cancel }}">
+              <button type="button" class="tick" onClick="{{ m.toggle }}" onPointerDown="{{ m.stop }}" aria-pressed="{{ m.pressed }}" aria-label="{{ m.tickLabel }}"><span class="{{ m.boxCls }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span></button>
+              <div style="flex: 1; min-width: 0">
+                <p class="fig" style="line-height: 1.35">{{ m.title }}</p>
+                <p class="muted" style="font-size: 14px">{{ m.who }}</p>
+                <p style="font-size: 14px; margin-top: 2px">{{ m.when }}</p>
+                <sc-if value="{{ m.flag }}" hint-placeholder-val="{{ false }}"><p style="font-size: 14px; line-height: 1.4; color: #A33E24; margin-top: 2px">{{ m.flagText }}</p></sc-if>
+                <details class="why" onPointerDown="{{ m.stop }}"><summary><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>Why?</summary><p class="body">{{ m.why }}</p></details>
+              </div>
+              <div class="save" style="{{ m.saveStyle }}">{{ m.gainText }}<span class="muted" style="font-size: 12px; font-weight: 500">{{ m.saveWord }}</span><sc-if value="{{ m.approx }}" hint-placeholder-val="{{ false }}"><span style="margin-top: 4px; border-radius: 999px; padding: 1px 8px; background: #ECE9DF; color: #5B5A4F; font-size: 12px; font-weight: 600">about</span></sc-if></div>
+            </div>
+          </li>
+        </sc-for>
+      </ul>
+      <p style="font-size: 14px; color: #A33E24">2 lots left out: purchase date unclear. <a href="#" style="color: #A33E24; font-weight: 600">Fix on Meera’s page</a></p>
+    </section>
+  </sc-if>
+
+  <p class="muted" style="margin: auto 0 0; padding: 18px 18px 22px; text-align: center; font-size: 13px; line-height: 1.45">Harvesting never places trades. Estimates from your imported statements, not a recommendation to buy, sell or hold, and not tax advice. Check large moves with a CA.</p>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="position: absolute; left: 18px; right: 18px; bottom: 84px"><div class="toast">{{ toastText }}</div></div>
+  </sc-if>
+
+  <sc-if value="{{ sheet }}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" onClick="{{ closeSheet }}" style="position: absolute; inset: 0; background: rgba(28,42,32,.35)"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="How ₹2,50,000 adds up" style="position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 22px 22px 0 0; padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 -8px 30px -12px rgba(28,42,32,.35)">
+      <span style="align-self: center; width: 40px; height: 4px; border-radius: 999px; background: #D6D1C3"></span>
+      <div style="display: flex; justify-content: space-between; align-items: center"><span class="kicker">How ₹2,50,000 adds up</span><button type="button" onClick="{{ closeSheet }}" aria-label="Close" style="all: unset; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1C2A20" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <p class="muted">Each person can make ₹1,25,000 of long-term gains tax-free a year. This plan uses:</p>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{ sheetRows }}" as="r" hint-placeholder-count="3">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: #F5F3ED; border-radius: 12px"><span style="{{ r.av }}">{{ r.initial }}</span><span style="flex: 1; display: flex; flex-direction: column">{{ r.label }}<span style="{{ r.noteStyle }}">{{ r.note }}</span></span><span class="fig" style="{{ r.figStyle }}">{{ r.gainText }}</span></div>
+        </sc-for>
+        <div style="display: flex; justify-content: space-between; padding: 8px 12px 0; font-weight: 700"><span>Gains made tax-free</span><span class="fig" style="color: #33603F">₹2,50,000</span></div>
+      </div>
+      <p class="muted" style="font-size: 14px">Meera’s ₹90,000 is left out of the total: gains she booked since 1 April aren’t imported yet, so her room may be smaller. Arjun’s figure is about: some units use their average cost.</p>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1300}}'>
+const TOTAL = 250000; // flagged moves are left out of every headline (#105)
+const MEMBERS = ['Arjun', 'Meera', 'Ravi'];
+const MOVES = [
+  { id: 'a', title: 'Sell and buy back 210 units of Parag Parikh Flexi Cap', who: 'Arjun · Zerodha Coin', initial: 'A', label: 'Arjun · Parag Parikh Flexi Cap', gain: 125000, when: 'Sell Mon 9 Mar · buy back Tue 10 Mar', approx: true, flag: false, flagText: '',
+    why: 'Saves about ₹15,625 of tax on a future sale and costs about ₹120. Some units were bought before your trade history, so this uses their average cost and leaves 10% of the room spare; check the gain in your broker’s tax P&L after selling. Units are for today’s prices, so check again on the day.' },
+  { id: 'b', title: 'Sell and buy back 64 shares of HDFC Bank', who: 'Meera · Angel One', initial: 'M', label: 'Meera · HDFC Bank', gain: 90000, when: 'Sell Mon 9 Mar · buy back Tue 10 Mar', approx: false, flag: true,
+    flagText: 'Room may be smaller: gains booked since 1 Apr aren’t counted. Import this year’s tax P&L before acting.',
+    why: 'Saves about ₹11,250 of tax on a future sale and costs about ₹90. Units are for today’s prices, so check again on the day.' },
+  { id: 'c', title: 'Sell and buy back 1,180 units of UTI Nifty 50 Index Fund', who: 'Ravi · Groww', initial: 'R', label: 'Ravi · UTI Nifty 50 Index', gain: 125000, when: 'Sell Mon 9 Mar · buy back Wed 11 Mar', approx: false, flag: false, flagText: '',
+    why: 'Saves about ₹15,625 of tax on a future sale and costs about ₹60. Mutual funds take 1–2 days to pay out, so the buy-back is two days later.' },
+];
+const W = 354;
+const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+const avatar = 'width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; background: #E5EFE6; color: #33603F; font-weight: 700; font-size: 13px; flex: none';
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { phase: 'rest', tallied: 3, shown: TOTAL, possible: 0.85, glow: false, grainsOn: false, grainSeed: 0, done: {}, cue: 0, toast: '', sheet: false, drag: null, out: null };
+    this.timers = [];
+  }
+  componentDidMount() { this.play(); }
+  componentWillUnmount() { this.clear(); }
+  clear() { this.timers.forEach((t) => clearTimeout(t)); this.timers = []; if (this.raf) cancelAnimationFrame(this.raf); }
+  later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
+  reduced() { return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+  play() {
+    this.clear();
+    if (this.reduced()) { this.setState({ phase: 'rest', shown: TOTAL, possible: 0.85, tallied: 3 }); return; }
+    this.setState({ phase: 'adding', tallied: 0, shown: 0, possible: 0, glow: false, sheet: false });
+    MEMBERS.forEach((_, i) => this.later(() => { this.setState({ tallied: i + 1 }); this.buzz(6); }, 150 * (i + 1)));
+    this.later(() => this.reveal(), 150 * MEMBERS.length + 350);
+  }
+  reveal() {
+    this.clear();
+    this.setState({ phase: 'rest', tallied: 3, shown: 0, possible: 0 });
+    this.drop();
+    this.later(() => this.setState({ possible: 0.85 }), 450);
+    const start = performance.now();
+    const dur = 1100;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / dur);
+      const e = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+      if (t < 1) { this.setState({ shown: TOTAL * e }); this.raf = requestAnimationFrame(step); }
+      else { this.setState({ shown: TOTAL, glow: true }); this.later(() => this.setState({ glow: false }), 650); }
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+  drop() {
+    if (this.reduced()) return;
+    this.setState({ grainsOn: false });
+    this.later(() => this.setState({ grainsOn: true, grainSeed: this.state.grainSeed + 1 }), 10);
+    this.later(() => this.setState({ grainsOn: false }), 760);
+  }
+  setDone(id, on) {
+    const done = { ...this.state.done, [id]: on };
+    const all = MOVES.every((m) => done[m.id]);
+    this.setState({ done, cue: this.state.cue + 1, toast: all && on ? '₹2,50,000 of gains made tax-free this season. Meera’s move counts once her tax P&L is in.' : on && MOVES.find((m) => m.id === id).flag ? 'Marked done. Not counted until this year’s tax P&L is in.' : on ? 'Marked done. Tap the tick again to undo.' : 'Marked not done.' });
+    if (on) { this.drop(); this.buzz(18); }
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.setState({ toast: '' }), 3500);
+  }
+  down(id, e) {
+    if (this.state.done[id]) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+    this.setState({ drag: { id, x0: e.clientX, y0: e.clientY, x: 0, lock: null, armed: false } });
+  }
+  move(id, e) {
+    const d = this.state.drag;
+    if (!d || d.id !== id || d.lock === 'y') return;
+    const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+    let lock = d.lock;
+    if (!lock && (Math.abs(dx) > 24 || Math.abs(dy) > 24)) lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (lock !== 'x') { this.setState({ drag: { ...d, lock } }); return; }
+    const x = Math.max(0, dx - 24);
+    const armed = x >= Math.max(120, W * 0.4);
+    if (armed && !d.armed) this.buzz(10);
+    this.setState({ drag: { ...d, lock, x, armed } });
+  }
+  up(id) {
+    const d = this.state.drag;
+    if (!d || d.id !== id) return;
+    if (d.armed) {
+      this.setState({ drag: null, out: id });
+      this.later(() => { this.setState({ out: null }); this.setDone(id, true); }, 200);
+    } else this.setState({ drag: null });
+  }
+  renderVals() {
+    const s = this.state;
+    const doneSum = MOVES.filter((m) => s.done[m.id] && !m.flag).reduce((a, m) => a + m.gain, 0);
+    const doneCount = MOVES.filter((m) => s.done[m.id] && !m.flag).length;
+    const doneFrac = (doneSum / TOTAL) * 0.85;
+    const lvl = (f) => 'transform: translateY(' + (106 - f * 62) + 'px)';
+    return {
+      adding: s.phase === 'adding',
+      showPlan: s.phase !== 'adding',
+      tally: MEMBERS.map((name, i) => ({ name, cls: i < s.tallied ? 'on' : '' })),
+      skip: () => this.reveal(),
+      replay: () => this.play(),
+      glowCls: s.glow ? 'glow go' : 'glow',
+      grainsOn: s.grainsOn,
+      grains: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ style: 'left: calc(50% + ' + ((i - 3) * 14 + ((i * 7 + s.grainSeed * 5) % 9) - 4) + 'px); --r: ' + (((i * 37) % 160) - 80) + 'deg; animation-delay: ' + (i * 35) + 'ms' })),
+      possibleStyle: lvl(s.possible),
+      doneStyle: lvl(doneFrac),
+      bigCls: s.glow ? 'bigbtn go' : 'bigbtn',
+      shownText: inr(s.shown),
+      bigAria: inr(TOTAL) + ' of gains tax-free. Show how it adds up.',
+      openSheet: () => this.setState({ sheet: true }),
+      closeSheet: () => this.setState({ sheet: false }),
+      progStyle: 'width: ' + (doneSum / TOTAL) * 100 + '%',
+      doneText: inr(doneSum),
+      doneCount,
+      cueCls: s.cue === 0 ? '' : (s.cue % 2 ? 'cueA' : 'cueB'),
+      liveText: s.cue === 0 ? '' : inr(doneSum) + ' of ' + inr(TOTAL) + ' made tax-free, ' + doneCount + ' of 2 counted moves done.',
+      toastOn: !!s.toast,
+      toastText: s.toast,
+      sheet: s.sheet,
+      sheetRows: MOVES.map((m) => ({ ...m, gainText: inr(m.gain), av: avatar, note: m.flag ? 'Not counted: room may be smaller' : '', noteStyle: m.flag ? 'font-size: 13px; color: #A33E24' : 'display: none', figStyle: m.flag ? 'color: #857F70; text-decoration: line-through' : '' })),
+      heldOn: MOVES.some((m) => m.flag && s.done[m.id]),
+      moves: MOVES.map((m) => {
+        const on = !!s.done[m.id];
+        const drag = s.drag && s.drag.id === m.id ? s.drag : null;
+        const x = s.out === m.id ? W + 20 : drag ? drag.x : 0;
+        const cls = 'move' + (on ? ' is-done back' : '') + (s.out === m.id ? ' out' : drag ? '' : ' snap');
+        return {
+          ...m,
+          gainText: inr(m.gain),
+          saveWord: m.flag ? (on ? 'done, not counted' : 'not counted') : 'tax-free',
+          saveStyle: m.flag ? 'color: #857F70' : '',
+          cls,
+          style: 'transform: translateX(' + x + 'px)',
+          tickStyle: 'opacity: ' + Math.min(1, x / 120),
+          swipeWord: drag && drag.armed ? 'Let go to mark done' : 'Done',
+          down: (e) => this.down(m.id, e),
+          move: (e) => this.move(m.id, e),
+          up: () => this.up(m.id),
+          cancel: () => this.setState({ drag: null }),
+          stop: (e) => e.stopPropagation(),
+          toggle: () => this.setDone(m.id, !on),
+          pressed: on ? 'true' : 'false',
+          tickLabel: (on ? 'Mark not done: ' : 'Mark done: ') + m.title,
+          boxCls: on ? 'box on' : 'box',
+        };
+      }),
+    };
+  }
+}
+</script>
+</body>
+</html>

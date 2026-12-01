@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Motion values, spike vs reviewed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&amp;family=Public+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.fig{font-variant-numeric:tabular-nums}
+.card{background:#fff;border:1px solid #E7E3D8;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.panes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pane{position:relative;height:190px;border-radius:12px;background:#F5F3ED;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.tag{position:absolute;top:8px;left:8px;font:700 11px/1 "Public Sans",sans-serif;padding:4px 7px;border-radius:999px;color:#fff;z-index:3}
+.tag.s{background:#B3261E}.tag.r{background:#33603F}
+.vals{font-size:12px;line-height:1.4;color:#5B5A4F;margin:0}
+.play{all:unset;cursor:pointer;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid #D6D1C3;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;color:#1C2A20}
+.play:hover{background:#F5F3ED}
+.play:focus-visible{outline:2px solid #2E4C9E;outline-offset:2px}
+/* screen transition */
+.layer{position:absolute;inset:34px 14px 14px;border-radius:10px;background:#fff;border:1px solid #E7E3D8;padding:10px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px}
+.layer b{font-family:Fraunces,Georgia,serif;font-size:15px}
+.bar{display:block;height:8px;border-radius:999px;background:#ECE9DF}
+.sOld{animation:sOut calc(.25s*var(--k)) ease-in forwards}
+.sNew{opacity:0;animation:sIn calc(.3s*var(--k)) ease-out calc(.25s*var(--k)) forwards}
+@keyframes sOut{to{opacity:0;transform:translateX(-40px);filter:blur(4px)}}
+@keyframes sIn{from{opacity:0;transform:translateX(40px);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
+.rOld{animation:rOut calc(.12s*var(--k)) ease-out forwards}
+.rNew{opacity:0;animation:rIn calc(.16s*var(--k)) ease-out forwards}
+@keyframes rOut{to{opacity:0}}
+@keyframes rIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* tick */
+.box{width:44px;height:44px;border-radius:999px;background:#4A7C59;display:grid;place-items:center}
+.tS{animation:popS calc(.45s*var(--k)) ease-out}
+@keyframes popS{0%{transform:scale(0)}50%{transform:scale(1.3)}100%{transform:scale(1)}}
+.tR{animation:popR calc(.28s*var(--k)) cubic-bezier(.16,1,.3,1)}
+@keyframes popR{0%{transform:scale(.6)}60%{transform:scale(1.1)}100%{transform:scale(1)}}
+.tR path{stroke-dasharray:20;stroke-dashoffset:20;animation:draw calc(.25s*var(--k)) ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+/* figure changed */
+.cueNum{animation:digits calc(.2s*var(--k)) ease-out}
+@keyframes digits{from{opacity:.15;transform:translateY(3px)}to{opacity:1;transform:none}}
+.flash{position:absolute;left:0;right:0;bottom:-3px;height:3px;border-radius:2px;background:#4A7C59;opacity:0;animation:flash calc(.6s*var(--k)) ease-out}
+@keyframes flash{0%{opacity:0}25%{opacity:.3}100%{opacity:0}}
+/* toast */
+.toS{animation:toS calc(.4s*var(--k)) cubic-bezier(.34,1.56,.64,1)}
+@keyframes toS{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+.toR{animation:toR calc(.2s*var(--k)) ease-out}
+@keyframes toR{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* grains */
+.coin{position:absolute;top:44px;width:12px;height:12px;border-radius:999px;background:#E3A83B;border:2px solid #B9811F;box-sizing:border-box;opacity:0;animation:coin calc(1.2s*var(--k)) cubic-bezier(.3,0,.7,1) forwards}
+@keyframes coin{0%{opacity:0;transform:translate(0,0) rotate(0)}10%{opacity:1}90%{opacity:1}100%{opacity:0;transform:translate(var(--dx),96px) rotate(540deg)}}
+.grain{position:absolute;top:56px;width:6px;height:10px;border-radius:999px;background:#4A7C59;opacity:0;animation:grain calc(.55s*var(--k)) cubic-bezier(.3,0,.8,.4) forwards}
+@keyframes grain{0%{opacity:0;transform:translateY(0) rotate(0)}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translateY(74px) rotate(80deg)}}
+.meter{position:absolute;left:18px;right:18px;bottom:30px;height:12px;border-radius:999px;background:#ECE9DF;overflow:hidden}
+.meter span{display:block;height:100%;width:62%;background:#4A7C59;border-radius:999px}
+.meterS span{background:#E3A83B}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}.sNew,.rNew{opacity:1}.sOld,.rOld{opacity:0}}
+</style>
+</helmet>
+<div style="{{ rootStyle }}">
+  <div style="display: flex; align-items: center; gap: 16px">
+    <div style="flex: 1">
+      <h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 28px; line-height: 34px">Spike values vs reviewed values</h1>
+      <p style="margin: 4px 0 0; font-size: 14px; color: #5B5A4F">Left of each card is the spike as built; right is what the review asks H1 to write into the spec. Press play, or slow everything down to see the difference.</p>
+    </div>
+    <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; cursor: pointer; min-height: 44px"><input type="checkbox" checked="{{ slow }}" onChange="{{ toggleSlow }}" style="width: 18px; height: 18px; accent-color: #4A7C59">Slow motion ×4</label>
+    <button type="button" onClick="{{ playAll }}" style="all: unset; cursor: pointer; min-height: 44px; padding: 0 18px; border-radius: 12px; background: #4A7C59; color: #fff; font-weight: 600; display: inline-flex; align-items: center; gap: 8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play all</button>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px">
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 16px">Count-up (P0)</h2><button type="button" class="play" onClick="{{ playCount }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play</button></div>
+      <div class="panes">
+        <div class="pane"><span class="tag s">Spike</span>
+          <span class="fig" style="font-family: Fraunces, Georgia, serif; font-weight: 700; font-size: 26px">{{ cSpikeText }}</span>
+          <span style="font-size: 12px; color: #B3261E; font-weight: 600">{{ peakText }}</span>
+        </div>
+        <div class="pane"><span class="tag r">Reviewed</span>
+          <span class="fig" style="font-family: Fraunces, Georgia, serif; font-weight: 700; font-size: 26px">{{ cRevText }}</span>
+          <span style="font-size: 12px; color: #33603F; font-weight: 600">Never passes ₹3,40,000</span>
+        </div>
+      </div>
+      <div class="panes"><p class="vals">spring, bounce 0.5. The figure goes past the true total and settles back.</p><p class="vals">1.1 s ease-out-expo, lands exactly. Final value in the DOM from the start.</p></div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 16px">Screen transition (P2)</h2><button type="button" class="play" onClick="{{ playScreen }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play</button></div>
+      <div class="panes">
+        <div class="pane"><span class="tag s">Spike</span>
+          <sc-if value="{{ on.screen }}" hint-placeholder-val="{{ true }}">
+            <div class="layer sOld"><b>Home</b><span class="bar" style="width: 90%"></span><span class="bar" style="width: 70%"></span><span class="bar" style="width: 80%"></span></div>
+            <div class="layer sNew"><b>Plan</b><span class="bar" style="width: 60%; background: #A8C3AF"></span><span class="bar" style="width: 85%"></span><span class="bar" style="width: 75%"></span></div>
+          </sc-if>
+        </div>
+        <div class="pane"><span class="tag r">Reviewed</span>
+          <sc-if value="{{ on.screen }}" hint-placeholder-val="{{ true }}">
+            <div class="layer rOld"><b>Home</b><span class="bar" style="width: 90%"></span><span class="bar" style="width: 70%"></span><span class="bar" style="width: 80%"></span></div>
+            <div class="layer rNew"><b>Plan</b><span class="bar" style="width: 60%; background: #A8C3AF"></span><span class="bar" style="width: 85%"></span><span class="bar" style="width: 75%"></span></div>
+          </sc-if>
+        </div>
+      </div>
+      <div class="panes"><p class="vals">mode “wait”: x −40 with blur 4 px out, then x 40 in. About 550 ms before Plan is readable.</p><p class="vals">popLayout: 120 ms fade out while Plan fades in over 160 ms, y 8 → 0. No blur.</p></div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 16px">Tick a move done</h2><button type="button" class="play" onClick="{{ playTick }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play</button></div>
+      <div class="panes">
+        <div class="pane"><span class="tag s">Spike</span>
+          <sc-if value="{{ on.tick }}" hint-placeholder-val="{{ true }}"><span class="box tS"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span></sc-if>
+        </div>
+        <div class="pane"><span class="tag r">Reviewed</span>
+          <sc-if value="{{ on.tick }}" hint-placeholder-val="{{ true }}"><span class="box tR"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span></sc-if>
+        </div>
+      </div>
+      <div class="panes"><p class="vals">scale [0, 1.3, 1] over 450 ms. Grows from nothing and balloons.</p><p class="vals">scale [0.6, 1.1, 1] over 280 ms on the house curve; tick draws in 250 ms.</p></div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 16px">A figure changes (P1, new)</h2><button type="button" class="play" onClick="{{ playCue }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play</button></div>
+      <div class="panes">
+        <div class="pane"><span class="tag s">Today</span>
+          <span style="font-size: 13px; color: #5B5A4F">Done so far</span>
+          <span class="fig" style="font-weight: 700; font-size: 24px">{{ cueText }}</span>
+          <span style="font-size: 12px; color: #B3261E; font-weight: 600">Changes with no cue</span>
+        </div>
+        <div class="pane"><span class="tag r">Reviewed</span>
+          <span style="font-size: 13px; color: #5B5A4F">Done so far</span>
+          <sc-if value="{{ on.cue }}" hint-placeholder-val="{{ true }}">
+            <span style="position: relative"><span class="fig cueNum" style="display: inline-block; font-weight: 700; font-size: 24px; color: #33603F">{{ cueText }}</span><span class="flash"></span></span>
+          </sc-if>
+          <span style="font-size: 12px; color: #5B5A4F; text-align: center; padding: 0 10px">Screen reader: “{{ cueText }} of ₹3,40,000 done.”</span>
+        </div>
+      </div>
+      <div class="panes"><p class="vals">Member Today/After, Home open gain, Simulate verdict, the Plan meter: all change silently.</p><p class="vals">One shared cue: 200 ms digit cross-fade, one fern underline flash at 0.3, aria-live sentence.</p></div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 16px">“Harvest done” toast</h2><button type="button" class="play" onClick="{{ playToast }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play</button></div>
+      <div class="panes">
+        <div class="pane" style="justify-content: flex-end; padding-bottom: 16px; box-sizing: border-box"><span class="tag s">Spike</span>
+          <sc-if value="{{ on.toast }}" hint-placeholder-val="{{ true }}"><div class="toS" style="margin: 0 10px; padding: 10px 12px; border-radius: 12px; background: #E3A83B; color: #1C2A20; font-size: 13px; font-weight: 700">🏆 Nicely handled.</div></sc-if>
+        </div>
+        <div class="pane" style="justify-content: flex-end; padding-bottom: 16px; box-sizing: border-box"><span class="tag r">Reviewed</span>
+          <sc-if value="{{ on.toast }}" hint-placeholder-val="{{ true }}"><div class="toR" role="status" style="margin: 0 10px; padding: 10px 12px; border-radius: 12px; background: #1C2A20; color: #F5F3ED; font-size: 13px; line-height: 1.35">₹3,40,000 of gains made tax-free this season.</div></sc-if>
+        </div>
+      </div>
+      <div class="panes"><p class="vals">Trophy emoji, marigold fill, spring pop. Says nothing about what happened.</p><p class="vals">Calm surface, states the figure, fades and rises 8 px over 200 ms.</p></div>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 16px">Grains into the basket</h2><button type="button" class="play" onClick="{{ playGrains }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Play</button></div>
+      <div class="panes">
+        <div class="pane"><span class="tag s">Spike</span>
+          <sc-if value="{{ on.grains }}" hint-placeholder-val="{{ true }}">
+            <sc-for list="{{ coins }}" as="c" hint-placeholder-count="18"><span class="coin" style="{{ c.style }}"></span></sc-for>
+          </sc-if>
+          <span class="meter meterS"><span></span></span>
+        </div>
+        <div class="pane"><span class="tag r">Reviewed</span>
+          <sc-if value="{{ on.grains }}" hint-placeholder-val="{{ true }}">
+            <sc-for list="{{ grains }}" as="g" hint-placeholder-count="7"><span class="grain" style="{{ g.style }}"></span></sc-for>
+          </sc-if>
+          <span class="meter"><span></span></span>
+        </div>
+      </div>
+      <div class="panes"><p class="vals">18 pieces, gold coins, 540° spin, 1.2 s, marigold basket. Coins say cash; the product means tax-free gains.</p><p class="vals">7 fern grains, at most 80° turn, done in under 700 ms. The basket is the plan’s own meter.</p></div>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 13px">
+    <strong style="font-size: 14px">Cut outright:</strong>
+    <span style="padding: 6px 12px; border-radius: 999px; background: #FBE6E3; color: #B3261E; font-weight: 600">CTA arrow on an endless loop</span>
+    <span style="padding: 6px 12px; border-radius: 999px; background: #FBE6E3; color: #B3261E; font-weight: 600">Sprout wiggle</span>
+    <span style="padding: 6px 12px; border-radius: 999px; background: #FBE6E3; color: #B3261E; font-weight: 600">Hover lift y −2</span>
+    <span style="padding: 6px 12px; border-radius: 999px; background: #FBE6E3; color: #B3261E; font-weight: 600">Fake 1.05 s “reading” bar</span>
+    <span style="padding: 6px 12px; border-radius: 999px; background: #FBE6E3; color: #B3261E; font-weight: 600">Glow pulse 1.08 scale</span>
+    <span style="color: #5B5A4F">Every motion honours reduced motion: the final state appears at once.</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":980}}'>
+const TOTAL = 340000;
+const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+const IDS = ['count', 'screen', 'tick', 'cue', 'toast', 'grains'];
+const COINS = Array.from({ length: 18 }, (_, i) => ({ style: 'left: ' + (10 + (i * 37) % 80) + '%; --dx: ' + (((i * 53) % 60) - 30) + 'px; animation-delay: calc(' + ((i % 6) * 0.06).toFixed(2) + 's * var(--k))' }));
+const GRAINS = Array.from({ length: 7 }, (_, i) => ({ style: 'left: calc(' + (52 + i * 2) + '% - 3px); animation-delay: calc(' + (i * 0.02).toFixed(2) + 's * var(--k))' }));
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const on = {}; IDS.forEach((id) => { on[id] = true; });
+    this.state = { on, slow: false, cs: TOTAL, cr: TOTAL, peak: 0, cue: 215000 };
+    this.timers = [];
+  }
+  componentWillUnmount() { this.timers.forEach((t) => clearTimeout(t)); if (this.raf) cancelAnimationFrame(this.raf); }
+  k() { return this.state.slow ? 4 : 1; }
+  remount(id) {
+    this.setState({ on: { ...this.state.on, [id]: false } });
+    this.timers.push(setTimeout(() => this.setState({ on: { ...this.state.on, [id]: true } }), 30));
+  }
+  count() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    const k = this.k();
+    const start = performance.now();
+    let peak = 0;
+    const step = (now) => {
+      const sec = (now - start) / 1000 / k;
+      const sp = sec >= 1.4 ? 1 : 1 - Math.exp(-5 * sec) * Math.cos(10 * sec);
+      const t = Math.min(1, sec / 1.1);
+      const rv = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+      peak = Math.max(peak, sp);
+      this.setState({ cs: TOTAL * sp, cr: TOTAL * rv, peak: peak > 1.001 ? TOTAL * peak : 0 });
+      if (sec < 1.4) this.raf = requestAnimationFrame(step);
+      else this.setState({ cs: TOTAL, cr: TOTAL });
+    };
+    this.setState({ cs: 0, cr: 0, peak: 0 });
+    this.raf = requestAnimationFrame(step);
+  }
+  play(id) {
+    if (id === 'count') { this.count(); return; }
+    if (id === 'cue') this.setState({ cue: this.state.cue === 215000 ? 340000 : 215000 });
+    this.remount(id);
+  }
+  renderVals() {
+    const s = this.state;
+    return {
+      rootStyle: '--k: ' + this.k() + '; width: 1360px; height: 980px; box-sizing: border-box; padding: 28px 32px; background: #F5F3ED; color: #1C2A20; font-family: "Public Sans", system-ui, sans-serif; font-size: 15px; line-height: 1.5; display: flex; flex-direction: column; gap: 22px; overflow: hidden',
+      on: s.on,
+      slow: s.slow,
+      toggleSlow: () => this.setState({ slow: !s.slow }),
+      playAll: () => IDS.forEach((id) => this.play(id)),
+      playCount: () => this.play('count'),
+      playScreen: () => this.play('screen'),
+      playTick: () => this.play('tick'),
+      playCue: () => this.play('cue'),
+      playToast: () => this.play('toast'),
+      playGrains: () => this.play('grains'),
+      cSpikeText: inr(s.cs),
+      cRevText: inr(s.cr),
+      peakText: s.peak ? 'Overshot to ' + inr(s.peak) : 'Press play',
+      cueText: inr(s.cue),
+      coins: COINS,
+      grains: GRAINS,
+    };
+  }
+}
+</script>
+</body>
+</html>

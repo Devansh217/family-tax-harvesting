@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home after the review, in the demo's look</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.hm *{box-sizing:border-box}
+.hm p{margin:0}
+.fig{font-variant-numeric:tabular-nums;font-weight:600}
+.muted{color:#5B5A4F}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#33603F}
+.bar{display:flex;align-items:center;gap:12px;padding:12px 18px}
+.brand{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:19px;display:flex;align-items:center;gap:8px;flex:1}
+.mark{width:26px;height:26px;border-radius:7px;background:#4A7C59;color:#fff;display:grid;place-items:center}
+.bell{all:unset;cursor:pointer;min-height:40px;padding:0 12px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;background:#fff;color:#1C2A20;box-shadow:0 1px 2px rgba(28,42,32,.05),0 8px 24px -12px rgba(28,42,32,.18)}
+.count{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#E5EFE6;color:#33603F;font-size:12px;display:inline-grid;place-items:center}
+.bell:focus-visible,.cta:focus-visible{outline:2px solid #2E4C9E;outline-offset:2px}
+.card{background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(28,42,32,.05),0 8px 24px -12px rgba(28,42,32,.18)}
+.room-card{background:#4A7C59;color:#fff;border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.room-num{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:40px;line-height:44px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:4px;height:10px}
+.seg span{border-radius:999px}
+.cta{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;min-height:54px;border-radius:16px;background:#4A7C59;color:#fff;font-weight:700;font-size:16px;box-shadow:0 8px 20px -10px rgba(51,96,63,.6)}
+.cta:hover{background:#33603F}
+.panel{animation:drop .22s cubic-bezier(.16,1,.3,1)}
+@keyframes drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.scrim{animation:fade .2s ease-out}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.why{font-size:14px}
+.why summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:44px;color:#2E4C9E;font-weight:600}
+.why summary::-webkit-details-marker{display:none}
+.why summary svg{transition:transform .2s cubic-bezier(.16,1,.3,1)}
+.why[open] summary svg{transform:rotate(90deg)}
+.why .body{margin:0 0 6px;padding:10px 12px;border-radius:10px;background:#EFECE3;color:#5B5A4F;line-height:1.45}
+@media (prefers-reduced-motion: reduce){.hm *{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="hm" style="width: 390px; height: 844px; background: #F5F3ED; color: #1C2A20; font-family: 'Public Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; position: relative; overflow: hidden; display: flex; flex-direction: column">
+  <header class="bar">
+    <span class="brand"><span class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V8"/><path d="M12 8c-1.6-1.2-1.6-3.6 0-5 1.6 1.4 1.6 3.8 0 5z"/><path d="M12 11.5c-2.6 0-4.2-1.4-4.8-3.6 2.6 0 4.2 1.4 4.8 3.6zM12 11.5c2.6 0 4.2-1.4 4.8-3.6-2.6 0-4.2 1.4-4.8 3.6z"/><path d="M12 16c-2.6 0-4.2-1.4-4.8-3.6 2.6 0 4.2 1.4 4.8 3.6zM12 16c2.6 0 4.2-1.4 4.8-3.6-2.6 0-4.2 1.4-4.8 3.6z"/></svg></span>Harvesting</span>
+    <button type="button" class="bell" onClick="{{ togglePanel }}" aria-expanded="{{ expanded }}" aria-label="{{ bellLabel }}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>
+      <span>{{ bellText }}</span>
+    </button>
+  </header>
+
+  <section style="padding: 10px 18px 0; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span class="kicker">Sample family · FY 2026–27</span>
+      <h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 28px; line-height: 1.15; letter-spacing: -.02em">Your family can make ₹2,50,000 of gains tax-free before 31 March.</h1>
+      <p class="muted" style="font-size: 14px">Meera’s ₹90,000 isn’t counted until this year’s tax P&amp;L is in.</p>
+    </div>
+
+    <div class="room-card">
+      <span style="font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .85">Tax-free room left this year</span>
+      <span class="room-num">₹3,40,000</span>
+      <div class="seg" aria-hidden="true">
+        <sc-for list="{{ members }}" as="m" hint-placeholder-count="3"><span style="{{ m.seg }}"></span></sc-for>
+      </div>
+      <p style="font-size: 14px; opacity: .9">₹1,25,000 a person each year. Meera’s may be smaller: her gains since 1 April aren’t imported yet.</p>
+    </div>
+
+    <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px">
+      <sc-for list="{{ members }}" as="m" hint-placeholder-count="3">
+        <li class="card" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px">
+          <span style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #E5EFE6; color: #33603F; font-weight: 700; font-size: 14px; flex: none">{{ m.initial }}</span>
+          <span style="flex: 1; display: flex; flex-direction: column"><span class="fig">{{ m.name }}</span><span class="muted" style="font-size: 13px">{{ m.sub }}</span></span>
+          <span class="fig" style="color: #33603F">{{ m.left }}</span>
+        </li>
+      </sc-for>
+    </ul>
+
+    <div style="padding: 12px 14px; border-radius: 14px; background: #FAE6DE; color: #7A2E1A; font-size: 14px; line-height: 1.45">
+      <strong>Ravi is a non-resident.</strong> Tax is cut at source on his sales, so his moves need a CA first.
+    </div>
+
+    <button type="button" class="cta">See the plan<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </section>
+
+  <p class="muted" style="margin-top: auto; padding: 16px 18px 22px; text-align: center; font-size: 13px; line-height: 1.45">Estimates from your imported statements. Not a recommendation to buy, sell or hold, and not tax advice. Check large moves with a CA.</p>
+
+  <sc-if value="{{ open }}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" onClick="{{ togglePanel }}" style="position: absolute; inset: 64px 0 0; background: rgba(28,42,32,.25)"></div>
+    <div class="panel card" role="region" aria-label="Things to look at" style="position: absolute; top: 66px; left: 12px; right: 12px; border-radius: 18px; overflow: hidden; box-shadow: 0 16px 40px -16px rgba(28,42,32,.45)">
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 8px"><span class="kicker">{{ panelTitle }}</span><span class="muted" style="font-size: 13px">Newest first</span></div>
+      <sc-for list="{{ items }}" as="it" hint-placeholder-count="4">
+        <div style="border-top: 1px solid #E7E3D8; padding: 4px 16px">
+          <div style="display: flex; gap: 10px; align-items: flex-start; padding-top: 8px">
+            <span style="{{ it.dot }}"></span>
+            <div style="flex: 1; min-width: 0">
+              <p class="fig" style="line-height: 1.35">{{ it.title }}</p>
+              <p class="muted" style="margin-top: 2px; font-size: 14px; line-height: 1.4">{{ it.line }}</p>
+              <details class="why"><summary><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>Why?</summary><p class="body">{{ it.why }}</p></details>
+            </div>
+            <button type="button" onClick="{{ it.dismiss }}" aria-label="{{ it.dismissLabel }}" style="all: unset; cursor: pointer; width: 44px; height: 44px; margin: -6px -10px 0 0; display: grid; place-items: center; border-radius: 12px; color: #857F70"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+        </div>
+      </sc-for>
+      <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+        <p class="muted" style="padding: 16px; border-top: 1px solid #E7E3D8">Nothing to look at. Tax-safety notes stay on their pages.</p>
+      </sc-if>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const ITEMS = [
+  { id: 'nri', tone: '#A33E24', title: 'Ravi’s moves need a CA first', line: 'He is a non-resident; tax is cut at source on his sales.', why: 'Brokers deduct tax on a non-resident’s gains when they sell, even inside the tax-free room. A CA can claim it back or plan around it. This note also stays on Home and on Ravi’s page.' },
+  { id: 'funds', tone: '#2E4C9E', title: '2 funds to check', line: 'We guessed whether they count as equity.', why: 'The fund names didn’t match our list. Say whether each is an equity fund so the plan uses the right tax rate.' },
+  { id: 'gap', tone: '#2E4C9E', title: 'Meera: 2 lots left out', line: 'The purchase date is unclear.', why: 'Lots without a purchase date can’t be placed in a tax year, so they aren’t in the plan. Import an older tradebook or enter the date on Meera’s page.' },
+  { id: 'cushion', tone: '#857F70', title: 'Keep some cash aside', line: 'Bought-back units are short-term for a year.', why: 'If you may need this money within 12 months, selling it then would be taxed at the short-term rate. Skip moves on that money.' },
+];
+const MEMBERS = [
+  { name: 'Arjun', initial: 'A', used: 0, sub: 'Zerodha · 6 holdings' },
+  { name: 'Meera', initial: 'M', used: 35000, sub: 'Angel One · room may be smaller' },
+  { name: 'Ravi', initial: 'R', used: 0, sub: 'Groww · 3 funds' },
+];
+const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { open: false, gone: {} }; }
+  renderVals() {
+    const s = this.state;
+    const live = ITEMS.filter((i) => !s.gone[i.id]);
+    const n = live.length;
+    return {
+      open: s.open,
+      expanded: s.open ? 'true' : 'false',
+      togglePanel: () => this.setState({ open: !s.open }),
+      bellText: n ? n + ' to look at' : 'All clear',
+      bellLabel: n ? n + ' things to look at' : 'Nothing to look at',
+      panelTitle: n ? n + ' to look at' : 'All clear',
+      empty: n === 0,
+      items: live.map((i) => ({
+        ...i,
+        dot: 'flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 999px; background: ' + i.tone,
+        dismiss: () => this.setState({ gone: { ...s.gone, [i.id]: true } }),
+        dismissLabel: 'Hide: ' + i.title,
+      })),
+      members: MEMBERS.map((m) => ({
+        ...m,
+        left: inr(125000 - m.used) + ' left',
+        seg: 'flex: ' + (125000 - m.used) + '; background: rgba(255,255,255,.92)',
+      })),
+    };
+  }
+}
+</script>
+</body>
+</html>
