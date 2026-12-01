@@ -130,7 +130,8 @@ const rebought = (l: HoldingLot, asOf: ISODate): HoldingLot => {
 /**
  * Each member's lots after this season: planned sales gone, then every move in the order computeFamily sized it,
  * each from the front of the account's queue past the units earlier moves used (as `usedQty` skips them there).
- * A harvest, a loss harvest or a switch now sells and buys back, so its units stay with no gain left; a gift's units
+ * A harvest, a loss harvest or a switch now sells and buys back, so its units stay with no gain left (a loss sale of a
+ * close-ended or interval scheme only sells: its units leave); a gift's units
  * leave the giver and land with the receiver, who sells and buys them back the same way. Units switched now move to
  * the direct plan this season, so they are kept apart (`switchedOf`): they count, but are not placed under the old ISIN.
  */
@@ -150,6 +151,8 @@ function afterSeason(fam: FamilyView) {
     const from = 'fromId' in m ? m.fromId : m.memberId;
     const front = pending.get(key(from, m.isin, m.account)) ?? [];
     if (m.kind === 'gift') gifted.push({ fromId: m.fromId, toId: m.toId, isin: m.isin, account: m.account, lots: takeFront(front, m.qty).map((l) => rebought(l, fam.asOf)) });
+    // A loss sale of a close-ended or interval scheme can't be bought back: its units leave, as cash.
+    else if (m.kind === 'harvest_loss' && m.closedScheme) takeFront(front, m.qty);
     else if (m.kind === 'harvest_gain' || m.kind === 'harvest_loss' || (m.kind === 'switch_direct' && m.when === 'now')) {
       const k = key(from, m.isin, m.account);
       const to = m.kind === 'switch_direct' ? switched : kept;

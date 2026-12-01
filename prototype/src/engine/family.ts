@@ -5,7 +5,7 @@ import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger
 import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote } from './openingLots';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
-import { giftTransferCost, ltRate, roundTripCost, slabRate, stRate, type TaxRules } from './rules';
+import { giftTransferCost, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
 import { switchDecision } from './switch';
 import { moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
 import { canGift } from './relations';
@@ -170,7 +170,11 @@ interface MoveBase {
 }
 export type Move =
   | (MoveBase & { kind: 'harvest_gain'; memberId: string; gain: Paise })
-  | (MoveBase & { kind: 'harvest_loss'; memberId: string; loss: Paise; term: Term })
+  | (MoveBase & {
+    kind: 'harvest_loss'; memberId: string; loss: Paise; term: Term;
+    /** A close-ended or interval scheme: it can't be bought back, so the move is a sale only, with no buy-back day. */
+    closedScheme?: true;
+  })
   | (MoveBase & { kind: 'wait'; memberId: string; gain: Paise; until: ISODate; days: number })
   | (MoveBase & { kind: 'gift'; fromId: string; toId: string; gain: Paise })
   | (MoveBase & {
@@ -460,7 +464,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const id = moveId(m, rules);
     const date = m.kind === 'wait' ? undefined : dated.get(id);
     made.add(id);
-    moves.push({ ...m, id, ...(date ? { date, buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, NSE_HOLIDAYS_2027.dates) } : {}) } as Move);
+    const noBuyBack = m.kind === 'harvest_loss' && m.closedScheme;
+    moves.push({ ...m, id, ...(date ? { date, ...(noBuyBack ? {} : { buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, NSE_HOLIDAYS_2027.dates) }) } : {}) } as Move);
   };
   const idFor = (kind: Move['kind'], memberId: string, isin: string, account: string, toId?: string) =>
     `${rules.label}|${kind === 'gift' ? `gift|${memberId}>${toId}` : `${kind}|${memberId}`}|${isin}|${account}`;
@@ -830,10 +835,12 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         }
         if (lossTotal >= MIN_GAIN || (isDated && qty > 0)) {
           const value = valueOf(sec, qty);
-          const costs = roundTripCost(sec, value, rules);
+          // A close-ended or interval scheme can't be bought back: the move is the sale alone.
+          const closed = isClosedScheme(sec);
+          const costs = closed ? saleCost(value, rules) : roundTripCost(sec, value, rules);
           const taxAvoided = Math.round(saved);
           if (taxAvoided - costs >= MIN_NET_SAVING || isDated) {
-            push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs,
+            push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}),
               reasons: [`Books a ${rupees(lossTotal)} loss against gains ${nameOf(v.member.id)} is already paying tax on this year`] });
           }
         }

@@ -62,6 +62,11 @@ describe('buildIcs', () => {
     expect(l).toContain('Asha: sell Nifty 50 Index Fund at a loss. Open');
     expect(l).toContain('Asha: buy back Nifty 50 Index Fund if you want it.');
   });
+  it('gives a close-ended scheme\'s loss sale no buy-back event (#80)', () => {
+    const s = unfold(buildIcs(input([{ ...gain, kind: 'harvest_loss', closedScheme: true, buyOn: undefined } as Move])));
+    expect(s).toContain('Asha: sell Nifty 50 Index Fund at a loss. Open');
+    expect(s).not.toContain('buy back');
+  });
   it('escapes commas and semicolons and folds long lines', () => {
     const s = buildIcs(input([{ ...gain, name: 'A, B; C Fund with a really very long name that will need to be folded across lines' } as Move]));
     expect(s).toContain('A\\, B\\; C Fund');
