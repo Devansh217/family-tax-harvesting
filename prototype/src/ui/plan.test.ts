@@ -185,12 +185,38 @@ describe('old-data marks (plan)', () => {
     expect(v.doneCount).toBe(1);
     expect(v.liveCount).toBe(1);
     // All three stay listed under Done this season, so no tick is lost.
-    expect(v.done.map((d) => d.label)).toEqual(['Marked done', 'Done, not counted', 'Done, not counted']);
+    expect(v.done.map((d) => d.label)).toEqual(['Marked done', 'Done, not counted', 'Seen in your statement, not counted']);
     expect(v.done.map((d) => d.note)).toEqual([
       undefined,
       'Left out of the totals: it was based on data from 31 Mar 2026.',
       "Left out of the totals: gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller.",
     ]);
+  });
+
+  it('planView gives the same headline whichever file comes first: a fresh detected_done after a marked tick stays uncounted', () => {
+    const fresh = harvest('a', 10_000_00);
+    const marked = harvest('a', 10_000_00, { roomMayBeSmaller: '2026-04-15' });
+    const tick = statusRecord(marked, 'done', '2026-11-20T00:00:00Z');
+    // Old account's P&L first (move recomputes unmarked), then the sale is seen: detected_done holds the fresh snapshot.
+    const pnlFirst = planView({ moves: [], rules: FY_2026_27 }, [tick, statusRecord(fresh, 'detected_done', '2026-11-25T00:00:00Z')]);
+    // Sale seen first: detected_done holds the marked snapshot.
+    const saleFirst = planView({ moves: [], rules: FY_2026_27 }, [tick, statusRecord(marked, 'detected_done', '2026-11-25T00:00:00Z')]);
+    for (const v of [pnlFirst, saleFirst]) {
+      expect(v.gainDone).toBe(0);
+      expect(v.doneCount).toBe(0);
+      expect(v.done[0]).toMatchObject({ label: 'Seen in your statement, not counted' });
+      expect(v.done[0]!.note).toContain('15 Apr 2026');
+    }
+  });
+
+  it('planView counts a move ticked again on fresh data after "Not done"', () => {
+    const fresh = harvest('a', 10_000_00);
+    const marked = harvest('a', 10_000_00, { oldData: '2026-03-31' });
+    const v = planView({ moves: [], rules: FY_2026_27 }, [
+      statusRecord(marked, 'done', '2026-11-20T00:00:00Z'), statusRecord(marked, 'undone', '2026-11-21T00:00:00Z'), statusRecord(fresh, 'done', '2026-11-25T00:00:00Z'),
+    ]);
+    expect(v.gainDone).toBe(10_000_00);
+    expect(v.done[0]).toMatchObject({ label: 'Marked done', note: undefined });
   });
 
   it('planView still counts a fresh move marked done', () => {
