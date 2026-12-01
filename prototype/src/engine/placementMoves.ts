@@ -59,10 +59,16 @@ export interface SipOutcome {
   needIncomeOf: string[];
   /** For `receivers_gave`: the holder's possible receivers who gave this season, so can't receive (D11). Sorted. */
   gaveThisSeason: string[];
-  /** For `none`: the members the holder could give to, checked and found to pay no less tax on it. Sorted. */
+  /**
+   * For `none`: the members the holder could give to, where no saving worth suggesting was found (none at all, under
+   * the solver's floor, or held back by its guards). Sorted.
+   */
   checked: string[];
-  /** For `none`: relatives a gift to would be taxed back as `taxedInId`'s income (spouse, own HUF, minor child…). */
-  clubbedTo: Array<{ toId: string; taxedInId: string }>;
+  /**
+   * For `none`: relatives a gift to would be taxed as `taxedInId`'s income (spouse, own HUF, son's wife, minor child).
+   * Null for a minor whose parents aren't linked in the family: a parent's income, but whose isn't known.
+   */
+  clubbedTo: Array<{ toId: string; taxedInId: string | null }>;
 }
 
 type AssetInfo =
@@ -389,7 +395,13 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
   // Relatives a gift from `g` would be taxed back from, and in whose name.
   const clubbedOf = (g: Member) => problem.members
     .filter((m) => m.id !== g.id && isRelative(g, m, problem.members) && m.resident !== false)
-    .flatMap((m) => { const c = clubbing(g, m, problem.members, asOf); return c ? [{ toId: m.id, taxedInId: c.taxedInId }] : []; })
+    .flatMap((m) => {
+      const c = clubbing(g, m, problem.members, asOf);
+      if (!c) return [];
+      // A minor with no linked parent: clubbing falls back to the giver, which is only a gate, not whose income it is.
+      const unlinked = c.reason.startsWith('A minor') && !(m.parentIds ?? []).some((id) => problem.members.some((x) => x.id === id));
+      return [{ toId: m.id, taxedInId: unlinked ? null : c.taxedInId }];
+    })
     .sort((a, b) => a.toId.localeCompare(b.toId));
   const sips: SipOutcome[] = sipList.map((s) => {
     const mine = moves.filter((m): m is Extract<Move, { kind: 'place_sip' }> => m.kind === 'place_sip' && m.fromId === s.memberId && m.isin === s.isin);

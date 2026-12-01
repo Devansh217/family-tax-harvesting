@@ -8,7 +8,7 @@ import { useApp } from '../app-context';
 import { dateLabel, inr, inrShort, units, unitWord } from '../format';
 import { Avatar, Svg, Icon } from '../parts';
 import { nameList, sleepOnIt } from '../plan';
-import { MAX_SIP_RUPEES, sipAmountOk, sipOutcomeLine, sipSourceLine } from '../sipLines';
+import { sipAmountNote, sipAmountOk, sipOutcomeLine, sipSourceLine } from '../sipLines';
 
 type PlacementMove = Extract<Move, { kind: 'place_sip' | 'place_holding' }>;
 
@@ -81,9 +81,9 @@ function SipEditor({ guesses, unconfirmed, outcomes }: { guesses: SipGuess[]; un
   // A month's amount, with a note under it once it can't be saved (empty, not a number, or over the cap).
   const amount = (value: string, min: number, onChange: (v: string) => void, disabled = false) => (
     <span className="stack" style={{ gap: 2 }}>
-      <label className="small">₹ a month <input type="number" min={min} max={MAX_SIP_RUPEES} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} style={{ width: 140 }} /></label>
+      <label className="small">₹ a month <input type="text" inputMode="decimal" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} style={{ width: 140 }} /></label>
       {!disabled && value.trim() !== '' && !sipAmountOk(value, min) && (
-        <span className="tiny" role="alert" style={{ color: 'var(--tax)' }}>{`Check the amount: up to ${inr(MAX_SIP_RUPEES * 100)} a month.`}</span>
+        <span className="tiny" role="alert" style={{ color: 'var(--tax)' }}>{sipAmountNote(min)}</span>
       )}
     </span>
   );
@@ -98,10 +98,7 @@ function SipEditor({ guesses, unconfirmed, outcomes }: { guesses: SipGuess[]; un
             <li key={`${o.memberId}|${o.isin}`} className="stack" style={{ gap: 2 }}>
               <span className="small">{`${nameOf(o.memberId)} · ${fundName(o.isin)} · ${inrShort(o.monthly)} a month`}</span>
               <span className="small muted">{sipOutcomeLine(o, nameOf)}</span>
-              <span className="tiny muted">{sipSourceLine(
-                guesses.filter((g) => g.memberId === o.memberId && g.isin === o.isin),
-                rows.find((r) => r.key === `${o.memberId}|${o.isin}`)?.confirmed?.confirmedAt,
-              )}</span>
+              <span className="tiny muted">{sipSourceLine(guesses.filter((g) => g.memberId === o.memberId && g.isin === o.isin))}</span>
             </li>
           ))}
         </ul>
@@ -142,7 +139,7 @@ function SipEditor({ guesses, unconfirmed, outcomes }: { guesses: SipGuess[]; un
                   {funds.map((isin) => <option key={isin} value={isin}>{fundName(isin)}</option>)}
                 </select></label>
                 {sec && closedToNewSips(sec) && (
-                  <p className="tiny" style={{ flexBasis: '100%', margin: 0, color: 'var(--time)' }}>This fund isn't taking new SIPs since Oct 2026. Add it only if your SIP was already running.</p>
+                  <p className="tiny" style={{ flexBasis: '100%', margin: 0, color: 'var(--time)' }}>This fund stopped taking new SIPs in Oct 2026. Add it only if your SIP was already running.</p>
                 )}
                 {amount(a.rupees, 1, (v) => set({ rupees: v }))}
                 <button className="btn ghost" type="button" onClick={() => setAdded((xs) => xs.filter((_, j) => j !== k))}>Remove</button>

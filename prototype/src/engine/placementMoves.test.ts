@@ -362,6 +362,11 @@ describe('what happened to each confirmed SIP', () => {
     expect(s).toMatchObject({ why: 'none', checked: ['p'], clubbedTo: [{ toId: 's', taxedInId: 'e' }] });
   });
 
+  it('a minor with no linked parent: whose income isn\'t claimed (#111)', () => {
+    const [s] = outcome({ members: [earner(), person('k', 'child_minor', null, { age: 10 })], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'none', clubbedTo: [{ toId: 'k', taxedInId: null }] });
+  });
+
   it('only "no saving" carries the reasons', () => {
     const [s] = outcome({ members: [earner(), parent(), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
     expect(s).toMatchObject({ why: 'placed', checked: [], clubbedTo: [] });
