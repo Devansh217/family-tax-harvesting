@@ -136,7 +136,7 @@ This replaces the empty Home state ("Set up your family") and the first step of 
 - **The room card** shows "Up to ₹X of tax-free room for the family": members × the yearly exemption from `rules`, never typed in. A small line under it: "before any gains already booked this year". It is a starting figure, not a promise: booked gains lower it, and unused basic exemption can raise it for some members (bonus room), which Home shows once income is in.
   - Its bar is the existing `.stackbar` (DESIGN §3), one fern segment per member, no marigold.
   - The figure uses the figure-changed cue, not a spring.
-- **Continue** appears once at least one other member is added, and goes to Import. Before that, a hint says: "Add at least one person to see what the family saves together." A quiet "Just me for now" link continues without adding anyone. "Show the sample family" stays as a secondary button.
+- **Continue** appears once at least one other member is added, and goes to Import. Before that, a hint says: "Add at least one person to see how much more the family can make tax-free together." A quiet "Just me for now" link continues without adding anyone. "Show the sample family" stays as a secondary button.
 
 ### B. Import clarity
 
