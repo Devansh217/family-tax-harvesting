@@ -354,7 +354,17 @@ describe('what happened to each confirmed SIP', () => {
 
   it('no saving when the only lower-taxed member is the spouse', () => {
     const [s] = outcome({ members: [earner(), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
-    expect(s).toMatchObject({ why: 'none', placedMonthly: 0, toIds: [], savingPerYear: 0 });
+    expect(s).toMatchObject({ why: 'none', placedMonthly: 0, toIds: [], savingPerYear: 0, checked: [], clubbedTo: [{ toId: 's', taxedInId: 'e' }] });
+  });
+
+  it('no saving says whom it checked and whose gift is taxed back (#111)', () => {
+    const [s] = outcome({ members: [earner(), parent(40_00_000), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'none', checked: ['p'], clubbedTo: [{ toId: 's', taxedInId: 'e' }] });
+  });
+
+  it('only "no saving" carries the reasons', () => {
+    const [s] = outcome({ members: [earner(), parent(), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'placed', checked: [], clubbedTo: [] });
   });
 
   it('no estimate while the giver has no income entered', () => {

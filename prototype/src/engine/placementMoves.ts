@@ -44,7 +44,7 @@ export interface PlacementView {
  * - `no_income`: no estimate until `needIncomeOf` have income entered (the holder, or someone who could receive and
  *   didn't give this season);
  * - `receivers_gave`: everyone the holder could give to gave this season, so can't receive (D11), income or not;
- * - `none`: no saving found in another name.
+ * - `none`: no saving found in another name; `checked` and `clubbedTo` say why.
  */
 export interface SipOutcome {
   memberId: string;
@@ -59,6 +59,10 @@ export interface SipOutcome {
   needIncomeOf: string[];
   /** For `receivers_gave`: the holder's possible receivers who gave this season, so can't receive (D11). Sorted. */
   gaveThisSeason: string[];
+  /** For `none`: the members the holder could give to, checked and found to pay no less tax on it. Sorted. */
+  checked: string[];
+  /** For `none`: relatives a gift to would be taxed back as `taxedInId`'s income (spouse, own HUF, minor child…). */
+  clubbedTo: Array<{ toId: string; taxedInId: string }>;
 }
 
 type AssetInfo =
@@ -81,7 +85,7 @@ const returnClassOf = (sec: Security): ReturnClass | null =>
  * houses' addenda (e.g. Motilal Oswal Gold and Silver Passive FoF, 15 Oct 2026), "until further notice". Issue #103:
  * remove this when they reopen.
  */
-const closedToNewSips = (sec: Security) =>
+export const closedToNewSips = (sec: Security) =>
   sec.taxType === 'other_lt' && !sec.listed && /\bgold\b/i.test(sec.name) && returnClassOf(sec) !== 'international';
 /** Only for an unplaceable asset with no known return class, so its owner's tax still counts it. */
 const FALLBACK: Record<TaxClass, ReturnClass> = { equity: 'equity', slab: 'debt', other_lt: 'balanced' };
@@ -382,6 +386,11 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
   });
   moves.sort((a, b) => b.saving - a.saving || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
+  // Relatives a gift from `g` would be taxed back from, and in whose name.
+  const clubbedOf = (g: Member) => problem.members
+    .filter((m) => m.id !== g.id && isRelative(g, m, problem.members) && m.resident !== false)
+    .flatMap((m) => { const c = clubbing(g, m, problem.members, asOf); return c ? [{ toId: m.id, taxedInId: c.taxedInId }] : []; })
+    .sort((a, b) => a.toId.localeCompare(b.toId));
   const sips: SipOutcome[] = sipList.map((s) => {
     const mine = moves.filter((m): m is Extract<Move, { kind: 'place_sip' }> => m.kind === 'place_sip' && m.fromId === s.memberId && m.isin === s.isin);
     const placedMonthly = mine.reduce((a, m) => a + m.monthly, 0);
@@ -408,6 +417,8 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
       memberId: s.memberId, isin: s.isin, monthly: s.monthly, placedMonthly, toIds: [...new Set(mine.map((m) => m.toId))].sort(),
       savingPerYear: mine.reduce((a, m) => a + m.savingPerYear, 0), why, needIncomeOf: why === 'no_income' ? waiting : [],
       gaveThisSeason: why === 'receivers_gave' ? gaveOnly : [],
+      checked: why === 'none' ? open.map((m) => m.id).sort() : [],
+      clubbedTo: why === 'none' ? clubbedOf(holder) : [],
     };
   });
   return { moves, sipGuesses, unconfirmed, clubbedLeftOut, missingIncome, missingGiverIncome, sips };

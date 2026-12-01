@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: prototype/backup-recipient.txt
           sparse-checkout-cone-mode: false
@@ -47,7 +47,7 @@ jobs:
           age -r "$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/prototype/backup-recipient.txt")" -o "backup-$(date -u +%F).tgz.age" backup.tgz
           rm -f public.dump users.csv backup.tgz
           ls -l
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: backup
           path: ${{ runner.temp }}/backup/*.tgz.age
