@@ -1,7 +1,8 @@
 name: CI
 
 # Checks every pull request and every push to main: typecheck, unit tests, the private-statement check, the production
-# build, and browser smoke tests on Chromium and WebKit. Standard ubuntu-latest runners only (free for public repos).
+# build, and browser smoke tests on Chromium and WebKit (in Playwright's container). Standard ubuntu-latest runners only
+# (free for public repos).
 
 on:
   pull_request:
@@ -87,38 +88,39 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Microsoft's Playwright image already holds the browsers and the system libraries they need, so nothing is
+    # installed with apt-get here. Installing those libraries on every run took from 11 s to over 16 min, depending on
+    # the runner's apt mirror (#118).
+    # Bump this tag with Playwright: it must equal the @playwright/test version in prototype/package-lock.json, or the
+    # tests stop with "Executable doesn't exist". Pinned by digest too, so a re-pushed tag can't change what runs; take
+    # the new digest from the registry (docker buildx imagetools inspect <image:tag>) when you bump it.
+    container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
     steps:
+      # Every step runs inside the third-party image, so leave no token in .git/config; nothing here uses git later.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: prototype/package-lock.json
       - run: npm ci
+        timeout-minutes: 5
       # The build job's output, so the smoke tests run against exactly what was built.
       - uses: actions/download-artifact@v8
         with:
           name: dist
           path: prototype/dist
-      - id: pw
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
-      # System libraries are not cached, so they are installed every run; the browser itself only on a cache miss.
-      - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps ${{ matrix.browser }}
       - run: npx playwright test --project=${{ matrix.browser }}
         env:
           SMOKE_SKIP_BUILD: '1'
+          # Playwright's CI docs: in its container the browsers expect HOME to be root's.
+          HOME: /root
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
