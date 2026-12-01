@@ -14,7 +14,12 @@ describe('guessSips', () => {
   it('finds a fund bought on a steady day for a steady amount', () => {
     const txns = [buy(fund.isin, '2026-08-01', 10_000), buy(fund.isin, '2026-09-02', 9_500), buy(fund.isin, '2026-10-03', 10_000), buy(fund.isin, '2026-11-02', 10_500)];
     const g = guessSips(txns, [fund], ASOF);
-    expect(g).toEqual([{ memberId: 'm1', isin: fund.isin, name: 'Test Flexi Fund', account: 'F1', monthly: 10_000_00, day: 2, months: 4 }]);
+    expect(g).toEqual([{ memberId: 'm1', isin: fund.isin, name: 'Test Flexi Fund', account: 'F1', monthly: 10_000_00, day: 2, months: 4, dates: ['2026-08-01', '2026-09-02', '2026-10-03', '2026-11-02'], gaps: [] }]);
+  });
+
+  it('says which buys it came from, and which month had none', () => {
+    const txns = [buy(fund.isin, '2026-08-03', 10_000), buy(fund.isin, '2026-10-01', 10_000), buy(fund.isin, '2026-11-02', 10_000)];
+    expect(guessSips(txns, [fund], ASOF)[0]).toMatchObject({ dates: ['2026-08-03', '2026-10-01', '2026-11-02'], gaps: ['2026-09'], months: 3 });
   });
 
   it('needs 3 of the last 4 months', () => {

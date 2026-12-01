@@ -397,7 +397,7 @@ for (const size of SIZES) {
         await expect(sipMove).toBeVisible();
         await section.getByRole('button', { name: 'Change your SIPs' }).click();
         const row = section.getByRole('group', { name: 'Gita · Test Bond Fund' });
-        await expect(row.getByRole('spinbutton')).toHaveValue('20000');
+        await expect(row.getByLabel('₹ a month')).toHaveValue('20000');
         await row.getByLabel('Stopped').check();
         await section.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(sipMove).toHaveCount(0);
@@ -414,15 +414,22 @@ for (const size of SIZES) {
         await section.getByRole('button', { name: 'Add your SIPs' }).click();
         await section.getByRole('button', { name: 'Add a SIP' }).click();
         const row = section.getByRole('group', { name: 'New SIP' });
-        await expect(row.getByLabel('Who')).toHaveValue('g');
+        await expect(row.getByLabel('Whose SIP')).toHaveValue('g');
         await expect(row.getByLabel('Fund')).toHaveValue('INF0TESTD001');
+        await expect(section.getByText(/^Add a SIP the files missed, in a fund the person already holds\./)).toBeVisible();
+        // A slip of the keyboard is caught before it is saved (#111).
+        await row.getByLabel('₹ a month').fill('99999999');
+        await expect(row.getByRole('alert')).toHaveText('Enter an amount from ₹1 to ₹10,00,000 a month.');
+        await expect(section.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
         await row.getByLabel('₹ a month').fill('16000');
+        await expect(row.getByRole('alert')).toHaveCount(0);
         await expectNoSideScroll(page);
         await section.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(section.locator('.move-title').filter({ hasText: /^Run .* a month of the SIP in Test Bond Fund from Pushpa's account · Gita gifts Pushpa .* a year for it$/ })).toBeVisible();
         await expect(section.getByRole('button', { name: 'Change your SIPs' })).toBeVisible();
         const sip = section.getByRole('listitem').filter({ hasText: 'Gita · Test Bond Fund · ₹16,000 a month' });
         await expect(sip.getByText(/^All of it could run in Pushpa's name: about ₹[\d,]+ less tax a year \(see below\)\.$/)).toBeVisible();
+        await expect(sip.getByText(/^Kept from your answer: the files show no buys for it in the last 4 months\./)).toBeVisible();
       });
 
       test('placement: a SIP with nowhere to go says so', async ({ page }) => {
@@ -432,7 +439,7 @@ for (const size of SIZES) {
         await open(page, 'plan');
         const section = placementSection(page);
         const sip = section.getByRole('listitem').filter({ hasText: 'Gita · Test Bond Fund · ₹20,000 a month' });
-        await expect(sip.getByText('No saving found in another name.')).toBeVisible();
+        await expect(sip.getByText("No saving found: a gift to Hari would still be taxed as Gita's income.")).toBeVisible();
         await expect(section.getByText(/^Not suggested for Hari:/)).toBeVisible();
       });
 
