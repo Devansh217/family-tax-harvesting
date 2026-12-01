@@ -279,12 +279,13 @@ export function Plan() {
         <section className="stack">
           <div className="row-between"><h2>Done this season</h2><span className="fig small muted">{done.length}</span></div>
           <div className="sheet">
-            {done.map(({ move, detected, label }) => (
+            {done.map(({ move, detected, label, note }) => (
               <div key={move.id} className="move done">
                 <div className="grow stack" style={{ gap: 4 }}>
                   <p className="move-title">{describe(move, nameOf, () => 0).title}</p>
                   <p className="small muted">{'fromId' in move ? `${nameOf(move.fromId)} to ${nameOf(move.toId)}` : nameOf(move.memberId)}</p>
                   <p className="tiny"><span className="chip room">{label}</span></p>
+                  {note && <p className="tiny" style={{ color: 'var(--time)' }}>{note}</p>}
                 </div>
                 {!detected && (
                   <button

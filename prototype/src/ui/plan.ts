@@ -22,21 +22,36 @@ export const sleepOnIt = (m: Move) => isPlacement(m) && m.value > SLEEP_ON_IT_AB
 export const nameList = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /**
+ * Why a done move on old data, or with room that may be smaller, is left out of the totals. Its record keeps the move
+ * as it was when done, so it stays marked all season.
+ */
+const notCountedNote = (m: Move) =>
+  m.oldData ? `Left out of the totals: it was based on data from ${dateLabel(m.oldData)}.`
+    : m.roomMayBeSmaller ? `Left out of the totals: gains booked since ${dateLabel(m.roomMayBeSmaller)} weren't counted, so the tax-free room may have been smaller.`
+      : undefined;
+
+/**
  * The Plan screen's lists and headline. Done moves (marked, or seen in a statement) leave the open lists for "Done this
  * season", built from their records, so they stay counted after the next import sells the units and the move is gone.
+ * A marked move (old data, or room that may be smaller) is left out of the headline and counts whether open or done.
  */
 export function planView(fam: Pick<FamilyView, 'moves' | 'rules'>, records: RecommendationRecord[]) {
   // Placement moves have their own section ("Gifts to family who pay less tax"), so they stay out of these lists and counts.
-  const done = doneThisSeason(records, fam.rules).filter((d) => !isPlacement(d.move)).map((d) => ({
-    ...d, label: d.detected ? 'Done, seen in your statement' : 'Marked done',
-  }));
+  const done = doneThisSeason(records, fam.rules).filter((d) => !isPlacement(d.move)).map((d) => {
+    const uncounted = !d.move.noRoom && isMarked(d.move);
+    return {
+      ...d,
+      label: uncounted ? 'Done, not counted' : d.detected ? 'Done, seen in your statement' : 'Marked done',
+      note: uncounted ? notCountedNote(d.move) : undefined,
+    };
+  });
   const doneIds = new Set(done.map((d) => d.move.id));
   const open = fam.moves.filter((m) => !doneIds.has(m.id));
   const sum = (ms: Move[], f: (m: Move) => number) => ms.reduce((a, m) => a + f(m), 0);
   // A move on old data, or one whose room may be smaller, is shown but left out of the headline until it is fresh.
   const counted = open.filter((m) => !isMarked(m));
   const laterOf = (m: Move) => (isLaterBenefit(m) ? m.saving : m.kind === 'switch_direct' ? m.taxAvoided : 0);
-  const doneMoves = done.map((d) => d.move).filter((m) => !m.noRoom);
+  const doneMoves = done.map((d) => d.move).filter((m) => !m.noRoom && !isMarked(m));
   const gainDone = sum(doneMoves, taxFreeGainOf);
   const nowDone = sum(doneMoves, nowSavingOf);
   return {

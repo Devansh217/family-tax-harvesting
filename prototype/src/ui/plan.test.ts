@@ -166,10 +166,42 @@ describe('old-data marks (plan)', () => {
     const v = planView(fam, []);
     expect(v.gainTotal).toBe(10_000_00);
     expect(v.laterSaving).toBe(1_000_00);
+    // A marked move ticked done stays out too: the tick doesn't turn old data into a counted gain (GUARDRAILS §1).
     const done = planView(fam, [statusRecord(b, 'done', '2026-11-25T00:00:00Z')]);
-    expect(done.gainDone).toBe(5_000_00);
-    expect(done.gainTotal).toBe(15_000_00);
+    expect(done.gainDone).toBe(0);
+    expect(done.gainTotal).toBe(10_000_00);
     expect(done.laterSaving).toBe(1_000_00);
+  });
+
+  it('planView leaves a marked done move out of the headline and the counts, and says why', () => {
+    const fresh = harvest('a', 10_000_00);
+    const old = harvest('b', 5_000_00, { oldData: '2026-03-31' });
+    const room = harvest('c', 3_000_00, { roomMayBeSmaller: '2026-04-15' });
+    const at = '2026-11-25T00:00:00Z';
+    const v = planView({ moves: [], rules: FY_2026_27 }, [statusRecord(fresh, 'done', at), statusRecord(old, 'done', at), statusRecord(room, 'detected_done', at)]);
+    expect(v.gainDone).toBe(10_000_00);
+    expect(v.gainTotal).toBe(10_000_00);
+    expect(v.nowDone).toBe(0);
+    expect(v.doneCount).toBe(1);
+    expect(v.liveCount).toBe(1);
+    // All three stay listed under Done this season, so no tick is lost.
+    expect(v.done.map((d) => d.label)).toEqual(['Marked done', 'Done, not counted', 'Done, not counted']);
+    expect(v.done.map((d) => d.note)).toEqual([
+      undefined,
+      'Left out of the totals: it was based on data from 31 Mar 2026.',
+      "Left out of the totals: gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller.",
+    ]);
+  });
+
+  it('planView still counts a fresh move marked done', () => {
+    const fresh = harvest('a', 10_000_00);
+    const open = harvest('b', 4_000_00);
+    const v = planView({ moves: [fresh, open], rules: FY_2026_27 }, [statusRecord(fresh, 'done', '2026-11-25T00:00:00Z')]);
+    expect(v.gainDone).toBe(10_000_00);
+    expect(v.gainTotal).toBe(14_000_00);
+    expect(v.doneCount).toBe(1);
+    expect(v.liveCount).toBe(2);
+    expect(v.done[0]).toMatchObject({ label: 'Marked done', note: undefined });
   });
 
   it('planGaps adds one old_data line per old account', () => {
