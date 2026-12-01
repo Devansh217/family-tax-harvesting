@@ -16,6 +16,8 @@ export default defineConfig({
     baseURL: `http://localhost:${port}/`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // Motion never makes a smoke test flaky: every animation is instant (GUARDRAILS §8).
+    contextOptions: { reducedMotion: 'reduce' },
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

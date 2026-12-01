@@ -1,4 +1,3 @@
-import { sampleState } from '../../sample';
 import { startOwnFamily } from '../../store';
 import { useApp } from '../app-context';
 import { inr, inrShort, ltLabel } from '../format';
@@ -10,6 +9,11 @@ import { SinceClose } from './SinceClose';
 import { isLaterBenefit, isMarked } from '../../engine/family';
 import { visibleGapCount } from '../warnings';
 import { isBondLike } from '../../engine/isin';
+import { rememberOrigin } from '../expand';
+import { useRef } from 'react';
+import { showsOnboarding } from '../onboarding';
+import { Onboarding, onboardingSkipped } from './Onboarding';
+import { Figure } from '../Figure';
 
 export function SampleBanner() {
   const { state, update, go, toast } = useApp();
@@ -17,7 +21,7 @@ export function SampleBanner() {
   return (
     <div className="banner" role="status">
       <span className="grow">You are looking at a <strong>sample family</strong>. Start your own to import your statements; the files are read in this browser and never uploaded.</span>
-      <button className="btn sm primary" type="button" onClick={() => { update(() => startOwnFamily()); go('family'); toast('Sample cleared. Add your family, then import.'); }}>
+      <button className="btn sm primary" type="button" onClick={() => { update(() => startOwnFamily()); go('home'); toast('Sample cleared. Start with you, then add your family.'); }}>
         Start my own family
       </button>
     </div>
@@ -25,20 +29,15 @@ export function SampleBanner() {
 }
 
 export function Home({ days }: { days: number }) {
-  const { state, fam, update, go, asOf, cloud } = useApp();
+  const { state, fam, asOf, cloud, viewing } = useApp();
+  // Once shown, onboarding stays while people are added (the family then has more than "You"), until Continue,
+  // "Just me for now", the sample family or a first file.
+  const started = useRef(false);
+  if (showsOnboarding(state, asOf)) started.current = true;
+  const onboarding = started.current && !onboardingSkipped() && !state.isSample && state.imports.length === 0;
 
-  if (state.members.length === 0) {
-    return (
-      <div className="sheet empty">
-        <h1>Set up your family</h1>
-        <p>Add the people whose tax-free room you want to track, then import their statements.</p>
-        <div className="row wrap" style={{ justifyContent: 'center' }}>
-          <button className="btn primary" type="button" onClick={() => { update(() => startOwnFamily()); go('family'); }}>Add my family</button>
-          <button className="btn" type="button" onClick={() => update(() => sampleState())}>Show the sample family</button>
-        </div>
-      </div>
-    );
-  }
+  if (viewing && state.members.length === 0) return <div className="sheet empty"><p>This family has no members yet.</p></div>;
+  if (!viewing && (state.members.length === 0 || onboarding)) return <Onboarding />;
 
   const { totals } = fam;
   const used = totals.limit - totals.freeRoom;
@@ -76,7 +75,7 @@ export function Home({ days }: { days: number }) {
       <div className="grid-2">
         <section className="hero" aria-labelledby="room-h">
           <h2 id="room-h" className="hero-line">
-            <span className="hero-figure">{inr(totals.freeRoom)}</span>
+            <Figure className="hero-figure" value={totals.freeRoom} say={`Tax-free room still unused is now ${inr(totals.freeRoom)}`}>{inr(totals.freeRoom)}</Figure>
             of tax-free room is still unused across {state.members.length} {state.members.length === 1 ? 'member' : 'members'}
           </h2>
           <div className="stackbar" role="img" aria-label={`Free room by member, and ${inr(used)} already used`}>
@@ -92,7 +91,7 @@ export function Home({ days }: { days: number }) {
           )}
           <div className="row-between" style={{ alignItems: 'center', paddingTop: 14, borderTop: '1px solid var(--line)' }}>
             <span className="small muted">Moves still to do make this much of your gains tax-free</span>
-            <span className="chip room" style={{ fontSize: 15, padding: '4px 12px' }}>{inr(openGain)}</span>
+            <Figure className="chip room" style={{ fontSize: 15, padding: '4px 12px' }} value={openGain} say={`Moves still to do now make ${inr(openGain)} of gains tax-free`}>{inr(openGain)}</Figure>
           </div>
           <p className="tiny muted" style={{ marginTop: -8 }}>
             That avoids up to {inr(openLater)} of tax later, when you sell, in a year your gains would pass {inr(fam.rules.ltcgExemption)}.
@@ -107,9 +106,9 @@ export function Home({ days }: { days: number }) {
         </section>
 
         <Section title="Room by member" id="mem-h" action={<a href="#family" className="small link-action" style={{ fontWeight: 600, textDecoration: 'none' }}>Manage</a>}>
-          <div className="sheet">
+          <div className="sheet"><div className="stagger">
             {fam.members.map((v, i) => (
-              <a key={v.member.id} className="li" href={`#member-${v.member.id}`}>
+              <a key={v.member.id} className="li" href={`#member-${v.member.id}`} onClick={(e) => rememberOrigin(v.member.id, e.currentTarget.querySelector('.av'))}>
                 <Avatar member={v.member} index={i} />
                 <span className="grow stack" style={{ gap: 6 }}>
                   <span className="row-between"><span style={{ fontWeight: 600 }}>{v.member.name}</span><span className="fig good">{inr(v.plan.room.free)}</span></span>
@@ -123,7 +122,7 @@ export function Home({ days }: { days: number }) {
                 </span>
               </a>
             ))}
-          </div>
+          </div></div>
         </Section>
       </div>
 

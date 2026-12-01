@@ -16,6 +16,8 @@ import { cgSchedule, EXEMPT_NOTE, isSaleRow, SALE_SECTIONS } from '../../engine/
 import { scheduleCsv, scheduleFileName } from '../csv';
 import { bookedDisplay, currentPnls, hasYearPnl, pnlCheckCopy, holdingsNoteLines, oversellLine, pnlCoverage, visibleOversells } from '../warnings';
 import { UnknownTerms } from './UnknownTerms';
+import { useExpandFrom } from '../expand';
+import { Figure } from '../Figure';
 
 function PriceInput({ value, onCommit, label }: { value: Paise | undefined; onCommit: (p: Paise | undefined) => void; label: string }) {
   const [text, setText] = useState(value != null ? String(value / 100) : '');
@@ -94,6 +96,7 @@ export function MemberScreen({ id }: { id: string }) {
   const { fam, state, update, indexOf, asOf } = useApp();
   const [view, setView] = useState<'now' | 'plan'>('now');
   // Before any early return: hooks run in the same order every render.
+  const expand = useExpandFrom(id);
   const txns = useMemo(() => effectiveTxns(state.txns, state.positions, asOf, state.securities), [state.txns, state.positions, asOf, state.securities]);
   const v = fam.members.find((m) => m.member.id === id);
   if (!v) return <div className="sheet empty"><p>This member no longer exists.</p><a className="btn" href="#home">Back to family</a></div>;
@@ -146,12 +149,12 @@ export function MemberScreen({ id }: { id: string }) {
     update((s) => ({ ...s, securities: s.securities.map((x) => (x.isin === isin ? { ...x, ...patch, ...(patch.price !== undefined ? { priceDate: asOf } : {}) } : x)) }));
 
   return (
-    <>
+    <div className={expand.expanding ? 'stagger' : undefined} style={{ display: 'contents' }}>
       <a href="#home" className="row small" style={{ color: 'var(--ink)', textDecoration: 'none', fontWeight: 600, gap: 4, minHeight: 32 }}>
         <Svg size={18}>{Icon.back}</Svg>Family
       </a>
       <header className="row" style={{ gap: 14, marginTop: -12 }}>
-        <Avatar member={member} index={indexOf(id)} size="lg" />
+        <span ref={expand.ref} style={{ display: 'inline-flex' }}><Avatar member={member} index={indexOf(id)} size="lg" /></span>
         <div className="grow">
           <h1>{member.name}</h1>
           <p className="small muted">{RELATIONS[member.relation]} · {member.age} · {member.regime} regime · income {member.income?.find((s) => s.band)?.band ?? (incomeTotal(member) == null ? 'not entered' : inr(incomeTotal(member)!))} · <a href={`#family`}>Edit</a></p>
@@ -168,7 +171,7 @@ export function MemberScreen({ id }: { id: string }) {
             <button type="button" aria-pressed={view === 'plan'} onClick={() => setView('plan')}>After the plan</button>
           </div>
           <h2 id="room-h" style={{ fontFamily: 'var(--f-display)', fontSize: 34, lineHeight: 1.15, fontWeight: 700, letterSpacing: '-0.025em' }}>
-            <span className="fig">{inr(freeShown)}</span>{' '}
+            <Figure className="fig" value={freeShown} say={`${possessive(member.name)} free room ${view === 'plan' ? 'after the plan' : 'today'}: ${inr(freeShown)}`}>{inr(freeShown)}</Figure>{' '}
             <span style={{ fontFamily: 'var(--f-body)', fontSize: 16, fontWeight: 500, letterSpacing: 0, color: 'var(--ink-2)' }}>free of {inr(year.room.limit)}</span>
           </h2>
           <RoomMeter used={year.room.used} planned={plannedSale.roomUsed + plannedShown} free={freeShown} bonus={bonusShown} large />
@@ -377,6 +380,6 @@ export function MemberScreen({ id }: { id: string }) {
         )}
       </Section>
       <p className="tiny muted">Units are matched first in, first out within each demat account or folio, across all of {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} accounts.</p>
-    </>
+    </div>
   );
 }

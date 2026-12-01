@@ -7,7 +7,7 @@ What the app is actually built with today (20 Nov 2026). For *why* it is shaped 
 | Layer | Choice | Version |
 |---|---|---|
 | Language | TypeScript (app, engine, server functions, scripts); some Bash and SQL | 5.8.3 |
-| Front end | React, built with Vite; plain CSS | React 18.3.1 · Vite 6.3.5 · `@vitejs/plugin-react` 4.5.0 |
+| Front end | React, built with Vite; plain CSS | React 18.3.1 · Vite 6.3.5 · `@vitejs/plugin-react` 4.5.0 · `motion` 14.14.0 (pinned exactly; loaded lazily with `LazyMotion`) |
 | Fonts | Self-hosted via Fontsource: Public Sans (body), Fraunces variable with optical size (headings) | 5.3.0 |
 | Tax engine | Pure TypeScript, no libraries, money in integer paise | `prototype/src/engine/` |
 | Statement reading | In the browser only: `pdfjs-dist` (PDF CAS), `read-excel-file` (broker Excel) | 4.10.38 · 9.3.14 |

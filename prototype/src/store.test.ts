@@ -3,7 +3,7 @@ import { computeFamily } from './engine/family';
 import { FY_2026_27 } from './engine/rules';
 import { parseTablePreview, previewTable, readHoldings, type ParseResult } from './parsers';
 import { sampleState } from './sample';
-import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, RESTORE_ALERTS_NOTE, setTermAnswer, type AppState } from './store';
+import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, removeMember, RESTORE_ALERTS_NOTE, setTermAnswer, type AppState } from './store';
 import { ageOn } from './engine/dates';
 import { QTY_SCALE } from './engine/types';
 import { unitMismatches } from './ui/units';
@@ -768,5 +768,16 @@ describe('a broker holdings file read by the generic reader (B3)', () => {
     const f = fam(s);
     const holdings = f.members[0]!.holdings.map((h) => ({ isin: h.isin, qty: h.qty, ltQty: h.lots.filter((l) => l.term === 'lt').reduce((x, l) => x + l.qty, 0), lots: h.lots }));
     expect(unitMismatches('a', holdings, s.txns, f.positions.filter((p) => p.memberId === 'a')).find((m) => m.isin === 'INE000A01011')).toMatchObject({ lt: { statement: 500 * QTY_SCALE, history: 0 } });
+  });
+});
+
+describe('removing a member', () => {
+  it('takes them off any HUF that listed them', () => {
+    const s: AppState = { ...emptyState(), members: [
+      { id: 'a', name: 'A', relation: 'self', age: 40, regime: 'new' },
+      { id: 'b', name: 'B', relation: 'sibling', age: 38, regime: 'new' },
+      { id: 'h', name: 'A HUF', relation: 'other', type: 'huf', age: 40, regime: 'new', hufMemberIds: ['a', 'b'] },
+    ] };
+    expect(removeMember(s, 'b').members.find((m) => m.id === 'h')?.hufMemberIds).toEqual(['a']);
   });
 });

@@ -10,6 +10,7 @@ import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
 import { buildIcs } from '../calendar';
 import { brokerOf } from '../warnings';
 import { cushionNudge, datePickerBounds, dateVerb, importHref, planGaps, planView, type PlanGap } from '../plan';
+import { Figure } from '../Figure';
 
 export const movesNotDone = (moves: Move[], done: Record<string, boolean>) => moves.filter((m) => !done[m.id]);
 
@@ -239,7 +240,7 @@ export function Plan() {
       <header className="stack">
         <div className="row-between"><h1>Plan</h1><span className="small muted">{fam.rules.label}</span></div>
         <p style={{ fontFamily: 'var(--f-display)', fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>
-          <span className="fig good">{inr(gainDone)}</span> of gains made tax-free <span className="muted" style={{ fontWeight: 500 }}>of {inr(gainTotal)} possible</span>
+          <Figure className="fig good" value={gainDone} say={`${inr(gainDone)} of gains made tax-free so far`}>{inr(gainDone)}</Figure> of gains made tax-free <span className="muted" style={{ fontWeight: 500 }}>of {inr(gainTotal)} possible</span>
         </p>
         <LastSafeDay />
         <CalendarButton />

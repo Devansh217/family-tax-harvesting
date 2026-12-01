@@ -11,6 +11,11 @@ import { useApp } from '../app-context';
 import { inr, RELATIONS } from '../format';
 import { Avatar, Section } from '../parts';
 import { SampleBanner } from './Home';
+import { m as motion } from 'motion/react';
+import { DUR, fade, Presence, SPRING, useInstant } from '../motion';
+
+/** Above this many rows, rows cross-fade instead of sliding: many moving rows read as noise. */
+const MAX_SLIDING_ROWS = 12;
 
 const rupees = (p: number) => String(Math.round(p / 100));
 const toPaise = (t: string) => Math.max(0, Math.round((Number(t.replace(/[,₹\s]/g, '')) || 0) * 100));
@@ -69,6 +74,8 @@ function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m
 
 export function Family() {
   const { state, update, fam, indexOf, toast, cloud } = useApp();
+  const still = useInstant();
+  const slide = state.members.length <= MAX_SLIDING_ROWS;
   const [editing, setEditing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const restoreRef = useRef<HTMLInputElement>(null);
@@ -112,14 +119,23 @@ export function Family() {
       </div>
 
       <Section title={`${state.members.length} ${state.members.length === 1 ? 'member' : 'members'}`} id="members-h">
-        <div className="sheet">
+        <div className="sheet" style={{ position: 'relative' }}>
           {editing === 'new' && <MemberForm initial={newMember} onSave={save} onCancel={() => setEditing(null)} />}
+          <Presence mode="popLayout" initial={false}>
           {state.members.map((m) => {
             const v = fam.members.find((x) => x.member.id === m.id);
             const clubbedWith = owner && owner.type !== 'huf' && owner.id !== m.id && !canGift(owner, m, state.members, todayISO()) ? `Gifts from ${owner.name} are clubbed` : null;
             if (editing === m.id) return <div key={m.id} style={{ borderTop: '1px solid var(--line)' }}><MemberForm initial={m} onSave={save} onCancel={() => setEditing(null)} /></div>;
             return (
-              <div className="li" key={m.id}>
+              <motion.div
+                className="li"
+                key={m.id}
+                layout={slide ? 'position' : false}
+                transition={SPRING.snappy}
+                initial={still ? false : { opacity: 0 }}
+                animate={{ opacity: 1, transition: fade(DUR.in, still) }}
+                exit={{ opacity: 0, transition: fade(DUR.out, still) }}
+              >
                 <Avatar member={m} index={indexOf(m.id)} />
                 <a className="grow stack" href={`#member-${m.id}`} style={{ gap: 2, color: 'inherit', textDecoration: 'none' }}>
                   <span style={{ fontWeight: 600 }}>{m.name}</span>
@@ -138,9 +154,10 @@ export function Family() {
                     <button className="btn sm ghost" type="button" style={{ color: 'var(--tax)' }} onClick={() => setConfirm(m.id)}>Remove</button>
                   </span>
                 )}
-              </div>
+              </motion.div>
             );
           })}
+          </Presence>
         </div>
         <p className="tiny muted">Relations are relative to you. Harvesting never suggests gifts that would be taxed back to the giver: to a spouse, a minor child or a son's wife.</p>
       </Section>

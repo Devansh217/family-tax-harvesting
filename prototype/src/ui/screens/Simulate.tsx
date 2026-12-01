@@ -7,6 +7,7 @@ import { longTermMonthsFor } from '../../engine/tax';
 import { nextLongTerm, sharePicks } from '../simulate';
 import { uid } from '../../store';
 import { Avatar, Disclaimer } from '../parts';
+import { Figure } from '../Figure';
 
 export function Simulate() {
   const { fam, asOf, indexOf, state, update, toast, nameOf } = useApp();
@@ -116,7 +117,7 @@ export function Simulate() {
                   )}
                 </span>
                 <span className="stack" style={{ gap: 2, alignItems: 'flex-end' }}>
-                  <span className={`fig ${!ok ? 'muted' : r.extraTax === 0 ? 'good' : 'bad'}`} style={{ fontSize: 18 }}>{ok ? inr(r.extraTax) : '—'}</span>
+                  <Figure className={`fig ${!ok ? 'muted' : r.extraTax === 0 ? 'good' : 'bad'}`} style={{ fontSize: 18 }} value={ok ? r.extraTax : -1} say={ok ? `${v.member.name}: ${inr(r.extraTax)} tax` : `${v.member.name} holds too few units`}>{ok ? inr(r.extraTax) : '—'}</Figure>
                   {ok && (
                     <button className="btn sm ghost" type="button" style={{ minHeight: 28, padding: 0 }} onClick={() => {
                       update((s) => ({ ...s, plannedSales: [...s.plannedSales, { id: uid('ps'), memberId: v.member.id, isin: opt.isin, qty: qtyWanted }] }));

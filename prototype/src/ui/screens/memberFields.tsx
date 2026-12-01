@@ -23,7 +23,11 @@ export function consentLabel(m: Member, managerId: string | undefined, asOf: ISO
 export const needsSetup = (members: Member[], asOf: ISODate) => members.some((m) => isAdult(m, asOf) && (!m.dob || m.income === undefined));
 
 /** Step 1: who the person is and how they are linked to the others. */
-export function PersonFields({ member: m, onChange, members, managerId, asOf }: Props & { members: Member[]; managerId: string | undefined; asOf: ISODate }) {
+/**
+ * `compact` (the onboarding cards) asks only what the first screen needs: name, date of birth, "Lives in India", the
+ * HUF's members and consent. Relation comes from the chip; type, PAN and links stay on the Family page.
+ */
+export function PersonFields({ member: m, onChange, members, managerId, asOf, compact }: Props & { members: Member[]; managerId: string | undefined; asOf: ISODate; compact?: boolean }) {
   const f = `p-${m.id}`;
   const others = members.filter((x) => x.id !== m.id && x.type !== 'huf');
   const set = (patch: Partial<Member>) => onChange({ ...m, ...patch });
@@ -34,29 +38,31 @@ export function PersonFields({ member: m, onChange, members, managerId, asOf }: 
     <div className="stack" style={{ gap: 10 }}>
       <div className="form-grid">
         <label className="field" htmlFor={`${f}-name`}>Name<input id={`${f}-name`} value={m.name} onChange={(e) => set({ name: e.target.value })} required /></label>
-        <label className="field" htmlFor={`${f}-type`}>A person or an HUF
-          <select id={`${f}-type`} value={m.type ?? 'person'} onChange={(e) => set({ type: e.target.value as 'person' | 'huf' })}>
-            <option value="person">Person</option><option value="huf">HUF (Hindu undivided family)</option>
-          </select>
-        </label>
+        {!compact && (
+          <label className="field" htmlFor={`${f}-type`}>A person or an HUF
+            <select id={`${f}-type`} value={m.type ?? 'person'} onChange={(e) => set({ type: e.target.value as 'person' | 'huf' })}>
+              <option value="person">Person</option><option value="huf">HUF (Hindu undivided family)</option>
+            </select>
+          </label>
+        )}
         {m.type !== 'huf' && (
           <>
-            <label className="field" htmlFor={`${f}-rel`}>Relation to you
+            {!compact && <label className="field" htmlFor={`${f}-rel`}>Relation to you
               <select id={`${f}-rel`} value={m.relation} onChange={(e) => set({ relation: e.target.value as Member['relation'] })}>
                 {Object.entries(RELATIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
-            </label>
+            </label>}
             <label className="field" htmlFor={`${f}-dob`}>Date of birth
               <input id={`${f}-dob`} type="date" value={m.dob ?? ''} max={asOf} onChange={(e) => set({ dob: e.target.value || undefined, age: e.target.value ? ageOn({ age: m.age, dob: e.target.value }, asOf) : m.age })} />
             </label>
           </>
         )}
-        <label className="field" htmlFor={`${f}-pan`}>PAN, last 4 characters
+        {!compact && <label className="field" htmlFor={`${f}-pan`}>PAN, last 4 characters
           <input id={`${f}-pan`} value={m.panLast4 ?? ''} maxLength={4} autoComplete="off" inputMode="text" placeholder="e.g. 234F"
             onChange={(e) => { const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); set({ panLast4: v || undefined }); }} />
-        </label>
+        </label>}
       </div>
-      {m.type !== 'huf' && <LinkFields member={m} linked={lm} linkedAll={linked} set={set} f={f} />}
+      {!compact && m.type !== 'huf' && <LinkFields member={m} linked={lm} linkedAll={linked} set={set} f={f} />}
       {m.type === 'huf' && (
         <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend style={{ padding: 0, marginBottom: 4 }}>Members of the HUF</legend>
