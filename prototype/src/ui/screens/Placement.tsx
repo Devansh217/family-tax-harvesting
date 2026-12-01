@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Move } from '../../engine/family';
-import { computePlacement } from '../../engine/placementMoves';
+import { closedToNewSips, computePlacement, type SipOutcome } from '../../engine/placementMoves';
 import { newShownRecords, statusRecord } from '../../engine/records';
 import type { ConfirmedSip, SipGuess } from '../../engine/sips';
 import type { Paise } from '../../engine/types';
@@ -8,15 +8,19 @@ import { useApp } from '../app-context';
 import { dateLabel, inr, inrShort, units, unitWord } from '../format';
 import { Avatar, Svg, Icon } from '../parts';
 import { nameList, sleepOnIt } from '../plan';
+import { sipAmountNote, sipAmountOk, sipOutcomeLine, sipSourceLine } from '../sipLines';
 
 type PlacementMove = Extract<Move, { kind: 'place_sip' | 'place_holding' }>;
 
-/** A placement move's one line. */
+/**
+ * A placement move's one line: the action first, and the gift kept in view, since the saving holds only if the money
+ * becomes the receiver's for good (GUARDRAILS §6).
+ */
 export function placementTitle(m: PlacementMove, nameOf: (id: string) => string): string {
   const to = nameOf(m.toId);
   return m.kind === 'place_sip'
-    ? `Gift ${to} ${inrShort(m.yearlyGift)} once a year · ${to} runs the ${inrShort(m.monthly)} SIP in ${m.name}`
-    : `Gift ${to} ${units(m.qty)} ${unitWord(m.isin, m.qty)} of ${m.name}`;
+    ? `Run ${inrShort(m.monthly)} a month of the SIP in ${m.name} from ${to}'s account · ${nameOf(m.fromId)} gifts ${to} ${inrShort(m.yearlyGift)} a year for it`
+    : `Move ${units(m.qty)} ${unitWord(m.isin, m.qty)} of ${m.name} into ${to}'s name, as a gift`;
 }
 
 /**
@@ -48,14 +52,12 @@ function sipRows(guesses: SipGuess[], confirmed: ConfirmedSip[], fundName: (isin
 /** The amount a row stands at: the family's latest answer, or the guess until they give one. */
 const amountOf = (r: SipRow) => r.confirmed?.monthly ?? r.guessed;
 
-const rupeesOk = (x: string, min: number) => x.trim() !== '' && Number.isFinite(Number(x)) && Number(x) >= min;
-
 /**
  * Monthly investing (spec D1). While a guess is unconfirmed: "You invest about … a month. Right?" Yes confirms the
  * guesses not yet confirmed; Change edits every row. Otherwise "Change your SIPs" (or "Add your SIPs" when there
  * is none, with a line on why SIPs matter here) opens the same editor, where a SIP the files don't show can be added in a fund the member holds.
  */
-function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed: boolean }) {
+function SipEditor({ guesses, unconfirmed, outcomes }: { guesses: SipGuess[]; unconfirmed: boolean; outcomes: SipOutcome[] }) {
   const { state, fam, update, asOf, nameOf } = useApp();
   const fundName = (isin: string) => fam.securities.get(isin)?.name ?? isin;
   const rows = sipRows(guesses, state.confirmedSips ?? [], fundName);
@@ -72,14 +74,36 @@ function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed:
     .filter((isin) => isin === keep || !taken.has(`${memberId}|${isin}`))
     .sort((a, b) => fundName(a).localeCompare(fundName(b)));
   const canAdd = fam.members.filter((v) => fundsOf(v.member.id).length > 0).map((v) => v.member);
-  const valid = rows.every((r) => { const d = rowDraft(r); return d.stopped || rupeesOk(d.rupees, 0); })
-    && added.every((a) => a.memberId && a.isin && rupeesOk(a.rupees, 1));
+  // Members with no fund in the files at all, named so the Whose SIP list doesn't leave them out unexplained.
+  const noFunds = fam.members.filter((v) => !v.holdings.some((h) => h.isin.startsWith('INF') && !h.listed)).map((v) => v.member.name);
+  const valid = rows.every((r) => { const d = rowDraft(r); return d.stopped || sipAmountOk(d.rupees, 0); })
+    && added.every((a) => a.memberId && a.isin && sipAmountOk(a.rupees, 1));
+  // A month's amount, with a note under it once it can't be saved (empty, not a number, or over the cap).
+  const amount = (value: string, min: number, onChange: (v: string) => void, disabled = false) => (
+    <span className="stack" style={{ gap: 2 }}>
+      <label className="small">₹ a month <input type="text" inputMode="decimal" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} style={{ width: 140 }} /></label>
+      {!disabled && value.trim() !== '' && !sipAmountOk(value, min) && (
+        <span className="tiny" role="alert" style={{ color: 'var(--tax)' }}>{sipAmountNote(min)}</span>
+      )}
+    </span>
+  );
   const close = () => { setEditing(false); setDraft({}); setAdded([]); };
   if (!unconfirmed && !editing && rows.length === 0 && canAdd.length === 0) return null;
   return (
     <div className={unconfirmed || editing ? 'sheet pad stack' : 'stack'} style={unconfirmed || editing ? undefined : { gap: 8, alignItems: 'flex-start' }}>
       {unconfirmed && <p>{`You invest about ${inrShort(sum)} a month. Right?`}</p>}
-      {!editing && !unconfirmed && (
+      {!editing && !unconfirmed && outcomes.length > 0 && (
+        <ul className="stack" style={{ gap: 8, margin: 0, paddingLeft: 0, listStyle: 'none' }} aria-label="Your SIPs">
+          {outcomes.map((o) => (
+            <li key={`${o.memberId}|${o.isin}`} className="stack" style={{ gap: 2 }}>
+              <span className="small">{`${nameOf(o.memberId)} · ${fundName(o.isin)} · ${inrShort(o.monthly)} a month`}</span>
+              <span className="small muted">{sipOutcomeLine(o, nameOf)}</span>
+              <span className="tiny muted">{sipSourceLine(guesses.filter((g) => g.memberId === o.memberId && g.isin === o.isin))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!editing && !unconfirmed && outcomes.length === 0 && (
         <p className="small muted" style={{ maxWidth: '72ch' }}>Monthly SIPs are the easiest money to move: the next one can start in another name, with nothing to sell.</p>
       )}
       {!editing && (
@@ -97,7 +121,7 @@ function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed:
             return (
               <div key={r.key} role="group" aria-label={label} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <span className="small grow">{label}</span>
-                <label className="small">₹ a month <input type="number" min={0} value={d.rupees} disabled={d.stopped} onChange={(e) => set({ rupees: e.target.value })} style={{ width: 110 }} /></label>
+                {amount(d.rupees, 0, (v) => set({ rupees: v }), d.stopped)}
                 <label className="small"><input type="checkbox" checked={d.stopped} onChange={(e) => set({ stopped: e.target.checked })} /> Stopped</label>
               </div>
             );
@@ -105,24 +129,31 @@ function SipEditor({ guesses, unconfirmed }: { guesses: SipGuess[]; unconfirmed:
           {added.map((a, k) => {
             const set = (next: Partial<typeof a>) => setAdded((xs) => xs.map((x, j) => (j === k ? { ...x, ...next } : x)));
             const funds = fundsOf(a.memberId, a.isin);
+            const sec = fam.securities.get(a.isin);
             return (
               <div key={k} role="group" aria-label="New SIP" className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <label className="small">Who <select value={a.memberId} onChange={(e) => set({ memberId: e.target.value, isin: fundsOf(e.target.value)[0] ?? '' })}>
+                <label className="small">Whose SIP <select value={a.memberId} onChange={(e) => set({ memberId: e.target.value, isin: fundsOf(e.target.value)[0] ?? '' })}>
                   {fam.members.map((v) => v.member).filter((m) => m.id === a.memberId || fundsOf(m.id).length > 0).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select></label>
                 <label className="small" style={{ flexBasis: '100%', minWidth: 0 }}>Fund <select value={a.isin} onChange={(e) => set({ isin: e.target.value })} style={{ width: '100%' }}>
                   {funds.map((isin) => <option key={isin} value={isin}>{fundName(isin)}</option>)}
                 </select></label>
-                <label className="small">₹ a month <input type="number" min={1} value={a.rupees} onChange={(e) => set({ rupees: e.target.value })} style={{ width: 110 }} /></label>
+                {sec && closedToNewSips(sec) && (
+                  <p className="tiny" style={{ flexBasis: '100%', margin: 0, color: 'var(--time)' }}>This fund stopped taking new SIPs in Oct 2026. Add it only if your SIP was already running.</p>
+                )}
+                {amount(a.rupees, 1, (v) => set({ rupees: v }))}
                 <button className="btn ghost" type="button" onClick={() => setAdded((xs) => xs.filter((_, j) => j !== k))}>Remove</button>
               </div>
             );
           })}
-          {canAdd.length > 0 && (
-            <p><button
-              className="btn ghost" type="button"
-              onClick={() => { const m = canAdd[0]!; setAdded((xs) => [...xs, { memberId: m.id, isin: fundsOf(m.id)[0] ?? '', rupees: '' }]); }}
-            >Add a SIP</button></p>
+          {(canAdd.length > 0 || added.length > 0) && (
+            <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
+              {canAdd.length > 0 && <button
+                className="btn ghost" type="button"
+                onClick={() => { const m = canAdd[0]!; setAdded((xs) => [...xs, { memberId: m.id, isin: fundsOf(m.id)[0] ?? '', rupees: '' }]); }}
+              >Add a SIP</button>}
+              <p className="tiny muted" style={{ margin: 0, maxWidth: '72ch' }}>{`Add a SIP the files missed, in a fund the person already holds.${noFunds.length ? ` ${nameList(noFunds)} ${noFunds.length === 1 ? 'holds' : 'hold'} no funds in the files yet, so a SIP can't be added for them here.` : ''}`}</p>
+            </div>
           )}
           <div className="row" style={{ gap: 8 }}>
             <button
@@ -224,7 +255,7 @@ export function Placement() {
     <section className="stack" aria-labelledby="placement-h">
       <h2 id="placement-h">Gifts to family who pay less tax</h2>
       <p className="small muted" style={{ maxWidth: '72ch' }}>What money earns in someone's name is usually taxed as their income, so a gift to family who pay less tax can lower the family's tax. Savings are estimates.</p>
-      <SipEditor guesses={view.sipGuesses} unconfirmed={view.unconfirmed} />
+      <SipEditor guesses={view.sipGuesses} unconfirmed={view.unconfirmed} outcomes={view.sips} />
       {moves.length > 0 && <div className="sheet">{moves.map((m) => <PlacementRow key={m.id} move={m} />)}</div>}
       {moves.length === 0 && !view.unconfirmed && view.missingIncome.length === 0 && (
         <p className="small muted">No other gift to suggest this season.</p>

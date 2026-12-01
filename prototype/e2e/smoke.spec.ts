@@ -320,9 +320,9 @@ for (const size of SIZES) {
         await open(page, 'plan');
         const section = placementSection(page);
         await expect(section).toBeVisible();
-        await expect(section.locator('.move-title').filter({ hasText: 'Gift Pushpa ₹1.92 L once a year · Pushpa runs the ₹16,000 SIP in Test Bond Fund' })).toBeVisible();
+        await expect(section.locator('.move-title').filter({ hasText: "Run ₹16,000 a month of the SIP in Test Bond Fund from Pushpa's account · Gita gifts Pushpa ₹1.92 L a year for it" })).toBeVisible();
         await expect(section.getByText(/^about ₹[\d,]+$/)).toBeVisible();
-        await expect(section.getByText('less tax a year')).toBeVisible();
+        await expect(section.getByText('less tax a year', { exact: true })).toBeVisible();
         await expect(section.getByText("Not suggested for Hari: income on money given to them is still taxed as the giver's, or a parent's for a child under 18.")).toBeVisible();
         await section.getByText('Why?').click();
         await expect(section.getByText(/over 10 years, at assumed average returns$/)).toBeVisible();
@@ -332,7 +332,7 @@ for (const size of SIZES) {
       test('placement on the sample: shares for a share, a fund waits for its harvest, one clubbed name', async ({ page }) => {
         await open(page, 'plan');
         const section = placementSection(page);
-        await expect(section.locator('.move-title').filter({ hasText: 'Gift Kabir 300 shares of ITC' })).toBeVisible();
+        await expect(section.locator('.move-title').filter({ hasText: "Move 300 shares of ITC into Kabir's name, as a gift" })).toBeVisible();
         // The index fund has a harvest still to do this season, so it isn't gifted until that's done.
         await expect(section.locator('.move-title').filter({ hasText: /Nifty 50 index fund \(sample\)/ })).toHaveCount(0);
         await expect(section.getByText("Not suggested for Meera: income on money given to them is still taxed as the giver's, or a parent's for a child under 18.")).toBeVisible();
@@ -342,9 +342,10 @@ for (const size of SIZES) {
         // The same synthetic family, with no SIP confirmed: three monthly buys of ₹25,000 in the last three months, and
         // an older ₹12 L buy whose units are worth about ₹15 L, so gifting them asks first.
         const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-        const now = new Date();
+        // The app's today is India's (todayISO), so count months in IST: a UTC machine is a month behind after 18:30 on a month's last day.
+        const now = new Date(Date.now() + 5.5 * 3600_000);
         const sip = [3, 2, 1].map((k, i) => ({
-          id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD001', date: new Date(Date.UTC(now.getFullYear(), now.getMonth() - k, 5)).toISOString().slice(0, 10),
+          id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD001', date: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - k, 5)).toISOString().slice(0, 10),
           side: 'buy', qty: 2_500_000, amount: 25_000_00, source: 'Fund statement', account: 'Folio A',
         }));
         const big = { id: 'big', memberId: 'g', isin: 'INF0TESTD001', date: '2024-01-10', side: 'buy', qty: 1_500_000_000, amount: 12_00_000_00, source: 'Fund statement', account: 'Folio A' };
@@ -354,16 +355,16 @@ for (const size of SIZES) {
         await expect(section.getByText('You invest about ₹25,000 a month. Right?')).toBeVisible();
         await section.getByRole('button', { name: 'Yes', exact: true }).click();
         await expect(section.getByText(/^You invest about/)).toHaveCount(0);
-        await expect(section.locator('.move-title').filter({ hasText: /^Gift Pushpa .* once a year · Pushpa runs the .* SIP in Test Bond Fund$/ })).toBeVisible();
+        await expect(section.locator('.move-title').filter({ hasText: /^Run .* a month of the SIP in Test Bond Fund from Pushpa's account · Gita gifts Pushpa .* a year for it$/ })).toBeVisible();
 
-        const gift = section.getByRole('button', { name: /^Mark done: Gift Pushpa [\d,.]+ units of Test Bond Fund$/ });
+        const gift = section.getByRole('button', { name: /^Mark done: Move [\d,.]+ units of Test Bond Fund into Pushpa's name, as a gift$/ });
         await gift.click();
         await expect(section.getByText(/^This is ₹[\d,]+ that becomes Pushpa's for good\. Sleep on it\?$/)).toBeVisible();
         await section.getByRole('button', { name: 'Not yet' }).click();
         await expect(gift).toHaveAttribute('aria-pressed', 'false');
         await gift.click();
         await section.getByRole('button', { name: 'Mark as done', exact: true }).click();
-        await expect(section.getByRole('button', { name: /^Mark not done: Gift Pushpa / })).toHaveAttribute('aria-pressed', 'true');
+        await expect(section.getByRole('button', { name: /^Mark not done: Move .* into Pushpa's name/ })).toHaveAttribute('aria-pressed', 'true');
         // Placement moves stay out of the season's lists.
         await expect(doneSection(page)).toHaveCount(0);
         await expectNoSideScroll(page);
@@ -392,11 +393,11 @@ for (const size of SIZES) {
         await restore(page, base);
         await open(page, 'plan');
         const section = placementSection(page);
-        const sipMove = section.locator('.move-title').filter({ hasText: /SIP in Test Bond Fund$/ });
+        const sipMove = section.locator('.move-title').filter({ hasText: /SIP in Test Bond Fund from / });
         await expect(sipMove).toBeVisible();
         await section.getByRole('button', { name: 'Change your SIPs' }).click();
         const row = section.getByRole('group', { name: 'Gita · Test Bond Fund' });
-        await expect(row.getByRole('spinbutton')).toHaveValue('20000');
+        await expect(row.getByLabel('₹ a month')).toHaveValue('20000');
         await row.getByLabel('Stopped').check();
         await section.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(sipMove).toHaveCount(0);
@@ -413,13 +414,46 @@ for (const size of SIZES) {
         await section.getByRole('button', { name: 'Add your SIPs' }).click();
         await section.getByRole('button', { name: 'Add a SIP' }).click();
         const row = section.getByRole('group', { name: 'New SIP' });
-        await expect(row.getByLabel('Who')).toHaveValue('g');
+        await expect(row.getByLabel('Whose SIP')).toHaveValue('g');
         await expect(row.getByLabel('Fund')).toHaveValue('INF0TESTD001');
+        await expect(section.getByText(/^Add a SIP the files missed, in a fund the person already holds\./)).toBeVisible();
+        // A slip of the keyboard is caught before it is saved (#111).
+        await row.getByLabel('₹ a month').fill('99999999');
+        await expect(row.getByRole('alert')).toHaveText('Enter an amount from ₹1 to ₹10,00,000 a month.');
+        await expect(section.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
         await row.getByLabel('₹ a month').fill('16000');
+        await expect(row.getByRole('alert')).toHaveCount(0);
         await expectNoSideScroll(page);
         await section.getByRole('button', { name: 'Save', exact: true }).click();
-        await expect(section.locator('.move-title').filter({ hasText: /^Gift Pushpa .* once a year · Pushpa runs the .* SIP in Test Bond Fund$/ })).toBeVisible();
+        await expect(section.locator('.move-title').filter({ hasText: /^Run .* a month of the SIP in Test Bond Fund from Pushpa's account · Gita gifts Pushpa .* a year for it$/ })).toBeVisible();
         await expect(section.getByRole('button', { name: 'Change your SIPs' })).toBeVisible();
+        const sip = section.getByRole('listitem').filter({ hasText: 'Gita · Test Bond Fund · ₹16,000 a month' });
+        await expect(sip.getByText(/^All of it could run in Pushpa's name: about ₹[\d,]+ less tax a year \(see below\)\.$/)).toBeVisible();
+        await expect(sip.getByText(/^Kept from your answer: the files show no buys for it in the last 4 months\./)).toBeVisible();
+      });
+
+      test('placement: a SIP with nowhere to go says so', async ({ page }) => {
+        // Only Hari (the spouse) is left besides Gita: his gift would be clubbed back, so the SIP stays with her.
+        const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as { members: Array<{ id: string }> };
+        await restore(page, { ...base, members: base.members.filter((m) => m.id !== 'p') });
+        await open(page, 'plan');
+        const section = placementSection(page);
+        const sip = section.getByRole('listitem').filter({ hasText: 'Gita · Test Bond Fund · ₹20,000 a month' });
+        await expect(sip.getByText("No saving found: a gift to Hari would still be taxed as Gita's income.")).toBeVisible();
+        await expect(section.getByText(/^Not suggested for Hari:/)).toBeVisible();
+      });
+
+      test('placement: a SIP whose only receiver gave this season names the role rule (#101)', async ({ page }) => {
+        // A done gift from Pushpa this season makes her a giver, so she can't receive Gita's SIP (D11). The season is
+        // India's financial year, counted in IST as the app does.
+        const ist = new Date(Date.now() + 5.5 * 3600_000);
+        const fy = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+        const move = { kind: 'place_holding', id: `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}|place_holding|p|h|INF0TESTD001|`, fromId: 'p', toId: 'h', isin: 'INF0TESTD001' };
+        const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+        await restore(page, { ...base, recommendations: [{ moveId: move.id, at: ist.toISOString().slice(0, 10), event: 'done', move }] });
+        await open(page, 'plan');
+        const sip = placementSection(page).getByRole('listitem').filter({ hasText: 'Gita · Test Bond Fund · ₹20,000 a month' });
+        await expect(sip.getByText('Not moved: Pushpa gives a gift this season, and the plan never has someone both give and receive in one season.')).toBeVisible();
       });
 
       test('importing the same tradebook twice names the earlier file the second time', async ({ page }) => {

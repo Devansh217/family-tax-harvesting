@@ -335,3 +335,175 @@ describe('placement moves', () => {
     expect(sipIds(run({ ...state, txns: [] }).view)).toEqual(sipIds(withGuess));
   });
 });
+
+describe('what happened to each confirmed SIP', () => {
+  const outcome = (state: FamilyState) => run(state).view.sips;
+
+  it('all of it could go to the parent', () => {
+    const [s] = outcome({ members: [earner(), parent()], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ memberId: 'e', isin: hybrid.isin, monthly: rs(10_000), placedMonthly: rs(10_000), toIds: ['p'], why: 'placed' });
+    expect(s!.savingPerYear).toBeGreaterThan(0);
+  });
+
+  it('part of it could go when more would save no more', () => {
+    const [s] = outcome({ members: [earner(), parent()], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 20_000)] });
+    expect(s!.why).toBe('part');
+    expect(s!.placedMonthly).toBeGreaterThan(0);
+    expect(s!.placedMonthly).toBeLessThan(rs(20_000));
+  });
+
+  it('no saving when the only lower-taxed member is the spouse', () => {
+    const [s] = outcome({ members: [earner(), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'none', placedMonthly: 0, toIds: [], savingPerYear: 0, checked: [], clubbedTo: [{ toId: 's', taxedInId: 'e' }] });
+  });
+
+  it('no saving says whom it checked and whose gift is taxed back (#111)', () => {
+    const [s] = outcome({ members: [earner(), parent(40_00_000), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'none', checked: ['p'], clubbedTo: [{ toId: 's', taxedInId: 'e' }] });
+  });
+
+  it('a minor with no linked parent: whose income isn\'t claimed (#111)', () => {
+    const [s] = outcome({ members: [earner(), person('k', 'child_minor', null, { age: 10 })], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'none', clubbedTo: [{ toId: 'k', taxedInId: null }] });
+  });
+
+  it('only "no saving" carries the reasons', () => {
+    const [s] = outcome({ members: [earner(), parent(), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'placed', checked: [], clubbedTo: [] });
+  });
+
+  it('no estimate while the giver has no income entered', () => {
+    const [s] = outcome({ members: [person('e', 'self', null), parent()], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s!.why).toBe('no_income');
+  });
+
+  it('no estimate when the fund type is unknown', () => {
+    const plain: Security = { ...hybrid, category: undefined };
+    const unsure: Security = { ...hybrid, isin: 'INF000TEST02', taxType: 'check' };
+    const sips = outcome({
+      members: [earner(), parent()], securities: [plain, unsure], txns: [],
+      confirmedSips: [sipConfirmed('e', 10_000), { ...sipConfirmed('e', 5_000), isin: unsure.isin }],
+    });
+    expect(sips.map((s) => [s.isin, s.why])).toEqual([[plain.isin, 'unknown_type'], [unsure.isin, 'unknown_type']]);
+  });
+
+  it('no estimate while a receiver has no income entered, not "no saving"', () => {
+    const [s] = outcome({ members: [earner(), parent(null)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s).toMatchObject({ why: 'no_income', needIncomeOf: ['p'] });
+  });
+
+  it('a holder who receives this season can\'t give: says so, not "no saving"', () => {
+    // A done placement from the parent to the earner this season makes the earner a receiver (D11).
+    const into = { kind: 'place_holding', id: `${R.label}|place_holding|p|e|${shareX.isin}|`, fromId: 'p', toId: 'e', isin: shareX.isin } as unknown as Move;
+    const [s] = outcome({
+      members: [earner(), parent()], securities: [hybrid, shareX], txns: [], confirmedSips: [sipConfirmed('e', 10_000)],
+      recommendations: [{ moveId: into.id, at: ASOF, event: 'done', move: into }],
+    });
+    expect(s!.why).toBe('season_role');
+  });
+
+  describe('a receiver who gave this season can\'t receive (#101)', () => {
+    // A done placement from the parent to the spouse this season makes the parent a giver (D11).
+    const gave = { kind: 'place_holding', id: `${R.label}|place_holding|p|s|${shareX.isin}|`, fromId: 'p', toId: 's', isin: shareX.isin } as unknown as Move;
+    const state = (parentIncomeRs: number | null): FamilyState => ({
+      members: [earner(), parent(parentIncomeRs), person('s', 'spouse', 0)], securities: [hybrid, shareX], txns: [],
+      confirmedSips: [sipConfirmed('e', 10_000)], recommendations: [{ moveId: gave.id, at: ASOF, event: 'done', move: gave }],
+    });
+
+    it('is not asked for income, and the SIP line names the role rule', () => {
+      const { view } = run(state(null));
+      expect(view.missingIncome).not.toContain('p');
+      expect(view.sips[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'], needIncomeOf: [] });
+    });
+
+    it('with income entered, still says the role rule, not "no saving"', () => {
+      expect(outcome(state(3_00_000))[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'] });
+    });
+
+    it('a holder whose only receivers gave this season is not asked for their own income either', () => {
+      const s = state(3_00_000);
+      const { view } = run({ ...s, members: [person('e', 'self', null), ...s.members.slice(1)] });
+      expect(view.missingIncome).toEqual([]);
+      expect(view.sips[0]).toMatchObject({ why: 'receivers_gave', gaveThisSeason: ['p'] });
+    });
+
+    it('a holder who receives this season says so, income or not, and is not asked for income as a giver', () => {
+      // The done move is from the parent to the holder: the holder receives this season (D11), whatever else is true.
+      const into = { kind: 'place_holding', id: `${R.label}|place_holding|p|e|${shareX.isin}|`, fromId: 'p', toId: 'e', isin: shareX.isin } as unknown as Move;
+      for (const [income, others] of [[null, []], [null, [person('g', 'grandparent', 2_00_000)]], [30_00_000, []]] as const) {
+        const { view } = run({
+          members: [person('e', 'self', income), parent(), person('s', 'spouse', 0), ...others], securities: [hybrid, shareX], txns: [],
+          confirmedSips: [sipConfirmed('e', 10_000)], recommendations: [{ moveId: into.id, at: ASOF, event: 'done', move: into }],
+        });
+        expect(view.sips[0]!.why).toBe('season_role');
+        expect(view.missingGiverIncome).not.toContain('e');
+      }
+    });
+
+    it('an open receiver with no income is still asked for; the season giver is not', () => {
+      const s = state(null);
+      const [o] = outcome({ ...s, members: [...s.members, person('g', 'grandparent', null)] });
+      expect(o).toMatchObject({ why: 'no_income', needIncomeOf: ['g'] });
+    });
+  });
+
+  it('a holder with no income and no one to give to is not asked for it', () => {
+    const [s] = outcome({ members: [person('e', 'self', null), person('s', 'spouse', 0)], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s!.why).toBe('none');
+  });
+
+  it('an HUF\'s SIP: placement never gifts from an HUF', () => {
+    const huf: Member = { id: 'h', name: 'E HUF', type: 'huf', relation: 'other', age: 10, regime: 'new', hufMemberIds: ['e'], income: [] };
+    const withIncome: Member = { ...huf, income: [{ kind: 'other', amount: rs(5_00_000), from: 'manual' }] };
+    for (const h of [huf, withIncome]) {
+      const [s] = outcome({ members: [earner(), parent(), h], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('h', 10_000)] });
+      expect(s!.why).toBe('huf');
+    }
+  });
+
+  it('a tax-free fund is not "unknown"', () => {
+    const free: Security = { ...hybrid, taxType: 'exempt' };
+    const [s] = outcome({ members: [earner(), parent()], securities: [free], txns: [], confirmedSips: [sipConfirmed('e', 10_000)] });
+    expect(s!.why).toBe('not_taxed');
+  });
+
+  describe('gold funds of funds, closed to new SIPs since Oct 2026', () => {
+    const fof = (isin: string, name: string): Security => ({ isin, name, taxType: 'other_lt', listed: false, category: 'Other Scheme - FoF Domestic', price: rs(30) });
+    const gold = fof('INF000GOLD01', 'Test Gold ETF Fund of Fund - Direct Plan - Growth');
+    const goldSilver = fof('INF000GOSI01', 'Test Gold and Silver Passive Fund of Funds Direct Growth');
+    const silver = fof('INF000SILV01', 'Test Silver ETF Fund of Fund - Direct Plan - Growth');
+    const sipIn = (sec: Security) => ({ memberId: 'e', isin: sec.isin, monthly: rs(10_000), confirmedAt: ASOF });
+
+    for (const sec of [gold, goldSilver]) {
+      it(`never moves the SIP, and says the fund is closed: ${sec.name}`, () => {
+        const { view, problem } = run({ members: [earner(), parent()], securities: [sec], txns: [], confirmedSips: [sipIn(sec)] });
+        expect(view.moves.filter((m) => m.kind === 'place_sip')).toEqual([]);
+        expect(view.sips.map((s) => s.why)).toEqual(['closed']);
+        // Its holder's tax still counts it.
+        expect(problem.assets.filter((a) => a.kind === 'sip').map((a) => [a.ownerId, a.movable])).toEqual([['e', false]]);
+      });
+    }
+
+    it('a silver-only FoF stays open: not marked closed', () => {
+      const [s] = run({ members: [earner(), parent()], securities: [silver], txns: [], confirmedSips: [sipIn(silver)] }).view.sips;
+      expect(s!.why).not.toBe('closed');
+    });
+
+    it('an overseas gold-mining FoF is not closed: it holds shares, not gold ETFs', () => {
+      const mining: Security = { ...fof('INF000GMIN01', 'Test World Gold Fund - Direct Plan - Growth'), category: 'Other Scheme - FoF Overseas' };
+      const { view } = run({ members: [earner(), parent()], securities: [mining], txns: [], confirmedSips: [sipIn(mining)] });
+      expect(view.sips.map((s) => s.why)).not.toContain('closed');
+      expect(view.moves.some((m) => m.kind === 'place_sip')).toBe(true);
+    });
+
+    it('a listed gold ETF is not closed', () => {
+      const etf: Security = { isin: 'INF000GETF01', name: 'Test Gold ETF', taxType: 'other_lt', listed: true, category: 'Other Scheme - Gold ETF', price: rs(80) };
+      const [s] = run({ members: [earner(), parent()], securities: [etf], txns: [], confirmedSips: [sipIn(etf)] }).view.sips;
+      expect(s!.why).not.toBe('closed');
+    });
+  });
+
+  it('a stopped SIP is not listed', () => {
+    expect(outcome({ members: [earner(), parent()], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed('e', 0)] })).toEqual([]);
+  });
+});

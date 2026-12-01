@@ -1,7 +1,13 @@
 import type { ISODate, Paise, Security, Txn } from './types';
 
-/** A monthly fund purchase that looks like a SIP, found from the buys in the last 4 calendar months. */
-export interface SipGuess { memberId: string; isin: string; name: string; account: string; monthly: Paise; day: number; months: number }
+/**
+ * A monthly fund purchase that looks like a SIP, found from the buys in the last 4 calendar months. `dates` are the
+ * buys it came from, oldest first; `gaps` the months of those 4 (`YYYY-MM`) with no such buy.
+ */
+export interface SipGuess {
+  memberId: string; isin: string; name: string; account: string; monthly: Paise; day: number; months: number;
+  dates: ISODate[]; gaps: string[];
+}
 
 /** A SIP amount the family confirmed (or changed) for a member and fund. `monthly: 0` means stopped. */
 export interface ConfirmedSip { memberId: string; isin: string; monthly: Paise; confirmedAt: ISODate }
@@ -53,11 +59,11 @@ export function guessSips(txns: Txn[], securities: Security[], asOf: ISODate): S
   for (const g of groups.values()) {
     const day = median(g.buys.map((t) => Number(t.date.slice(8, 10))));
     const amount = median(g.buys.map((t) => t.amount));
-    const picks: Array<{ month: string; day: number; amount: Paise }> = [];
+    const picks: Array<{ month: string; date: ISODate; day: number; amount: Paise }> = [];
     for (const month of months) {
       const fits = g.buys
         .filter((t) => t.date.startsWith(month))
-        .map((t) => ({ month, day: Number(t.date.slice(8, 10)), amount: t.amount }))
+        .map((t) => ({ month, date: t.date, day: Number(t.date.slice(8, 10)), amount: t.amount }))
         .filter((b) => Math.abs(b.day - day) <= DAY_TOLERANCE && Math.abs(b.amount - amount) <= amount * AMOUNT_TOLERANCE)
         .sort((a, b) => Math.abs(a.day - day) - Math.abs(b.day - day));
       if (fits[0]) picks.push(fits[0]);
@@ -66,6 +72,7 @@ export function guessSips(txns: Txn[], securities: Security[], asOf: ISODate): S
     out.push({
       memberId: g.memberId, isin: g.isin, name: funds.get(g.isin)!.name, account: g.account,
       monthly: median(picks.slice(-3).map((p) => p.amount)), day: median(picks.map((p) => p.day)), months: picks.length,
+      dates: picks.map((p) => p.date), gaps: months.filter((m) => !picks.some((p) => p.month === m)),
     });
   }
   return out;
