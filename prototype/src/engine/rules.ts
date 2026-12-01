@@ -116,6 +116,16 @@ export function roundTripCost(sec: Pick<Security, 'listed'>, value: Paise, r: Ta
   return Math.round(value * c.mfStampBuy);
 }
 
+/**
+ * Cost of only selling `value`: the sell side of `roundTripCost`. For a close-ended or interval scheme, which can't be
+ * bought back. A fund redemption pays no stamp duty (only a purchase does).
+ */
+export function saleCost(sec: Pick<Security, 'listed'>, value: Paise, r: TaxRules): Paise {
+  const c = r.costs;
+  if (sec.listed) return Math.round(value * (c.equityStt + c.exchangePerSide * (1 + c.gst)) + c.dpPerSale);
+  return 0;
+}
+
 /** Off-market gift transfer of shares worth `value`. */
 export const giftTransferCost = (value: Paise, r: TaxRules): Paise => Math.round(value * r.costs.giftStamp + r.costs.giftDp);
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeFamily, simulateSale } from './family';
 import { NSE_HOLIDAYS_2027, buybackDate } from './season';
-import { FY_2026_27 as R } from './rules';
+import { FY_2026_27 as R, roundTripCost, saleCost } from './rules';
 import { QTY_SCALE, type Member, type Security, type Txn } from './types';
 import type { HeldPosition } from './openingLots';
 
@@ -201,6 +201,44 @@ describe('wait and loss moves', () => {
     expect(l).toMatchObject({ isin: 'L', loss: rs(50_000), qty: q(100) });
     expect(l.taxAvoided).toBe(rs(10_400));
     expect(l.saving).toBe(l.taxAvoided - l.costs);
+  });
+
+  it('a loss on a close-ended or interval scheme costs only the sale and has no buy-back day (#80)', () => {
+    const run = (loser: Partial<Security>, datedMoves: Array<{ moveId: string; date: string }> = []) => computeFamily({
+      members: [person('a', 'self')],
+      securities: [
+        { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+        { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(500), ...loser },
+      ],
+      txns: [
+        buy('a', 'W', '2026-05-01', 1000, 50),
+        { id: 's1', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell', qty: q(1000), amount: rs(1_00_000), source: 't' },
+        buy('a', 'L', '2026-06-01', 100, 1000),
+      ],
+      datedMoves,
+    }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    const open = run({});
+    const closed = run({ closedEnded: true });
+    expect(open.costs).toBe(roundTripCost({ listed: true }, open.value, R));
+    expect(closed.costs).toBe(saleCost({ listed: true }, closed.value, R));
+    expect(closed.costs).toBeLessThan(open.costs);
+    expect(closed.saving).toBe(closed.taxAvoided - closed.costs);
+    expect(closed).toMatchObject({ closedScheme: true });
+    expect(open).not.toHaveProperty('closedScheme');
+    // A picked day: the open fund gets a buy-back day, the closed scheme does not.
+    expect(run({}, [{ moveId: open.id, date: '2026-12-10' }]).buyOn).toBeDefined();
+    const datedClosed = run({ closedEnded: true }, [{ moveId: closed.id, date: '2026-12-10' }]);
+    expect(datedClosed.date).toBe('2026-12-10');
+    expect(datedClosed.buyOn).toBeUndefined();
+    // By name too: an interval fund AMFI no longer lists.
+    expect(run({ name: 'Example Interval Fund - Quarterly Plan A', listed: false })).toMatchObject({ closedScheme: true });
+  });
+
+  it('saleCost is the sell side of roundTripCost', () => {
+    const v = rs(1_00_000);
+    const c = R.costs;
+    expect(saleCost({ listed: true }, v, R)).toBe(Math.round(v * (c.equityStt + c.exchangePerSide * (1 + c.gst)) + c.dpPerSale));
+    expect(saleCost({ listed: false }, v, R)).toBe(0); // fund redemptions pay no stamp duty; only the buy does
   });
 });
 
