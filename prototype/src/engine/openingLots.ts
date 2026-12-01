@@ -27,7 +27,7 @@ export const isHoldingsFileRow = (source: string, isin: string) =>
   TRIMMING_HOLDINGS_SOURCES.includes(source) || (source.startsWith(HOLDINGS_FILE_PREFIX) && !isin.startsWith('INF'));
 /** A fund row of a broker holdings file: kept per import like its share rows, but a fund snapshot (`withSnapshots`). */
 export const isHoldingsFileFund = (source: string, isin: string) => source.startsWith(HOLDINGS_FILE_PREFIX) && isin.startsWith('INF');
-/** Angel One's own fund statement, read before B3: the Angel One workbook's fund rows replace it (`supersededBy`). */
+/** Angel One's own fund statement, read before B3: the Angel One workbook's fund rows replace it unless it is newer (`supersededBy`). */
 const ANGEL_FUND_STATEMENT = 'Angel One fund holdings';
 
 /**
@@ -52,14 +52,25 @@ export function fundRowGone(p: HeldPosition, positions: HeldPosition[], txns: Tx
 /**
  * The fund snapshot row that stands in for `p` (itself unless another row replaces it), so a fund is never counted twice
  * from two files saying the same thing: of a broker's holdings files the newest per account (on a tie the last import)
- * decides its fund rows, and the Angel One workbook's fund rows replace Angel One's older fund statement.
+ * decides its fund rows, and of Angel One's fund statement and the Angel One workbook the newer decides (on a tie the
+ * workbook), so an old file never stands in for a newer one's units.
  */
 export function supersededBy<P extends HeldPosition>(p: P, positions: P[]): P {
-  const brokerFunds = (match: (x: P) => boolean) => positions
-    .filter((x) => x.memberId === p.memberId && x.isin === p.isin && x.qty > 0 && isHoldingsFileFund(x.source, x.isin) && match(x))
+  const newest = (match: (x: P) => boolean) => positions
+    .filter((x) => x.memberId === p.memberId && x.isin === p.isin && x.qty > 0 && match(x))
     .reduce<P | undefined>((b, x) => (!b || (x.asOf ?? '') >= (b.asOf ?? '') ? x : b), undefined);
-  if (isHoldingsFileFund(p.source, p.isin)) return brokerFunds((x) => x.source === p.source && normAccount(x.account) === normAccount(p.account)) ?? p;
-  if (p.source.startsWith(ANGEL_FUND_STATEMENT)) return brokerFunds((x) => x.source === `${HOLDINGS_FILE_PREFIX}Angel One`) ?? p;
+  const angelWorkbook = (x: P) => isHoldingsFileFund(x.source, x.isin) && x.source === `${HOLDINGS_FILE_PREFIX}Angel One`;
+  const angelStatement = (x: P) => x.source.startsWith(ANGEL_FUND_STATEMENT);
+  const after = (x: P, y: P) => (x.asOf ?? '') > (y.asOf ?? '');
+  if (isHoldingsFileFund(p.source, p.isin)) {
+    const file = newest((x) => isHoldingsFileFund(x.source, x.isin) && x.source === p.source && normAccount(x.account) === normAccount(p.account)) ?? p;
+    const statement = angelWorkbook(file) ? newest(angelStatement) : undefined;
+    return statement && after(statement, file) ? statement : file;
+  }
+  if (angelStatement(p)) {
+    const file = newest(angelWorkbook);
+    return file && !after(p, file) ? file : p;
+  }
   return p;
 }
 

@@ -214,6 +214,22 @@ describe('a demat CAS on top of broker files', () => {
     expect(decidingFiles([fundPos(100)]).size).toBe(0);
   });
 
+  it('of an Angel One fund statement and the Angel One workbook, the newer decides the fund', () => {
+    const F = 'INF000A01AB1';
+    const lot = (units: number, importId: string) => trade('buy', '2025-01-10', units, 50, { id: `a|${F}|opening|${importId}`, isin: F, account: 'Angel One', estimated: true, source: 'Opening balance (estimated date)' });
+    const row = (units: number, asOf: string, source: string, importId: string): HeldPosition => ({ memberId: 'a', isin: F, account: 'Angel One', qty: q(units), asOf, source, importId });
+    const statement = (units: number, asOf: string) => row(units, asOf, 'Angel One fund holdings', 'st1');
+    const workbook = (units: number, asOf: string) => row(units, asOf, 'Broker holdings · Angel One', 'wb1');
+    const angelUnits = (txns: Txn[]) => txns.filter((t) => t.account === 'Angel One').reduce((a, t) => a + t.qty, 0);
+    const lots = [lot(100, 'st1'), lot(60, 'wb1')];
+    // Workbook newer: it replaces the statement, so its 60 units hold.
+    expect(angelUnits(effectiveTxns(lots, [statement(100, '2026-06-01'), workbook(60, '2026-11-01')], ASOF))).toBe(q(60));
+    // Same day: the workbook still decides.
+    expect(angelUnits(effectiveTxns(lots, [statement(100, '2026-11-01'), workbook(60, '2026-11-01')], ASOF))).toBe(q(60));
+    // Statement newer: the older workbook's 60 units are out of date; the statement's 100 hold, counted once.
+    expect(angelUnits(effectiveTxns(lots, [statement(100, '2026-11-01'), workbook(60, '2026-06-01')], ASOF))).toBe(q(100));
+  });
+
   it('leaves a CAS lot alone when nothing else holds that security', () => {
     const out = effectiveTxns([casLot(10)], [casPos(10)], ASOF);
     expect(casUnits(out)).toBe(q(10));
