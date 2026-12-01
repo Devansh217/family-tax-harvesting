@@ -47,7 +47,7 @@ The founder wants saving tax to feel rewarding: smooth transitions, a clear payo
 
 These turn the anti-goals into checks. A build that breaks one fails review, even if it works.
 
-1. **Display type is 44 px on phones (50 px wide)**, the DESIGN.md token. Never the spike's 56 px.
+1. **Display type is 44 px on a 50 px line**, the DESIGN.md token. Never the spike's 56 px. Today's `.hero-figure` is `clamp(40px, 7vw, 56px)`, so piece C caps it at 44 px.
 2. **Marigold is for bonus stripes only.** Never a fill, a basket, a toast or a figure.
 3. **A money figure is read as part of a sentence** (DESIGN §1.1): "This plan can make ₹2,38,636 of gains tax-free this season, estimated." Never a bare stat tile.
 4. **Meters fill on first view only** (DESIGN §2), never again on a revisit.
@@ -85,7 +85,7 @@ Approved examples:
 - "Each person, and a family HUF, can take up to ₹1.25 lakh of long-term gains tax-free every year. Everyone you add brings their own room." (The ₹1.25 lakh is read from `rules`, never typed into the copy.)
 - "All 3 files read. That's everything we need."
 - "This plan can make ₹2,38,636 of gains tax-free this season, estimated."
-- "₹2,38,636 of gains made tax-free this season. See you next March."
+- "₹2,38,636 of gains made tax-free this season, estimated. See you next March."
 
 ## Approaches considered
 
@@ -111,7 +111,7 @@ Three pieces, each one issue and one PR, built in order: A ([#106](https://githu
   - The `Suspense` boundary stays inside the transition (`App.tsx`, around line 184). Its "Loading…" fallback is hidden for its first 200 ms, so it doesn't flash.
   - The stale-deploy reload (`ui/staleDeploy.ts`) must still work: add a smoke check.
 - **Buttons:** tap scale 0.97 over 100 ms. No hover lift (touch-first; colour change only).
-- **The existing toast** (`App.tsx`, around lines 81–85) fades in and rises 8 px over 200 ms, and fades out the same way. It stays text only, with no action slot. It lasts 3.5 s (today 2.6 s), so a toast that says how to undo can be read.
+- **The existing toast** (`App.tsx`, around lines 81–85) fades in and rises 8 px over 200 ms, and fades out the same way. It gets **one optional action** (`toast(msg, action?)`, changing `app-context.ts:20`), used for "Undo" (piece C). A toast with an action lasts 5 s; one without lasts 3.5 s (today 2.6 s).
 - **Figure-changed cue.** One shared cue for every money figure that changes while on screen:
   - the digits cross-fade over 200 ms (no count, no overshoot);
   - one fern underline flashes at 0.3 opacity;
@@ -126,12 +126,14 @@ Three pieces, each one issue and one PR, built in order: A ([#106](https://githu
 
 #### Onboarding: "Start with you, then add your family"
 This replaces the empty Home state ("Set up your family") and the first step of `Setup` for a new family. Later edits stay in `Setup` and `Family`.
+- **When it shows:** a real family with no member other than "You" and no files imported. That includes a family made by `startOwnFamily`, which holds only the default "You" member. It ends on Continue or "Just me for now".
+- **`FirstRunNotice`** moves to the top of onboarding (today it renders only once members exist, `Home.tsx` around lines 30–41) and must be acknowledged before the chips work. Its wording is unchanged.
 - **The "You" card** comes first, already in the list (relation `self`). It asks your name, date of birth and "Lives in India", because `needsSetup` needs a DOB for every adult, including you. It asks no consent (you are the manager).
 - **Chips** add members: Spouse, Mom, Dad, Sibling, Family HUF. Children are not offered (minors are deferred). Mom and Dad both set relation `parent`; no chip fills in a name. A chip opens its card in the list (a `layout` entry, not a flying chip); × removes the member.
 - **Each member card renders `PersonFields`** (`screens/memberFields.tsx`), or a compact variant behind a prop that hides relation, type, PAN and links. It is never a second form. It asks **name, date of birth, "Lives in India" (ticked by default) and the consent tick**, with the same non-resident warning and `consentLabel` text as today. Residency is on the card because `canGift` only blocks a gift when `resident === false`, and nothing asks it later.
 - **The Family HUF card** also asks **who its members are** (coparceners), through `PersonFields`' existing HUF members field, because clubbing depends on it.
 - **Asked later:** income, PAN, regime and carried-forward losses, through the existing "Finish family setup" banner (`needsSetup`). A member can't be saved without the fields on its card. The engine's current defaults apply to everything else until then.
-- **The room card** shows "Up to ₹X of tax-free room for the family": members × the yearly exemption from `rules`, never typed in. A small line under it: "before any gains already booked this year". It is a ceiling, not a promise.
+- **The room card** shows "Up to ₹X of tax-free room for the family": members × the yearly exemption from `rules`, never typed in. A small line under it: "before any gains already booked this year". It is a starting figure, not a promise: booked gains lower it, and unused basic exemption can raise it for some members (bonus room), which Home shows once income is in.
   - Its bar is the existing `.stackbar` (DESIGN §3), one fern segment per member, no marigold.
   - The figure uses the figure-changed cue, not a spring.
 - **Continue** appears once at least one other member is added, and goes to Import. Before that, a hint says: "Add at least one person to see what the family saves together." A quiet "Just me for now" link continues without adding anyone. "Show the sample family" stays as a secondary button.
@@ -142,7 +144,7 @@ The logic exists today: `importGuide.ts` works out each account's steps, and `su
 
 - **Member pills first.** Import stays routed per member (`import-<id>`). A row of member pills at the top switches between them.
 - **"Where's the file?" before the drop zone.** A broker switcher (Zerodha, Angel One, mutual funds via CAS, other) with a sliding pill shows the numbered steps to fetch the file, revealed one by one.
-  - **One source for the steps:** lift the `where` strings now inline in `importGuide.ts` (`zerodhaSteps`, `angelSteps`, `otherSteps`, `fundSteps`) into one `BROKER_WHERE` map in that file. The guide's step builders and the switcher both read it. No second table.
+  - **One source for the steps:** lift the `where` text now inline in `importGuide.ts` (`zerodhaSteps`, `angelSteps`, `otherSteps`, `fundSteps`) into one `BROKER_WHERE` map in that file. Some are templates (for example the fund tradebook path takes the year), so the map holds functions. The guide's step builders and the switcher both read it. No second table.
   - Before a member has an account, the switcher shows the broker's steps from `BROKER_WHERE`. Once an account exists, it shows that account's real guide steps.
   - The privacy line stays: files are read on this device and never uploaded. The toast never covers it.
 - **One card per file, with a clear finish:**
@@ -153,8 +155,11 @@ The logic exists today: `importGuide.ts` works out each account's steps, and `su
   - Errors and password prompts keep their current wording, and the card or field gets a short shake instead of a tick.
 - **"Nothing to import for <name>"** (founder, 1 Dec). Each member with no account gets this answer on their Import page. It counts as done for the toast below, and is undone by tapping it again or by importing a file for them.
   - Guide state today is worked out from `AppState` with no store of answers, so this answer is saved as one optional field on the member (for example `noFiles?: true`). Old families load unchanged, and `normalizeState` gets a migration test (GUARDRAILS §3).
+  - Backups and cloud copies are untrusted input (§5): `normalizeState` keeps it only as `noFiles: m.noFiles === true || undefined`.
+  - Once the member has any account, the guide ignores `noFiles` (worked out on every compute; nothing rewrites the store). Tapping the answer again clears it.
+  - `planGaps` stops saying "nothing imported yet" for a member who answered it.
   - It changes nothing the engine computes.
-- **"That's everything we need."** When every member is done (`familyGuide(...).members.every((g) => g.done)`, with "Nothing to import" counting as done), a toast says "All N files read. That's everything we need." A **button on the page**, "See what the family saves", goes to Plan. (The toast takes text only, so the button is not in it.)
+- **"That's everything we need."** When every member is done (`familyGuide(...).members.every((g) => g.done)`, with "Nothing to import" counting as done), a toast says "All N files read. That's everything we need." A **button on the page**, "See the plan", goes to Plan. ("Gains made tax-free", never "savings".)
   - `done` already treats `next`, `later`, old data and undated funds as blocking. Only `suggestion` steps don't block. A holdings step that reopens because it went stale removes the button until it is done again.
 - **Reduced motion:** the card, tick and toast appear at once, with the same text.
 
@@ -166,31 +171,35 @@ The Plan headline is what `planView` already returns: `gainTotal` is gains that 
 - **The headline sentence** (written, not a tile): kicker "This plan can make", the figure `gainTotal` at 44 px, then "of gains tax-free this season, estimated." Tapping the figure opens "How it adds up" (below).
 - **Under it:** the `laterSaving` card ("Worth up to ₹X in tax later, in a year your gains pass ₹1,25,000.", with the exemption from `rules`), and `nowTotal` as its own line when above zero ("₹X cut from this year's tax, estimated").
 - **Use "about"** in the headline and share line whenever any approximate-cost (`approx`) move counts toward the figure.
-- **"How it adds up" sheet:** one row per countable move (avatar, label, amount) summing to `gainTotal`. Flagged moves are listed struck through with "Not counted", and the reason. This is DESIGN §3's Explain sheet, built for this one figure.
+- **"How it adds up" sheet:** one row per countable move with a tax-free gain (avatar, label, and its `taxFreeGainOf`), summing to `gainTotal`. `wait` and loss moves have none, so they are not rows. Flagged moves are listed struck through with "Not counted", and the reason. This is DESIGN §3's Explain sheet, built for this one figure.
 
 #### The basket
 - **The basket is the Plan's own meter**, not a new illustration: a pale fern "possible" layer and a fern "done" layer. Its fill is `gainDone / gainTotal`.
-- It fills on the house curve over 450 ms, on first view only (rule 4). After that it moves only when a move is ticked here, or a detected done plays.
-- **New gains lower it.** When `gainTotal` rises (a new import), the ratio falls. That is expected and needs no flourish.
+- It fills from empty on the house curve over 450 ms on the first view of Plan in each app load (rule 4; nothing is stored, so "first view" is per load). After that it follows `gainDone / gainTotal` on the spring whenever either changes: grains only for a tick here or a detected done.
+- **New gains lower it.** When `gainTotal` rises (a new import), the ratio falls. That is expected and needs no flourish. A done arriving by sync raises it with no grains.
 - **What never fills it:** a loss harvest (`taxFreeGainOf` is 0), a flagged move (open or done), `noRoom`, a `wait` move, and placement.
-- **Zero state:** when `gainTotal == 0` (only losses, only placement, or no room), there is no basket, no big figure and no share line. The `nowTotal` and `laterSaving` lines carry the screen.
+- **Zero state:** when `gainTotal == 0` (only losses, only placement, no room, or every move flagged), there is no basket, no big figure and no share line. The `nowTotal` and `laterSaving` lines carry the screen. When flagged moves are the reason, one line says so ("N moves are left out until their data is fresh: see each move").
 
 #### When the reveal plays (founder, 1 Dec: the new-moves rule)
 Nothing is stored, and there is no threshold.
 
-1. **Reveal.** `App.tsx` (around lines 104–111) already appends a `'shown'` record the first time a move id appears, for real families, once prices have settled (`marketSettled`). A move id is tax year | kind | members | ISIN | account, so a price change never makes a new id.
-   - When that effect appends records for **countable** moves, it sets an in-memory "pending reveal" with those moves' tax-free gain.
+1. **Reveal.** `App.tsx` (around lines 104–111) already appends a `'shown'` record the first time a move id appears, for real families, once prices have settled (`marketSettled`). A move id is tax year | kind | members | ISIN | account, so a price change never gives an existing move a new id.
+   - But that effect runs on every change to `fam.moves`, and a new move can appear without an import: a gain crossing the minimum size after a price move, a lot turning long-term, a FundsToCheck answer, a planned sale deleted, income entered. So the reveal is **tied to an import**:
+     - a successful import (`importAndDetect`) sets an in-memory "import pending" marker;
+     - the next run of the `'shown'` effect consumes the marker. If it appends records for **countable** moves, it sets an in-memory "pending reveal" with those moves' tax-free gain. If it appends none, nothing plays;
+     - moves first shown at any other time never reveal.
    - Plan plays the reveal once, from `gainTotal` minus that gain up to `gainTotal`, then clears it.
-   - The sample family sets it once per load.
+   - The sample family sets the pending reveal once per load.
 2. **Detected-done grains.** `importFlow.ts` (`importAndDetect`) is the only place `detected_done` records are appended. The move ids it appends this session go into the same in-memory pending state, and Plan plays grains for them once.
-3. **Nothing else plays it.** A price move, saving or deleting a planned sale in Simulate, an answer in FundsToCheck, a revisit, or a done arriving by cloud sync changes the figure with the figure-changed cue only.
+3. **Nothing else plays it.** A price move, a lot turning long-term, saving or deleting a planned sale in Simulate, an answer in FundsToCheck, income entered, a revisit, or a done arriving by cloud sync changes the figure with the figure-changed cue only.
 
 **Accepted gaps** (each fails safe: the figure still shows at rest):
 - a reload between the import and opening Plan loses the pending reveal;
+- if prices or other inputs also changed in the same compute as the import, a move they created reveals with the import's moves;
 - a move first shown while flagged doesn't reveal when it later turns countable;
 - families saved before release already have `'shown'` records for today's moves, so their first visit after release plays no reveal.
 
-**Tests** (unit, on the rule, not the motion): a price-only change sets nothing; saving then deleting a planned sale doesn't replay; a revisit doesn't replay; a newly imported countable move does play; a newly imported flagged move doesn't; a synced done plays no grains.
+**Tests** (unit, on the rule, not the motion): a price-only change sets nothing, even when it creates a new move; saving then deleting a planned sale doesn't replay; a revisit doesn't replay; a newly imported countable move does play; a newly imported flagged move doesn't; a synced done plays no grains.
 
 #### The reveal sequence
 About 2.5 s at most, and never blocking: the moves list below works at once.
@@ -201,8 +210,11 @@ About 2.5 s at most, and never blocking: the moves list below works at once.
 4. **One `buzz()`.**
 
 #### Ticking a move done
-- **The tick stays the main control**, exactly as today (`Plan.tsx`, around line 98): it writes `state.done` and a `statusRecord`. Tapping it again is the undo. The tick works for every move it works for today, including `wait` moves that can't be swiped.
-- **Toasts:** "Marked done. Tap the tick again to undo." and "Marked not done." For a flagged move: "Marked done. Not counted until this year's tax P&L is in." No action slot.
+- **The tick stays the main control**, exactly as today (`Plan.tsx`, around line 98): it writes `state.done` and a `statusRecord`. The tick works for every move it works for today, including `wait` moves that can't be swiped.
+- **Undo.** A ticked move leaves the open list for "Done this season", so there is no tick left to tap. Undo is:
+  - the toast's **Undo** action (piece A), for 5 s after a tick or a swipe. It writes exactly what "Not done" writes: `done: false` and an `'undone'` record;
+  - after that, the existing "Not done" button under "Done this season", as today.
+- **Toasts:** "Marked done." with Undo. For a flagged move: "Marked done. Not counted:" followed by the move's existing reason (its `oldData` or `roomMayBeSmaller` note). Never a promise that it will count later: a move done while flagged stays uncounted until it is marked "Not done" and done again on fresh data (`markedWhenDone`, `ui/plan.ts`).
 - **Grains:** on a tick of a countable gain move on this device, or a detected done this session: 7 fern grains, at most an 80° turn, under 700 ms in all, falling into the meter, which rises to its new level. No coins (coins say cash; this is gains made tax-free). Un-ticking lowers the meter on the spring, with no grains and no buzz.
 
 #### Swipe to mark done (founder, 1 Dec)
@@ -211,19 +223,19 @@ A shortcut for the tick, writing exactly what the tick writes. Values from the m
 - **Direction lock** (`dragDirectionLock`): after the dead zone the drag locks to the larger axis. A vertical lock lets the page scroll. Right only.
 - **Threshold:** max(120 px, 40% of the card width), or a release velocity of 800 px/s. Crossing it gives one `buzz()`, and the label changes to "Let go to mark done".
 - **Past the threshold:** the card exits to the right over 200 ms, then is marked done, with the toast above.
-- **Before it:** the card snaps back on the `snappy` spring.
+- **Before it:** the card snaps back on the `snappy` spring. (The mockups' `cubic-bezier(.34,1.3,.64,1)` is replaced.)
 - **Behind the card:** a fern track with a tick and "Done".
 - **Not swipeable:** `wait` moves, `switch_direct` moves not yet due, `noRoom`, detected-done moves, placement, and everything in viewing mode.
-- **Undo** is the tick, as above. A false swipe writes an append-only record, so it must be easy to see and fix: the toast says how.
+- **Undo** is the toast's Undo, as above. A false swipe writes an append-only record, so it must be one tap to fix.
 - **Test on a real iOS Safari and Android Chrome phone** before merge.
 
 #### Living plan
 - Move cards enter staggered, at most 8.
 - They re-sort with `layout` on the `snappy` spring when the family or the moves change, for example when a day is chosen for a dated move (founder, 1 Dec). Over 12 rows moving: cross-fade instead.
-- **Harvest done** means `doneCount == liveCount && liveCount > 0` (the counter Plan already prints), not "basket full". The basket may not be full then, because loss harvests and flagged moves never fill it. Then:
+- **Harvest done** means every move that can be done now is done, and there was at least one: Plan's `doneCount == liveCount && liveCount > 0`, but with `switch_direct` moves not yet due left out of both counts, so no one has to tick a switch they can't make yet. It needs a small helper in `ui/plan.ts` with a test. It is not "basket full": loss harvests and flagged moves never fill the basket. Then:
   - kicker "Harvest done · all moves ticked";
-  - the toast: "₹X of gains made tax-free this season. See you next March.", X being `gainDone`;
-  - when a flagged move is among them, the toast adds which move counts once its tax P&L is in (mockup "Harvest done").
+  - the toast: "₹X of gains made tax-free this season, estimated. See you next March.", X being `gainDone` ("about" instead of "estimated" when an approximate-cost move counts);
+  - when a flagged move is among them, a line under the figure names it and gives its existing reason. It never says it will count later.
 
 #### Share
 "Copy this to share" copies one plain line, quietly placed under the figure. Nothing else leaves the device.
@@ -241,10 +253,10 @@ The figure, basket and reveal read only what `planView(fam, records)` returns. E
 |---|---|---|---|
 | `harvest_loss` | No (toward `nowTotal`) | Yes | No. A tick gives the tick and buzz, no grains. |
 | `switch_direct` | Yes, its `taxFreeGain` | Only when due now | Yes, by `taxFreeGain`, when due now. `feeSavedPerYear` is never added. Not yet due: 0, tick only. |
-| `wait` | Yes, as `planView` counts it | No | No (tick only) |
+| `wait` | No (toward `nowTotal`; `taxFreeGainOf` is 0) | No | No (tick only) |
 | `noRoom` | No | No | No |
 | Flagged (`oldData`, `roomMayBeSmaller`) | No, open or done | Yes | No. Once done it reads "Done, not counted" with its reason. |
-| `detected_done` | Yes, in `gainDone` | No ("Done, seen in your statement") | Yes; grains once, this session only |
+| `detected_done` | Yes, in `gainDone`, unless the move was flagged when done ("Seen in your statement, not counted") | No ("Done, seen in your statement") | Yes when counted; grains once, this session only |
 | Placement (`place_sip`, `place_holding`) | No | No | No. Own section below the moves. |
 
 ## How it fits every screen
@@ -253,7 +265,7 @@ The figure, basket and reveal read only what `planView(fam, records)` returns. E
 
 | Screen | Motion | Notes |
 |---|---|---|
-| **Home** (`#home`) | Shared. Person cards enter staggered (at most 8) and open the Member page by the `layoutId` expansion. Open gain uses the figure-changed cue. | Empty state replaced by onboarding (A). `FirstRunNotice` keeps its place and wording and must be acknowledged before the chips work. `SinceClose` fades in, with no count-up: those figures are past. |
+| **Home** (`#home`) | Shared. Person cards enter staggered (at most 8) and open the Member page by the `layoutId` expansion. Its gain figure uses the figure-changed cue. | Empty state replaced by onboarding (A). Home's sentence ("Your family can make ₹X of gains tax-free before 31 March", mockup) uses `planView`'s `gainTotal`, the same figure as Plan, in place of today's `openGain`, so the two screens never disagree. `SinceClose` fades in, with no count-up: those figures are past. |
 | **Onboarding** (Home empty + `#setup` step 1, new family) | Piece A. | Setup steps 2–3 keep today's layout, with the shared transition and a slim step bar. |
 | **Setup** (`#setup`, existing family) | Shared. | Editing a member never plays a reveal by itself. |
 | **Family** (`#family`) | `layout` re-sorts; the room card from A. | Removing a member asks first, as today; the card collapses after the answer. |
@@ -309,13 +321,17 @@ Claude's calls. The founder can overrule any of them.
 **Replaced by the founder's 1 Dec decisions** (kept as history): the stored `lastRevealed` / `lastSeenDone`, the encrypted side store and the 10%-or-₹25,000 threshold. The new-moves rule replaces all three.
 
 **After the two design reviews and the mockups (2 Dec, H1)**
-- **Undo is tapping the tick again**, said in the toast, not a toast action button. Smaller change; it already works (`Plan.tsx`) and matches the mockups.
-- **The toast lasts 3.5 s** (from 2.6 s), so its undo line can be read.
-- **"See what the family saves" is a page button**, not inside the toast (the toast takes text only).
+- **Undo is a toast action**, of the two options the founder left open. Tapping the tick again doesn't work: a ticked move leaves the open list, so the tick is gone (guardrail review of this revision). The toast gets one optional action and lasts 5 s with it, 3.5 s without.
+- **The reveal is tied to an import**, within the new-moves rule: only moves first shown in the compute right after an import reveal, so a price move that creates a new move doesn't play it (guardrail review of this revision).
+- **Flagged-move copy never promises a later count.** A move done while flagged stays uncounted by design (`markedWhenDone`), so the mockups' "counts once her tax P&L is in" is replaced by the move's existing reason.
+- **Harvest done leaves out switches not yet due**, so the end state never asks for a false tick.
+- **Home's sentence uses `gainTotal`**, so Home and Plan show the same figure.
+- **"See the plan" is a page button**, not inside the toast, and avoids "saves".
 - **"Nothing to import" is saved as an optional member field**, because guide state has no store of answers. Needs a migration test and a guardrail check (§3).
 - **`domMax` loads through an async `LazyMotion` features import**, because Family, Member and Plan are not separate chunks. Budget: first-load script +8 KB gzip at most, features chunk 30 KB gzip at most.
 - **Chips open their card with a `layout` entry**, not a flying chip, and Mom and Dad fill in no name.
 - **The "You" card asks no consent** (you are the manager).
+- **The mockups' figures are illustrative.** Their tax-later figure (₹31,023) is 13% of gross gains; the build shows `laterSaving`, which is net of costs.
 - **The count-up stays** (round 2 asked whether a stated total would land harder): the mockups settle it at 1.1 s with an exact landing and the final value in the DOM from the start.
 - **The reveal stays on Plan**, not Home: E1 cuts the text above the first move, so the figure and the first move should fit on one phone screen. Check it in the build; if they don't fit, raise it on #108.
 - **Room meters stay in CSS** (A-5).
