@@ -106,7 +106,7 @@ export function Home({ days }: { days: number }) {
         </section>
 
         <Section title="Room by member" id="mem-h" action={<a href="#family" className="small link-action" style={{ fontWeight: 600, textDecoration: 'none' }}>Manage</a>}>
-          <div className="sheet">
+          <div className="sheet"><div className="stagger">
             {fam.members.map((v, i) => (
               <a key={v.member.id} className="li" href={`#member-${v.member.id}`} onClick={(e) => rememberOrigin(v.member.id, e.currentTarget.querySelector('.av'))}>
                 <Avatar member={v.member} index={i} />
@@ -122,7 +122,7 @@ export function Home({ days }: { days: number }) {
                 </span>
               </a>
             ))}
-          </div>
+          </div></div>
         </Section>
       </div>
 

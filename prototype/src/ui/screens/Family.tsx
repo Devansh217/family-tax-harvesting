@@ -11,8 +11,8 @@ import { useApp } from '../app-context';
 import { inr, RELATIONS } from '../format';
 import { Avatar, Section } from '../parts';
 import { SampleBanner } from './Home';
-import { AnimatePresence, m as motion } from 'motion/react';
-import { DUR, fade, SPRING, useInstant } from '../motion';
+import { m as motion } from 'motion/react';
+import { DUR, fade, Presence, SPRING, useInstant } from '../motion';
 
 /** Above this many rows, rows cross-fade instead of sliding: many moving rows read as noise. */
 const MAX_SLIDING_ROWS = 12;
@@ -121,7 +121,7 @@ export function Family() {
       <Section title={`${state.members.length} ${state.members.length === 1 ? 'member' : 'members'}`} id="members-h">
         <div className="sheet" style={{ position: 'relative' }}>
           {editing === 'new' && <MemberForm initial={newMember} onSave={save} onCancel={() => setEditing(null)} />}
-          <AnimatePresence mode="popLayout" initial={false}>
+          <Presence mode="popLayout" initial={false}>
           {state.members.map((m) => {
             const v = fam.members.find((x) => x.member.id === m.id);
             const clubbedWith = owner && owner.type !== 'huf' && owner.id !== m.id && !canGift(owner, m, state.members, todayISO()) ? `Gifts from ${owner.name} are clubbed` : null;
@@ -132,7 +132,7 @@ export function Family() {
                 key={m.id}
                 layout={slide ? 'position' : false}
                 transition={SPRING.snappy}
-                initial={{ opacity: 0 }}
+                initial={still ? false : { opacity: 0 }}
                 animate={{ opacity: 1, transition: fade(DUR.in, still) }}
                 exit={{ opacity: 0, transition: fade(DUR.out, still) }}
               >
@@ -157,7 +157,7 @@ export function Family() {
               </motion.div>
             );
           })}
-          </AnimatePresence>
+          </Presence>
         </div>
         <p className="tiny muted">Relations are relative to you. Harvesting never suggests gifts that would be taxed back to the giver: to a spouse, a minor child or a son's wife.</p>
       </Section>

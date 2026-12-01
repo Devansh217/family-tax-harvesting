@@ -229,8 +229,9 @@ for (const size of SIZES) {
         await reloaded;
         await expect(h1(page, 'Simulate a sale')).toBeVisible();
         expect(failed).toBe(2);
-        // The failed file and the screen that could not load log errors before the reload (as on main); nothing after.
-        expect(errors.every((e) => /Failed to load resource|Simulate'\)|Failed to fetch|Importing a module script failed|error loading dynamically imported module/i.test(e)), errors.join('\n')).toBe(true);
+        // The failed file and the screen that could not load log errors before the reload (as on main), and WebKit
+        // reports the prices fetch the reload cut short; nothing after.
+        expect(errors.every((e) => /Failed to load resource|Simulate'\)|Failed to fetch|Importing a module script failed|error loading dynamically imported module|prices\/\S+ due to access control checks|Fetch API cannot load \S+\/prices\//i.test(e)), errors.join('\n')).toBe(true);
         errors.length = 0;
       });
 
@@ -261,6 +262,42 @@ for (const size of SIZES) {
         await page.evaluate(() => { location.hash = 'home'; });
         await expect(h1(page, 'Your family')).toBeVisible();
         await expect(page.getByRole('link', { name: /Priya/ }).first()).toBeVisible();
+      });
+
+      test('onboarding: a removed card can be undone, and a half-filled card is dropped on leaving', async ({ page }) => {
+        await open(page, 'home');
+        await page.getByRole('button', { name: 'Start my own family' }).click();
+        await expect(h1(page, ONBOARDING)).toBeVisible();
+        const ack = page.getByRole('button', { name: 'I understand' });
+        if (await ack.count()) await ack.click();
+        await page.getByRole('button', { name: '+ Sibling' }).click();
+        await expect(page.getByRole('region', { name: 'Sibling' })).toBeVisible();
+        // The new card's first field takes focus.
+        await expect(page.getByRole('region', { name: 'Sibling' }).getByLabel('Name', { exact: true })).toBeFocused();
+        await page.getByRole('button', { name: 'Remove Sibling' }).click();
+        await expect(page.getByRole('region', { name: 'Sibling' })).toHaveCount(0);
+        await page.getByRole('button', { name: 'Undo' }).click();
+        await expect(page.getByRole('region', { name: 'Sibling' })).toBeVisible();
+        // Leaving by the tab bar with the card still empty drops it.
+        await page.evaluate(() => { location.hash = 'family'; });
+        await expect(h1(page, 'Family')).toBeVisible();
+        await expect(page.getByText('Sibling', { exact: true })).toHaveCount(0);
+        expect(await page.locator('.li a.grow').count()).toBe(1);
+      });
+
+      test('the animation code failing to load leaves every screen visible', async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        // It fails before and after the one reload a missing file gets.
+        let tries = 0;
+        await page.route(/\/assets\/motionFeatures-[^/]+\.js$/, (route) => { tries++; return route.abort(); });
+        await open(page, 'home');
+        await expect.poll(() => tries).toBe(2);
+        await page.waitForLoadState('load');
+        await expect(page.locator('[data-screen="home"]')).toBeVisible();
+        await page.evaluate(() => { location.hash = 'plan'; });
+        await expect(page.locator('[data-screen]')).toHaveCount(1);
+        await expect(page.locator('[data-screen="plan"]')).toHaveCSS('opacity', '1');
+        errors.length = 0; // the failed file logs before motion turns off
       });
 
       test('member page: one quiet note, and an unknown-term sale answered short-term', async ({ page }) => {

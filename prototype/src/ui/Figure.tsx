@@ -40,10 +40,18 @@ export function Figure({ value, children, say, className, style }: {
   );
 }
 
-/** Reads a sentence through the app's live region (App.tsx). Cleared first, so the same sentence is read again. */
+// Sentences from figures that changed in the same render, read together.
+let pending: string[] = [];
+
+/**
+ * Reads a sentence through the app's live region (App.tsx). Figures that change together are read as one
+ * message. The region is cleared first, so the same sentence is read again.
+ */
 function announce(text: string): void {
   const el = document.getElementById('announcer');
   if (!el) return;
+  pending.push(text);
+  if (pending.length > 1) return;
   el.textContent = '';
-  requestAnimationFrame(() => { el.textContent = text; });
+  requestAnimationFrame(() => { el.textContent = pending.join('. '); pending = []; });
 }

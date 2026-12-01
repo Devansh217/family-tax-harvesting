@@ -1,7 +1,7 @@
 import { importOrReload } from './staleDeploy';
 import { importMemberOf } from './plan';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, LazyMotion, MotionConfig, m } from 'motion/react';
+import { LazyMotion, MotionConfig, m } from 'motion/react';
 import { daysBetween, todayISO } from '../engine/dates';
 import { computeFamily } from '../engine/family';
 import { autoLink } from '../engine/links';
@@ -11,7 +11,7 @@ import type { AppState } from '../store';
 import { initialFamily, loadLocal, saveLocal } from '../storage/device';
 import { supabase } from '../cloud';
 import { AppCtx, useApp, type Ctx, type ToastAction } from './app-context';
-import { DUR, fade, loadFeatures, useInstant } from './motion';
+import { DUR, fade, loadFeatures, Presence, useInstant } from './motion';
 import { addSnapshot, loadMarket, snapshotOf, withFunds, withPrices, type Market } from './market';
 import { Svg, Icon } from './parts';
 import { Home } from './screens/Home';
@@ -73,17 +73,17 @@ function ScreenTransition({ route, children }: { route: string; children: ReactN
   const still = useInstant();
   return (
     <div className="screens">
-      <AnimatePresence mode="popLayout" initial={false}>
+      <Presence mode="popLayout" initial={false}>
         <m.div
           key={route}
           data-screen={route}
-          initial={{ opacity: 0, y: still ? 0 : 8 }}
+          initial={still ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0, transition: fade(DUR.in, still) }}
           exit={{ opacity: 0, transition: fade(DUR.out, still) }}
         >
           <Suspense fallback={<DelayedFallback />}>{children}</Suspense>
         </m.div>
-      </AnimatePresence>
+      </Presence>
     </div>
   );
 }
@@ -110,14 +110,14 @@ function useFocusOnRoute(route: string) {
 function Toast({ toast, onClose }: { toast: { msg: string; action?: ToastAction; id: number } | null; onClose: () => void }) {
   const still = useInstant();
   return (
-    <AnimatePresence>
+    <Presence>
       {toast && (
         // One element for every toast: a new one replaces the text in place, so two never show at once.
         <m.div
           key="toast"
           className="toast"
           role="status"
-          initial={{ opacity: 0, y: still ? 0 : 8 }}
+          initial={still ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0, transition: fade(DUR.toast, still) }}
           exit={{ opacity: 0, y: still ? 0 : 8, transition: fade(DUR.toast, still) }}
         >
@@ -127,7 +127,7 @@ function Toast({ toast, onClose }: { toast: { msg: string; action?: ToastAction;
           )}
         </m.div>
       )}
-    </AnimatePresence>
+    </Presence>
   );
 }
 

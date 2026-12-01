@@ -3,7 +3,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member } from '../engine/types';
 import { sampleState } from '../sample';
 import { emptyState, startOwnFamily } from '../store';
-import { chipMember, familyRoom, lakh, showsOnboarding, whatIsMissing } from './onboarding';
+import { chipMember, familyRoom, showsOnboarding, whatIsMissing } from './onboarding';
 
 const asOf = '2026-12-02';
 const me: Member = { id: 'me', name: 'You', relation: 'self', age: 35, regime: 'new', dob: '1990-01-01' };
@@ -35,10 +35,8 @@ describe('onboarding', () => {
     expect(chipMember('spouse', 'f').resident).toBeUndefined(); // undefined means resident
   });
 
-  it('reads the room and the lakh figure from the rules', () => {
+  it('reads the room from the rules', () => {
     expect(familyRoom(3, FY_2026_27)).toBe(3 * FY_2026_27.ltcgExemption);
-    expect(lakh(FY_2026_27.ltcgExemption)).toBe('₹1.25 lakh');
-    expect(lakh(1_00_000_00)).toBe('₹1 lakh');
   });
 
   it('says what stops Continue, one thing at a time', () => {

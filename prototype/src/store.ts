@@ -366,7 +366,8 @@ export function removeImport(state: AppState, importId: string): AppState {
 export function removeMember(state: AppState, memberId: string): AppState {
   return {
     ...state,
-    members: state.members.filter((m) => m.id !== memberId),
+    // An HUF stops listing the person as one of its members.
+    members: state.members.filter((m) => m.id !== memberId).map((m) => (m.hufMemberIds?.includes(memberId) ? { ...m, hufMemberIds: m.hufMemberIds.filter((h) => h !== memberId) } : m)),
     plannedSales: state.plannedSales.filter((p) => p.memberId !== memberId),
     txns: state.txns.filter((t) => t.memberId !== memberId),
     positions: state.positions.filter((p) => p.memberId !== memberId),

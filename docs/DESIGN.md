@@ -55,7 +55,7 @@ Chosen 29 Nov 2026 with the Botanical colours, replacing Bricolage Grotesque and
 - 4 px base grid; screen gutter 20 px; card padding 16 px; gap between cards 12 px.
 - Radius 16 px cards, 12 px inputs, 999 px chips and meters.
 - Touch targets ≥ 44 px.
-- Motion (`prototype/src/ui/motion.ts` holds every value; no screen defines its own):
+- Motion (`prototype/src/ui/motion.ts` holds every value used from script; `styles.css` holds the CSS-only ones: button press 100 ms, section stagger 160 ms with 40 ms steps, the figure underline fade 600 ms, meters 450 ms. No screen defines its own):
   - **House curve** `cubic-bezier(.16,1,.3,1)`. **Durations:** tap 100 ms, exit 120 ms, enter 160 ms, cue and toast 200 ms. **Springs:** `snappy` (420/30) for re-sorts, `soft` (220/26) for expansions.
   - **Screens** cross-fade: the old one fades out over 120 ms while the new one fades in over 160 ms, rising 8 px. No blur, no sideways slide, never a wait between them. Focus moves to the new screen's heading.
   - **Buttons** scale to 0.97 over 100 ms on press. No hover lift.

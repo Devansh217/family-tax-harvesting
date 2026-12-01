@@ -44,6 +44,10 @@ export function chipMember(kind: ChipKind, id = uid('m')): Member {
 export const familyRoom = (members: number, rules: Pick<TaxRules, 'ltcgExemption'>): Paise => members * rules.ltcgExemption;
 
 /** What still stops Continue, as one short line, or null when every card is complete. */
+/** A card left without its name, date of birth or (for an HUF) its members: "Just me for now" drops these. */
+export const isHalfFilled = (m: Member): boolean =>
+  !m.name.trim() || (m.type !== 'huf' && !m.dob) || (m.type === 'huf' && !m.hufMemberIds?.length);
+
 export function whatIsMissing(members: Member[], managerId: string | undefined, asOf: ISODate): string | null {
   if (members.length < 2) return 'Add at least one person to see how much more the family can make tax-free together.';
   if (members.some((m) => !m.name.trim())) return 'Add a name on each card.';
@@ -53,5 +57,3 @@ export function whatIsMissing(members: Member[], managerId: string | undefined, 
   return null;
 }
 
-/** "₹1.25 lakh", from the rules. */
-export const lakh = (p: Paise): string => `₹${(p / 100 / 1e5).toFixed(2).replace(/\.?0+$/, '')} lakh`;
