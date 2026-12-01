@@ -8,6 +8,13 @@ The boards in `boards/` are the source for the mockups. They are design-canvas f
 
 All names and figures are a **sample family** (Arjun, Meera, Ravi). They are illustrative and do not come from the tax engine.
 
+The figures follow the engine's rules, so a build from this spec should land on the same numbers:
+
+- **Tax rate:** tax saved uses 12.5% plus 4% cess, which is 13% (`ltRate`).
+- **Approximate cost:** a move on approximate cost leaves 10% of the room spare (`gain × 1.1 ≤ ₹1,25,000`). Arjun's move is ₹1,13,636, not ₹1,25,000.
+- **Flagged moves:** Meera's ₹90,000 is left out (#105). The headline is ₹1,13,636 + ₹1,25,000 = ₹2,38,636.
+- **Dates:** FY 2026–27, so March 2027. The last safe day to sell is Fri 26 Mar 2027, because 27 Mar is a Saturday.
+
 ## The look
 
 The after boards use the visual language of the motion spike (the "Harvest Moment" demo), with the review's changes.
@@ -50,10 +57,10 @@ From top to bottom:
    - One glow at 0.3 opacity when the count-up lands. Nothing loops.
 3. **Headline:**
    - Kicker "This plan can make".
-   - The figure **₹2,50,000** as a button: it counts up over 1.1s ease-out-expo and lands exactly. The final value is in the DOM from the start.
+   - The figure **₹2,38,636** as a button: it counts up over 1.1s ease-out-expo and lands exactly. The final value is in the DOM from the start.
    - Then "of gains tax-free this season, estimated." and "Tap the figure to see how it adds up."
-4. **Tax-later card:** "Worth up to ₹31,250 in tax later, in a year your gains pass ₹1,25,000." with a "Why later, not now?" disclosure.
-5. **Deadline chip:** "Last safe day to sell: Fri 27 Mar" (time colours).
+4. **Tax-later card:** "Worth up to ₹31,023 in tax later, in a year your gains pass ₹1,25,000." with a "Why later, not now?" disclosure.
+5. **Deadline chip:** "Last safe day to sell: Fri 26 Mar" (time colours).
 6. **Your moves:**
    - "Tick, or swipe right", then a progress bar.
    - Then "₹X made tax-free · n of 2 counted moves", with the figure-changed cue (below).
@@ -64,7 +71,7 @@ From top to bottom:
 9. One disclaimer, centred, at the foot.
 10. **"How it adds up" sheet** (opens from the figure):
     - One row per move, with avatar, label and amount.
-    - The total is ₹2,50,000.
+    - The total is ₹2,38,636.
     - Below it, a line on why Meera's move is left out and why Arjun's figure is approximate.
 
 **Flagged moves (#105):** Meera's move carries "Room may be smaller: gains booked since 1 Apr aren't counted. Import this year's tax P&L before acting."
@@ -79,7 +86,7 @@ From top to bottom:
 
 - **Header:** a bell button reading "4 to look at".
 - **Kicker:** "Sample family · FY 2026–27".
-- **h1:** "Your family can make ₹2,50,000 of gains tax-free before 31 March." Under it: "Meera's ₹90,000 isn't counted until this year's tax P&L is in."
+- **h1:** "Your family can make ₹2,38,636 of gains tax-free before 31 March." Under it: "Meera's ₹90,000 isn't counted until this year's tax P&L is in."
 - **Fern room card:**
   - Label: "Tax-free room left this year".
   - The figure at 40px.
@@ -102,7 +109,7 @@ From top to bottom:
 
 - Full fern basket.
 - Kicker "Harvest done · all moves ticked".
-- The figure **₹2,50,000** with "of gains made tax-free this season, estimated."
+- The figure **₹2,38,636** with "of gains made tax-free this season, estimated."
 - A full progress bar.
 - Three ticked move cards. Meera's amount is struck through, with "not counted" under it.
 - **"What's left" card:**
@@ -110,7 +117,7 @@ From top to bottom:
   - Check each sale in the broker's tax P&L.
   - Import new statements.
   - The room resets on 1 April.
-- **Toast:** wheat icon, then "₹2,50,000 of gains made tax-free this season. Meera's move counts once her tax P&L is in." It fades in and rises 8px over 200ms.
+- **Toast:** wheat icon, then "₹2,38,636 of gains made tax-free this season. Meera's move counts once her tax P&L is in." It fades in and rises 8px over 200ms.
 - **Not on this board:** trophy, emoji, confetti, marigold fill, "Nicely handled" or a share brag.
 
 ### 5. Motion values (`Motion.dc.html`, interactive)
