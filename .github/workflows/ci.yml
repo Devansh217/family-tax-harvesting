@@ -92,14 +92,18 @@ jobs:
     # installed with apt-get here. Installing those libraries on every run took from 11 s to over 16 min, depending on
     # the runner's apt mirror (#118).
     # Bump this tag with Playwright: it must equal the @playwright/test version in prototype/package-lock.json, or the
-    # tests stop with "Executable doesn't exist".
-    container: mcr.microsoft.com/playwright:v1.64.1-noble
+    # tests stop with "Executable doesn't exist". Pinned by digest too, so a re-pushed tag can't change what runs; take
+    # the new digest from the registry (docker buildx imagetools inspect <image:tag>) when you bump it.
+    container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
     steps:
+      # Every step runs inside the third-party image, so leave no token in .git/config; nothing here uses git later.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
