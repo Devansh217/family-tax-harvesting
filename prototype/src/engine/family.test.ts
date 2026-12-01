@@ -139,16 +139,23 @@ describe('gift moves', () => {
   });
 
   it('never gifts from an HUF to its own member until a CA confirms it may (#86)', () => {
+    const members = [
+      person('a', 'self'),
+      { ...person('h', 'other'), type: 'huf' as const, hufMemberIds: ['a', 'p'] },
+      person('p', 'parent', { age: 64, income: [] }),
+    ];
     const fam = computeFamily({
-      members: [
-        person('a', 'self'),
-        { ...person('h', 'other'), type: 'huf' as const, hufMemberIds: ['a', 'p'] },
-        person('p', 'parent', { age: 64, income: [] }),
-      ],
+      members,
       securities: base.securities,
       txns: [buy('h', 'X', '2020-01-01', 1000, 1000)], // ₹10 L of LT gain with the HUF
     }, ASOF, R);
+    // The engine sees the HUF's gain (it harvests its own ₹1.25 L room)…
+    expect(fam.moves.find((x) => x.kind === 'harvest_gain' && x.memberId === 'h')).toMatchObject({ gain: rs(1_25_000) });
+    // …yet gifts none of it on.
     expect(fam.moves.some((x) => x.kind === 'gift')).toBe(false);
+    // The same gain with the self does go to the parent's empty room, so the test above can fail.
+    const control = computeFamily({ members, securities: base.securities, txns: [buy('a', 'X', '2020-01-01', 1000, 1000)] }, ASOF, R);
+    expect(control.moves.some((x) => x.kind === 'gift' && x.fromId === 'a' && x.toId === 'p')).toBe(true);
   });
 
   it('an HUF gift a family dated before #86 shows as no longer applying, with the reason', () => {
