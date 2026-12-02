@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { isLaterBenefit, taxFreeGainOf, type Move, type UndatedSwitch } from '../../engine/family';
+import { useRef, useState, type ReactNode } from 'react';
+import { m, useDragControls, type PanInfo } from 'motion/react';
+import { isLaterBenefit, isPlacement, taxFreeGainOf, type Move, type UndatedSwitch } from '../../engine/family';
 import { useApp } from '../app-context';
 import { datedRecord, statusRecord } from '../../engine/records';
 import { dateLabel, inr, inrShort, units, unitWord } from '../format';
@@ -9,8 +10,9 @@ import { Placement, placementTitle } from './Placement';
 import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
 import { buildIcs } from '../calendar';
 import { brokerOf } from '../warnings';
-import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, exitLoadLine, importHref, planGaps, planView, type PlanGap } from '../plan';
-import { Figure } from '../Figure';
+import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, planGaps, planView, type PlanGap } from '../plan';
+import { buzz, DUR, fade, SPRING, useInstant } from '../motion';
+import { fillsBasket, pourGrains, SavingsHeadline } from './Savings';
 
 export const movesNotDone = (moves: Move[], done: Record<string, boolean>) => moves.filter((m) => !done[m.id]);
 
@@ -83,8 +85,16 @@ function describe(m: Move, nameOf: (id: string) => string, bonusOf: (id: string)
   }
 }
 
-export function MoveRow({ move }: { move: Move }) {
-  const { state, update, nameOf, indexOf, fam } = useApp();
+/** A move card can be swiped done when the tick would mark something that can be done now (spec "Swipe to mark done"). */
+const swipeable = (m: Move) => !m.noRoom && !isPlacement(m) && m.kind !== 'wait' && !(m.kind === 'switch_direct' && m.when !== 'now');
+
+/**
+ * One move card. The tick is the main control; on a phone the card can also be swiped right, which writes exactly
+ * what the tick writes. `index` staggers the first eight cards in; `layout` slides cards when the list re-sorts.
+ */
+export function MoveRow({ move, index, layout = false }: { move: Move; index?: number; layout?: boolean }) {
+  const { state, update, nameOf, indexOf, fam, toast, viewing } = useApp();
+  const still = useInstant();
   const seenDone = state.recommendations.some((r) => r.moveId === move.id && r.event === 'detected_done');
   const done = !!state.done[move.id] || seenDone;
   const d = describe(move, nameOf, (id) => fam.members.find((v) => v.member.id === id)?.year.bonus.free ?? 0);
@@ -93,14 +103,29 @@ export function MoveRow({ move }: { move: Move }) {
   const later = isLaterBenefit(move);
   const switching = move.kind === 'switch_direct';
   const gain = taxFreeGainOf(move);
-  return (
+  // What "Not done" writes; the toast's Undo writes the same, unless it was already undone.
+  const undo = () => update((s) => (s.done[move.id] ? {
+    ...s, done: { ...s.done, [move.id]: false },
+    recommendations: [...s.recommendations, statusRecord(move, 'undone', new Date().toISOString())],
+  } : s));
+  const markDone = () => {
+    const record = statusRecord(move, 'done', new Date().toISOString());
+    update((s) => ({ ...s, done: { ...s.done, [move.id]: true }, recommendations: [...s.recommendations, record] }));
+    if (viewing) return; // update has said "Read-only"
+    buzz();
+    if (fillsBasket(move)) pourGrains();
+    const after = planView(fam, [...state.recommendations, record]);
+    toast(harvestDone(after) ? harvestDoneToast(after) : doneToast(move), { label: 'Undo', run: undo });
+  };
+  const stagger = index != null && index < 8 && !still;
+  const card = (
     <div className={`move ${done ? 'done' : ''}`}>
       <button
         className="check" type="button" aria-pressed={done} aria-label={`${done ? 'Mark not done' : 'Mark done'}: ${d.title}`} disabled={seenDone}
-        onClick={() => update((s) => ({
-          ...s, done: { ...s.done, [move.id]: !done },
-          recommendations: [...s.recommendations, statusRecord(move, done ? 'undone' : 'done', new Date().toISOString())],
-        }))}
+        onClick={() => (done ? update((s) => ({
+          ...s, done: { ...s.done, [move.id]: false },
+          recommendations: [...s.recommendations, statusRecord(move, 'undone', new Date().toISOString())],
+        })) : markDone())}
       >
         <span className="box"><Svg size={14} stroke={3}>{Icon.check}</Svg></span>
       </button>
@@ -137,6 +162,82 @@ export function MoveRow({ move }: { move: Move }) {
         <span className={`fig ${done ? 'good' : ''}`} style={{ fontSize: 14 }}>{inr(move.kind === 'switch_direct' ? move.feeSavedPerYear : later ? gain : move.saving)}</span>
         <span className="tiny muted">{switching ? 'less in fees a year' : later ? 'made tax-free' : 'less tax now'}</span>
       </span>}
+    </div>
+  );
+  return (
+    <m.div
+      className="move-wrap"
+      layout={layout && !still ? 'position' : false}
+      transition={SPRING.snappy}
+      initial={stagger ? { opacity: 0, y: 8 } : false}
+      animate={{ opacity: 1, y: 0, transition: fade(DUR.in, still, stagger ? index! * 0.04 : 0) }}
+    >
+      {!done && !viewing && swipeable(move) ? <SwipeToDone onDone={markDone}>{card}</SwipeToDone> : card}
+    </m.div>
+  );
+}
+
+/** Swipe values (spec "Swipe to mark done"): dead zones, then a distance or speed past which letting go marks done. */
+const SWIPE = { dead: 24, edge: 24, min: 120, share: 0.4, speed: 800 } as const;
+
+/**
+ * A move card that can be swiped right to mark it done: a shortcut for the tick. Nothing moves for the first 24 px;
+ * a drag that starts within 24 px of the screen's left edge is left to the browser (iOS swipe-back), and a mostly
+ * vertical one to the page scroll. Past max(120 px, 40% of the card) or 800 px/s, letting go slides the card out
+ * and marks it done; short of it the card springs back. Under reduced motion it snaps.
+ */
+function SwipeToDone({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+  const still = useInstant();
+  const controls = useDragControls();
+  const card = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [gone, setGone] = useState(false);
+  const threshold = () => Math.max(SWIPE.min, SWIPE.share * (card.current?.offsetWidth ?? 0));
+  const past = (info: PanInfo) => info.offset.x >= threshold() || info.velocity.x >= SWIPE.speed;
+  return (
+    <div className={`swipe${gone ? ' gone' : ''}`}>
+      <div className={`swipe-track${armed ? ' armed' : ''}`} aria-hidden="true">
+        <Svg size={18} stroke={2.4}>{Icon.check}</Svg>{armed ? 'Let go to mark done' : 'Done'}
+      </div>
+      <m.div
+        ref={card}
+        className="swipe-card"
+        drag={gone ? false : 'x'}
+        dragControls={controls}
+        dragListener={false}
+        dragDirectionLock
+        dragConstraints={{ left: 0 }}
+        dragElastic={{ left: 0, right: 1 }}
+        dragMomentum={false}
+        dragSnapToOrigin={!armed}
+        dragTransition={{ bounceStiffness: SPRING.snappy.stiffness, bounceDamping: SPRING.snappy.damping }}
+        onPointerDown={(e) => {
+          const el = e.target as HTMLElement;
+          // Controls keep their own taps; the left edge belongs to the browser's back gesture.
+          start.current = e.button === 0 && e.clientX >= SWIPE.edge && !el.closest('button, a, input, select, label, textarea') ? { x: e.clientX, y: e.clientY } : null;
+        }}
+        onPointerMove={(e) => {
+          const s = start.current;
+          if (!s) return;
+          const dx = e.clientX - s.x, dy = e.clientY - s.y;
+          if (Math.abs(dy) > SWIPE.dead && Math.abs(dy) >= Math.abs(dx)) start.current = null; // a scroll
+          else if (dx < -SWIPE.dead) start.current = null; // right only
+          else if (dx > SWIPE.dead && dx > Math.abs(dy)) { start.current = null; controls.start(e, { snapToCursor: false }); }
+        }}
+        onPointerUp={() => { start.current = null; }}
+        onPointerCancel={() => { start.current = null; }}
+        onDrag={(_, info) => { const p = past(info); if (p !== armed) { setArmed(p); if (p) buzz(); } }}
+        onDragEnd={(_, info) => {
+          if (!past(info)) { setArmed(false); return; }
+          if (still) { onDone(); return; }
+          // The slide-out is CSS (.swipe.gone): the drag gesture keeps hold of x, so an animate target would not run.
+          setGone(true);
+          window.setTimeout(onDone, 200);
+        }}
+      >
+        {children}
+      </m.div>
     </div>
   );
 }
@@ -233,7 +334,8 @@ function CalendarButton() {
 
 export function Plan() {
   const { fam, state, update, nameOf } = useApp();
-  const { open, done, gainDone, gainTotal, nowDone, nowTotal, doneCount, liveCount, laterSaving } = planView(fam, state.recommendations);
+  const view = planView(fam, state.recommendations);
+  const { open, done, nowDone, nowTotal, laterSaving } = view;
   const gaps = state.isSample ? [] : planGaps(fam, fam.positions, state.brokerSummaries, state.imports);
   const empty = fam.moves.length === 0 && done.length === 0;
 
@@ -242,16 +344,15 @@ export function Plan() {
       <SampleBanner />
       <header className="stack">
         <div className="row-between"><h1>Plan</h1><span className="small muted">{fam.rules.label}</span></div>
-        <p style={{ fontFamily: 'var(--f-display)', fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>
-          <Figure className="fig good" value={gainDone} say={`${inr(gainDone)} of gains made tax-free so far`}>{inr(gainDone)}</Figure> of gains made tax-free <span className="muted" style={{ fontWeight: 500 }}>of {inr(gainTotal)} possible</span>
-        </p>
+        <SavingsHeadline v={view} titleOf={(mv) => describe(mv, nameOf, () => 0).title} />
         <LastSafeDay />
         <CalendarButton />
-        <span className="meter" aria-hidden="true"><span className="seg-free" style={{ width: `${gainTotal ? (gainDone / gainTotal) * 100 : 0}%` }} /></span>
-        {nowTotal > 0 && <p className="small"><strong className="fig">{inr(nowDone)}</strong> cut from this year&rsquo;s tax <span className="muted">of {inr(nowTotal)} possible</span></p>}
-        <p className="small muted" style={{ maxWidth: '72ch' }}>
-          Gains made tax-free stop being taxed later, when you sell. That is worth up to {inr(laterSaving)} after costs, but only in a year your gains would go past the {inr(fam.rules.ltcgExemption)} exemption. {doneCount} of {liveCount} moves done.
-        </p>
+        {nowTotal > 0 && <p className="small"><strong className="fig">{inr(nowTotal)}</strong> cut from this year&rsquo;s tax, estimated{nowDone > 0 && <span className="muted"> · {inr(nowDone)} done</span>}</p>}
+        {laterSaving > 0 && (
+          <p className="small muted" style={{ maxWidth: '72ch' }}>
+            Gains made tax-free stop being taxed later, when you sell. That is worth up to {inr(laterSaving)} after costs, but only in a year your gains would go past the {inr(fam.rules.ltcgExemption)} exemption.
+          </p>
+        )}
         <p className="note" style={{ maxWidth: '72ch' }}>
           <strong style={{ color: 'var(--ink)' }}>Not a recommendation to buy or sell.</strong> Each move shows the tax effect of an action on holdings you already own. Whether to act is your decision; check large moves with a CA. <a href="#about">How to read this</a>
         </p>
@@ -276,7 +377,7 @@ export function Plan() {
           <section key={kind} className="stack">
             <div className="row-between"><h2>{title}</h2><span className="fig small muted">{total}</span></div>
             <p className="small muted" style={{ marginTop: -6, maxWidth: '72ch' }}>{blurb}</p>
-            <div className="sheet">{list.map((m) => <MoveRow key={m.id} move={m} />)}</div>
+            <div className="sheet">{list.map((m, i) => <MoveRow key={m.id} move={m} index={i} layout={list.length <= 12} />)}</div>
           </section>
         );
       })}
