@@ -394,6 +394,23 @@ describe('a sales table whose header does not read', () => {
     expect(r.preview.header).toEqual(DELIVERY_HEAD);
     expect(r.preview.partial).toBe(true);
   });
+
+  it('when every table it can read is empty, the full sheet goes to the column screen so the unread table can be mapped', () => {
+    const rows = [['From Date', '01/04/2026'], ['To Date', '31/03/2027'], ['Equity Delivery'], DELIVERY_HEAD,
+      ['Mutual Funds'], ['Scheme Name', 'ISIN', 'Units', 'Purchase Date', 'Cost of Acquisition', 'Redemption Date', 'Redemption Value'],
+      ['Alpha Fund', 'INF000A01011', '10', '01/01/2024', '1000', '10/07/2026', '1500'],
+      ['Beta Fund', 'INF000B01012', '10', '01/01/2024', '1000', '11/07/2026', '1600']];
+    expect(readSoldLots([{ sheet: 'Capital Gains', rows }])).toEqual({ confidence: 'low', salesTables: true });
+  });
+
+  it('an empty report reads as nothing sold only when it states its period; with none, nothing is read', () => {
+    const period = [['From Date', '01/04/2026'], ['To Date', '31/03/2027']];
+    const tables = [['Equity Delivery'], DELIVERY_HEAD, ['Intraday (Speculation)'], INTRADAY_HEAD];
+    const stated = high([{ sheet: 'Tax P&L', rows: [...period, ...tables] }]);
+    expect(stated.txns).toEqual([]);
+    expect(stated.brokerSummary?.from).toBe('2026-04-01');
+    expect(readSoldLots([{ sheet: 'Tax P&L', rows: tables }])).toEqual({ confidence: 'low', salesTables: true });
+  });
 });
 
 // Made-up figures; sheet names, group titles and headers copy an ET Money capital gains report (.xls).

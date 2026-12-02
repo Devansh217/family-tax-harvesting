@@ -14,7 +14,8 @@ export interface CellSheet { sheet: string; rows: string[][] }
 export type SoldLotsRead =
   | { confidence: 'high'; result: ParseResult }
   | { confidence: 'medium'; preview: TablePreview }
-  | { confidence: 'low' };
+  /** `salesTables`: it found sales tables but none with lots it can read (a PDF of one is turned away as unreliable). */
+  | { confidence: 'low'; salesTables?: boolean };
 
 type SectionKind = 'delivery' | 'intraday' | 'buyback' | 'skip' | 'derivatives';
 
@@ -334,7 +335,8 @@ function summarise(t: RowTotals, meta: Meta, fileLabel: string | null, derivativ
 
 /**
  * Any broker's report of sold lots (a Tax P&L or a capital gains statement), from Excel, CSV or PDF rows. High
- * confidence reads on its own; medium gives the largest table for the column screen; low means no sold lots found.
+ * confidence reads on its own; medium gives the largest readable table with lots for the column screen; low means no
+ * sold lots it can read, so the full sheet goes there.
  */
 export function readSoldLots(sheets: CellSheet[]): SoldLotsRead {
   const meta = emptyMeta();
@@ -357,7 +359,12 @@ export function readSoldLots(sheets: CellSheet[]): SoldLotsRead {
   if (empty || (totals.read > 0 && totals.skipped === 0 && passing >= 0.9 * totals.read && oneYear)) {
     return { confidence: 'high', result: summarise(totals, meta, null, derivativeRows, fundOnly) };
   }
-  const biggest = readable.reduce((a, b) => (b.rows.length > a.rows.length ? b : a));
+  // The column screen gets a readable table with lots. With none (every table it can read is empty, and any lots sit
+  // under a header it can't read, or nothing was sold and no period is stated), the full sheet goes there instead, so
+  // the person can map the table this reader missed: a header with no rows could never import.
+  const withRows = readable.filter((t) => t.rows.length);
+  if (!withRows.length) return { confidence: 'low', salesTables: true };
+  const biggest = withRows.reduce((a, b) => (b.rows.length > a.rows.length ? b : a));
   const rows = [biggest.headerRow, ...biggest.rows];
   return { confidence: 'medium', preview: { rows, headerIdx: 0, header: biggest.headerRow, mapping: biggest.mapping, kind: detectKind(biggest.mapping), partial: sales.length > 1 } };
 }
