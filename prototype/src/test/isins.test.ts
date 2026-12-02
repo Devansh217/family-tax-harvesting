@@ -13,7 +13,7 @@ describe('test ISIN helpers', () => {
   });
 
   it('makes valid ISINs that engine/isin.ts reads as the matching kind', () => {
-    for (const tag of ['A', 'B', 'Z9', 'ABCD']) {
+    for (const tag of ['A', 'B', '7', 'Z9']) {
       const share = shareIsin(tag);
       const fund = fundIsin(tag);
       const sgb = sgbIsin(tag);
@@ -31,7 +31,7 @@ describe('test ISIN helpers', () => {
   it('refuses a tag that would not fit the issuer slot', () => {
     expect(() => shareIsin('')).toThrow();
     expect(() => shareIsin('abc')).toThrow();
-    expect(() => shareIsin('ABCDE')).toThrow();
+    expect(() => shareIsin('ABC')).toThrow(); // would leave room to rebuild a real issuer code
   });
 });
 
@@ -44,12 +44,14 @@ describe('e2e fixture ISINs', () => {
   it('finds the fixtures', () => expect(files.length).toBeGreaterThan(0));
 
   it.each(files)('%s: every security has a valid ISIN whose kind matches its tax type', (file) => {
-    const family = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { securities: { isin: string; taxType: TaxType }[] };
-    for (const { isin, taxType } of family.securities) {
+    type Saved = { isin: string; taxType: TaxType; taxTypeSource?: string };
+    const family = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { securities: Saved[] };
+    for (const { isin, taxType, taxTypeSource } of family.securities) {
       expect(isValidIsin(isin), `${isin} is not a valid ISIN`).toBe(true);
       const kind = isShareIsin(isin) ? 'share' : isin.startsWith('INF') ? 'fund' : 'bond-like';
-      // Shares are always equity and gold bonds and bonds always check; a fund can be any tax type but check.
-      const ok = kind === 'share' ? taxType === 'equity' : kind === 'bond-like' ? taxType === 'check' : taxType !== 'check';
+      // A share is always equity. A gold bond or bond is check, unless the fixture keeps an older save that read it as a
+      // share (taxTypeSource 'share'), which withFunds repairs. A fund can be any tax type: new and unsorted ones are check.
+      const ok = kind === 'share' ? taxType === 'equity' : kind === 'bond-like' ? taxType === 'check' || taxTypeSource === 'share' : true;
       expect(ok, `${isin} reads as a ${kind} but is stored as ${taxType}`).toBe(true);
     }
   });
