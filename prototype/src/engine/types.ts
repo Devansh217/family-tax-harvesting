@@ -66,8 +66,8 @@ export interface Member {
    */
   business?: { intraday?: Paise; fno?: Paise; fnoTurnover?: Paise };
   /**
-   * The family answered "Nothing to import" for this member (no demat account or funds, often a gift receiver). Only
-   * the import guide reads it, and only while the member has no account; the engine never does.
+   * The family answered "Nothing to import" for this member (no demat account or funds, often a gift receiver). Read
+   * only by the import guide and `planGaps` (ui/plan.ts), and only while the member has no account; the engine never does.
    */
   noFiles?: true;
 }
