@@ -409,15 +409,15 @@ for (const size of SIZES) {
           securities: [
             { isin: 'INF0TESTR002', name: 'Test Flexi Cap Fund - Regular Plan - Growth', taxType: 'equity', listed: false, price: 180_00 },
             { isin: 'INF0TESTL003', name: 'Test Midcap Fund', taxType: 'equity', listed: false, price: 500_00 },
-            { isin: 'INE0TEST0001', name: 'Test Share A', taxType: 'equity', listed: true, price: 100_00 },
-            { isin: 'INE0TEST0002', name: 'Test Share B', taxType: 'equity', listed: true, price: 500_00 },
+            { isin: 'INETSTC01015', name: 'Test Share A', taxType: 'equity', listed: true, price: 100_00 },
+            { isin: 'INETSTD01013', name: 'Test Share B', taxType: 'equity', listed: true, price: 500_00 },
           ],
           txns: [
             t('r1', 'INF0TESTR002', '2023-01-02', 'buy', 1000, 1_00_000),
-            t('a1', 'INE0TEST0001', '2026-05-04', 'buy', 1000, 50_000),
-            t('a2', 'INE0TEST0001', '2026-08-03', 'sell', 1000, 1_50_000),
+            t('a1', 'INETSTC01015', '2026-05-04', 'buy', 1000, 50_000),
+            t('a2', 'INETSTC01015', '2026-08-03', 'sell', 1000, 1_50_000),
             t('l1', 'INF0TESTL003', '2026-06-01', 'buy', 100, 1_00_000),
-            t('b1', 'INE0TEST0002', '2026-06-01', 'buy', 100, 1_00_000),
+            t('b1', 'INETSTD01013', '2026-06-01', 'buy', 100, 1_00_000),
           ],
         });
         await open(page, 'plan');
