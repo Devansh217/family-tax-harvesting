@@ -1,4 +1,4 @@
-import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move } from '../engine/family';
+import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
@@ -79,6 +79,14 @@ export function planView(fam: Pick<FamilyView, 'moves' | 'rules'>, records: Reco
 }
 
 /** Import with one member already picked: `#import-<memberId>`. */
+/** The direct plan to buy on a switch (#76): the twin's AMFI name and ISIN. Null without a twin: the card then says to find it at the fund house. */
+export const directPlanLine = (m: Move | Pick<UndatedSwitch, 'toIsin' | 'toName'>): string | null =>
+  'toIsin' in m && m.toIsin ? `Direct plan to buy: ${m.toName ? `${m.toName} · ` : ''}ISIN ${m.toIsin}` : null;
+
+/** A loss sale on an unlisted fund may pay an exit load the app can't work out (#115). Listed shares never do. */
+export const exitLoadLine = (m: Move): string | null =>
+  m.kind === 'harvest_loss' && m.exitLoadCheck ? 'Check the exit load in your fund statement before selling. It isn’t counted in the cost above.' : null;
+
 export const importHref = (memberId: string) => `#import-${memberId}`;
 export const importMemberOf = (route: string) => (route.startsWith('import-') ? route.slice(7) || undefined : undefined);
 

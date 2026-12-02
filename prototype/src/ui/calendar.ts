@@ -53,7 +53,7 @@ export function buildIcs({ moves, nameOf, lastSafeDay, yearEnd }: IcsInput, stam
     if (sell === null) continue;
     lines.push(...event(`${m.id}-sell@harvesting`, m.date, `${sell} Open Harvesting for today's units.`, stamp));
     if (m.buyOn) {
-      const buy = m.kind === 'switch_direct' ? `${who}: buy the direct plan of ${m.name}.`
+      const buy = m.kind === 'switch_direct' ? `${who}: buy the direct plan of ${m.name}${m.toIsin ? `: ${m.toName ? `${m.toName}, ` : ''}ISIN ${m.toIsin}` : ''}.`
         : m.kind === 'harvest_loss' ? `${who}: buy back ${m.name} if you want it.`
         : `${taker}: buy back ${m.name}.`;
       lines.push(...event(`${m.id}-buy@harvesting`, m.buyOn, buy, stamp));
