@@ -208,15 +208,6 @@ export function bandFor(income: Paise, member: Pick<Member, 'regime' | 'age'>, r
 }
 
 /**
- * The band a member's entered amounts land in, after the standard deduction and the regime's other deductions
- * (`normalIncomeOf`). Null when income is not entered.
- */
-export function bandOfIncome(m: Member, r: TaxRules, asOf: ISODate): IncomeBand | null {
-  const n = normalIncomeOf(m, r, asOf);
-  return n == null ? null : bandFor(n, m, r);
-}
-
-/**
  * A slab answer carried to the other regime: the band holding the old band's top end, so the rate is never lower than
  * the income could pay. The open top band (or a label not in the list) goes to the open top band.
  */

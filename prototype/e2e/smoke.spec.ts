@@ -427,14 +427,22 @@ for (const size of SIZES) {
         const regime = page.getByRole('combobox', { name: 'Tax regime' });
         await regime.selectOption('old');
         await expect(slab).toHaveValue('Above ₹10 L (30%)');
+        await expect(page.getByText('We moved the slab to the matching one in the old regime, Above ₹10 L (30%). Please check it.')).toBeVisible();
         await regime.selectOption('new');
         await expect(slab).toHaveValue('Above ₹24 L (30%)');
+        await slab.selectOption('₹20–24 L (25%)');
+        await expect(page.getByText(/We moved the slab/)).toHaveCount(0);
 
-        // Amounts: the slab the income lands in, after the standard deduction.
+        // Amounts: the slab rate the plan uses (slabRate, on the amounts before deductions; #140).
         await choice.getByRole('button', { name: 'Amounts' }).click();
-        await page.getByRole('textbox', { name: 'Per year (₹)' }).fill('1275000');
-        await expect(page.getByText('After the standard deduction, this is in the ₹8–12 L (10%) slab.')).toBeVisible();
+        const amount = page.getByRole('textbox', { name: 'Per year (₹)' });
+        await amount.fill('1275000');
+        await expect(page.getByText('The plan uses the 15% slab rate for Asha’s income.')).toBeVisible();
         await page.screenshot({ path: test.info().outputPath('income-amounts.png'), fullPage: true });
+        // Another answer sets the amounts aside; Amounts brings them back.
+        await choice.getByRole('button', { name: 'No income' }).click();
+        await choice.getByRole('button', { name: 'Amounts' }).click();
+        await expect(page.getByText('The plan uses the 15% slab rate for Asha’s income.')).toBeVisible();
         await page.getByRole('button', { name: 'Next' }).click();
         await expect(page.getByText(/Still to add/)).toHaveCount(0);
       });

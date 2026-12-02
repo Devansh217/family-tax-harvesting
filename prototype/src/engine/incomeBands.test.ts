@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { bandFor, bandInRegime, bandOfIncome, FY_2026_27 as R, incomeBands, slabRate } from './rules';
+import { bandFor, bandInRegime, FY_2026_27 as R, incomeBands, slabRate } from './rules';
 import type { Member } from './types';
 
 const rs = (x: number) => x * 100;
-const D = '2026-12-03';
 const m = (over: Partial<Member>): Member => ({ id: 'x', name: 'Asha', relation: 'self', age: 40, dob: '1986-04-10', regime: 'new', type: 'person', ...over });
 
 describe('the slab an income lands in (#137)', () => {
@@ -17,17 +16,6 @@ describe('the slab an income lands in (#137)', () => {
     const o = { regime: 'old' as const, age: 40 };
     expect(bandFor(rs(2_50_001), o, R).label).toBe('₹2.5–5 L (5%)');
     expect(bandFor(rs(50_00_000), o, R).label).toBe('Above ₹10 L (30%)');
-  });
-
-  it('takes the standard deduction off salary before finding the slab', () => {
-    // ₹12,75,000 salary less ₹75,000 (new regime) is ₹12,00,000: the ₹8–12 L slab, not ₹12–16 L.
-    expect(bandOfIncome(m({ income: [{ kind: 'salary', amount: rs(12_75_000), from: 'manual' }] }), R, D)?.label).toBe('₹8–12 L (10%)');
-    expect(bandOfIncome(m({ income: [{ kind: 'salary', amount: rs(12_75_001), from: 'manual' }] }), R, D)?.label).toBe('₹12–16 L (15%)');
-    // Old regime: ₹5,50,000 pension less ₹50,000 is ₹5,00,000, then ₹1,00,000 of deductions: ₹4,00,000, the 5% slab.
-    expect(bandOfIncome(m({ regime: 'old', deductions: rs(1_00_000), income: [{ kind: 'pension', amount: rs(5_50_000), from: 'manual' }] }), R, D)?.label).toBe('₹2.5–5 L (5%)');
-    // Interest gets no standard deduction: ₹4,00,001 is over the nil slab.
-    expect(bandOfIncome(m({ income: [{ kind: 'interest', amount: rs(4_00_001), from: 'manual' }] }), R, D)?.label).toBe('₹4–8 L (5%)');
-    expect(bandOfIncome(m({ income: undefined }), R, D)).toBeNull();
   });
 
   it('slabRate is unchanged: gross income against the bands', () => {

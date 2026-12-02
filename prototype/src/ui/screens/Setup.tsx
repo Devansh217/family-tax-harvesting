@@ -46,7 +46,7 @@ export function Setup() {
           {adults.map((m) => (
             <div key={m.id} className="sheet pad stack">
               <div className="row" style={{ gap: 10 }}><Avatar member={m} index={indexOf(m.id)} /><strong>{m.name || 'Unnamed'}</strong></div>
-              <IncomeFields member={m} onChange={put} asOf={asOf} />
+              <IncomeFields member={m} onChange={put} />
             </div>
           ))}
         </section>

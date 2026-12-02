@@ -56,7 +56,7 @@ function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m
         <label className="field" htmlFor={`${f}-age`}>Age (or add the date of birth above)<input id={`${f}-age`} type="number" min={0} max={120} value={m.age} onChange={(e) => setM({ ...m, age: Number(e.target.value) })} /></label>
       )}
       <h3 className="small" style={{ margin: 0 }}>Income besides capital gains</h3>
-      <IncomeFields member={m} onChange={setM} asOf={asOf} />
+      <IncomeFields member={m} onChange={setM} />
       <LossFields member={m} onChange={setM} />
       <details>
         <summary>Intraday and F&amp;O this year</summary>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ageOn } from '../../engine/dates';
 import { m as motion } from 'motion/react';
-import { bandInRegime, bandOfIncome, FY_2026_27, incomeBands, type IncomeBand } from '../../engine/rules';
+import { bandInRegime, FY_2026_27, incomeBands, slabRate, type IncomeBand } from '../../engine/rules';
 import { DUR, fade, Presence, useInstant } from '../motion';
 import type { IncomeKind, IncomeSource, ISODate, Member } from '../../engine/types';
 import { autoLink, linkChoices, linkProblems, linkSummary } from '../../engine/links';
@@ -186,6 +186,16 @@ export function incomeChoiceLine(choice: IncomeChoice, name: string): string {
   }
 }
 
+/**
+ * Under Amounts: the slab rate the plan uses for this income, from the same engine function (`slabRate`). It reads
+ * the amounts before deductions; #140 asks whether it should read them after.
+ */
+export function planSlabLine(m: Member): string {
+  const rate = slabRate(m, FY_2026_27) ?? 0.3;
+  const n = m.name.trim();
+  return `The plan uses the ${Math.round(rate * 100)}% slab rate for ${n ? `${n}’s` : 'this'} income.`;
+}
+
 /** The member on another regime. A slab answer moves to that regime's list, never to a lower rate (`bandInRegime`). */
 export function withRegime(m: Member, regime: Member['regime']): Member {
   const band = m.income?.find((s) => s.from === 'band');
@@ -198,13 +208,17 @@ export function withRegime(m: Member, regime: Member['regime']): Member {
  * Step 2: income sources (or a slab, or none), regime, and old-regime deductions. A member who hasn't answered
  * (`income === undefined`) starts with nothing pressed; the engine still assumes the top slab for them.
  */
-export function IncomeFields({ member: m, onChange, asOf }: Props & { asOf: ISODate }) {
+export function IncomeFields({ member: m, onChange }: Props) {
   const f = `i-${m.id}`;
   const still = useInstant();
   const [perMonth, setPerMonth] = useState<Record<number, boolean>>({});
   const [regimeChoice, setRegimeChoice] = useState<'new' | 'old' | 'unsure'>(m.regime);
   // A press the saved income can't show: "Tax slab" before a slab is picked, or "Not sure". Both leave income unanswered.
   const [pressed, setPressed] = useState<IncomeChoice | null>(null);
+  // Amounts set aside by another answer, so pressing "Amounts" again brings them back.
+  const [kept, setKept] = useState<IncomeSource[]>([]);
+  // The slab a regime change moved to, until the person picks one themselves.
+  const [moved, setMoved] = useState<string | null>(null);
   const band = m.income?.find((s) => s.from === 'band');
   const sources = m.income?.filter((s) => s.from !== 'band') ?? [];
   const bands = incomeBands(m, FY_2026_27);
@@ -214,13 +228,14 @@ export function IncomeFields({ member: m, onChange, asOf }: Props & { asOf: ISOD
   const mode = saved ?? (pressed === 'band' || pressed === 'unknown' ? pressed : null);
   const pick = (c: IncomeChoice) => {
     setPressed(c);
-    if (c === 'sources') setSources(sources.length ? sources : [{ kind: 'salary', amount: 0, from: 'manual' }]);
+    setMoved(null);
+    if (c !== 'sources' && saved === 'sources') setKept(sources);
+    if (c === 'sources') setSources(sources.length ? sources : kept.length ? kept : [{ kind: 'salary', amount: 0, from: 'manual' }]);
     // No slab is assumed for them: income stays unanswered until one is picked from the list.
     else if (c === 'band') { if (saved !== 'band') onChange({ ...m, income: undefined }); }
     else if (c === 'none') setSources([]);
     else onChange({ ...m, income: undefined });
   };
-  const landed = mode === 'sources' ? bandOfIncome(m, FY_2026_27, asOf) : null;
   const name = m.name.trim();
   return (
     <div className="stack" style={{ gap: 10 }}>
@@ -252,17 +267,23 @@ export function IncomeFields({ member: m, onChange, asOf }: Props & { asOf: ISOD
         </div>
       ))}
       {mode === 'sources' && <button className="btn sm" type="button" onClick={() => setSources([...sources, { kind: 'interest', amount: 0, from: 'manual' }])}>Add another income</button>}
-      {landed && sources.some((s) => s.amount > 0) && (
-        <p className="small" style={{ margin: 0 }}>After the standard deduction{m.regime === 'old' && m.deductions ? ' and your deductions' : ''}, this is in the <strong>{landed.label}</strong> slab.</p>
-      )}
+      {mode === 'sources' && sources.some((s) => s.amount > 0) && <p className="small" style={{ margin: 0 }}>{planSlabLine(m)}</p>}
       {mode === 'band' && (
-        <select aria-label="Tax slab" value={band?.band ?? ''} onChange={(e) => { const b = bands.find((x) => x.label === e.target.value); if (b) setBand(b); }}>
+        <select aria-label="Tax slab" value={band?.band ?? ''} onChange={(e) => { const b = bands.find((x) => x.label === e.target.value); if (b) { setMoved(null); setBand(b); } }}>
           {!band && <option value="" disabled>Choose a slab</option>}
           {bands.slice(1).map((b) => <option key={b.label} value={b.label}>{b.label}</option>)}
         </select>
       )}
+      {mode === 'band' && moved && <p className="small muted" role="status" style={{ margin: 0 }}>We moved the slab to the matching one in the {m.regime} regime, {moved}. Please check it.</p>}
       <label className="field" htmlFor={`${f}-reg`}>Tax regime
-        <select id={`${f}-reg`} value={regimeChoice} onChange={(e) => { const v = e.target.value as 'new' | 'old' | 'unsure'; setRegimeChoice(v); onChange(withRegime(m, v === 'old' ? 'old' : 'new')); }}>
+        <select id={`${f}-reg`} value={regimeChoice} onChange={(e) => {
+          const v = e.target.value as 'new' | 'old' | 'unsure';
+          const next = withRegime(m, v === 'old' ? 'old' : 'new');
+          const was = band?.band, now = next.income?.find((s) => s.from === 'band')?.band;
+          setRegimeChoice(v);
+          if (now && now !== was) setMoved(now);
+          onChange(next);
+        }}>
           <option value="new">New regime</option><option value="old">Old regime</option><option value="unsure">Not sure (we use new)</option>
         </select>
       </label>

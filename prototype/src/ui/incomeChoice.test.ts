@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Member } from '../engine/types';
-import { incomeChoiceLine, withRegime } from './screens/memberFields';
+import { incomeChoiceLine, planSlabLine, withRegime } from './screens/memberFields';
 
 const L = 1_00_000_00;
 const m = (over: Partial<Member>): Member => ({ id: 'x', name: 'Asha', relation: 'self', age: 40, dob: '1986-04-10', regime: 'new', type: 'person', ...over });
@@ -19,6 +19,12 @@ describe('the income choice (#137)', () => {
     expect(withRegime(m({ income: [] }), 'old')).toMatchObject({ regime: 'old', income: [] });
     expect(withRegime(m({ income: undefined }), 'old').income).toBeUndefined();
     expect(withRegime(m({ income: slab('₹4–8 L (5%)', 8 * L) }), 'new').income).toEqual(slab('₹4–8 L (5%)', 8 * L));
+  });
+
+  it('under Amounts, names the slab rate the plan uses, from slabRate on the amounts before deductions (#140)', () => {
+    // ₹12,75,000 of salary: slabRate gives 15%, so the screen says 15%, as the plan's switch timing uses.
+    expect(planSlabLine(m({ income: [{ kind: 'salary', amount: 12_75_000_00, from: 'manual' }] }))).toBe('The plan uses the 15% slab rate for Asha’s income.');
+    expect(planSlabLine(m({ name: '', regime: 'old', income: [{ kind: 'pension', amount: 4 * L, from: 'manual' }] }))).toBe('The plan uses the 5% slab rate for this income.');
   });
 
   it('says in one line what each answer means', () => {
