@@ -409,15 +409,15 @@ for (const size of SIZES) {
           securities: [
             { isin: 'INF0TESTR002', name: 'Test Flexi Cap Fund - Regular Plan - Growth', taxType: 'equity', listed: false, price: 180_00 },
             { isin: 'INF0TESTL003', name: 'Test Midcap Fund', taxType: 'equity', listed: false, price: 500_00 },
-            { isin: 'INE0TEST0001', name: 'Test Share A', taxType: 'equity', listed: true, price: 100_00 },
-            { isin: 'INE0TEST0002', name: 'Test Share B', taxType: 'equity', listed: true, price: 500_00 },
+            { isin: 'INETSTC01015', name: 'Test Share A', taxType: 'equity', listed: true, price: 100_00 },
+            { isin: 'INETSTD01013', name: 'Test Share B', taxType: 'equity', listed: true, price: 500_00 },
           ],
           txns: [
             t('r1', 'INF0TESTR002', '2023-01-02', 'buy', 1000, 1_00_000),
-            t('a1', 'INE0TEST0001', '2026-05-04', 'buy', 1000, 50_000),
-            t('a2', 'INE0TEST0001', '2026-08-03', 'sell', 1000, 1_50_000),
+            t('a1', 'INETSTC01015', '2026-05-04', 'buy', 1000, 50_000),
+            t('a2', 'INETSTC01015', '2026-08-03', 'sell', 1000, 1_50_000),
             t('l1', 'INF0TESTL003', '2026-06-01', 'buy', 100, 1_00_000),
-            t('b1', 'INE0TEST0002', '2026-06-01', 'buy', 100, 1_00_000),
+            t('b1', 'INETSTD01013', '2026-06-01', 'buy', 100, 1_00_000),
           ],
         });
         await open(page, 'plan');
@@ -448,10 +448,10 @@ for (const size of SIZES) {
         // The app's today is India's (todayISO), so count months in IST: a UTC machine is a month behind after 18:30 on a month's last day.
         const now = new Date(Date.now() + 5.5 * 3600_000);
         const sip = [3, 2, 1].map((k, i) => ({
-          id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD001', date: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - k, 5)).toISOString().slice(0, 10),
+          id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD009', date: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - k, 5)).toISOString().slice(0, 10),
           side: 'buy', qty: 2_500_000, amount: 25_000_00, source: 'Fund statement', account: 'Folio A',
         }));
-        const big = { id: 'big', memberId: 'g', isin: 'INF0TESTD001', date: '2024-01-10', side: 'buy', qty: 1_500_000_000, amount: 12_00_000_00, source: 'Fund statement', account: 'Folio A' };
+        const big = { id: 'big', memberId: 'g', isin: 'INF0TESTD009', date: '2024-01-10', side: 'buy', qty: 1_500_000_000, amount: 12_00_000_00, source: 'Fund statement', account: 'Folio A' };
         await restore(page, { ...base, confirmedSips: [], txns: [...sip, big] });
         await open(page, 'plan');
         const section = placementSection(page);
@@ -510,7 +510,7 @@ for (const size of SIZES) {
       test('placement: add a SIP the files don\'t show', async ({ page }) => {
         // Gita holds 1,000 units of the bond fund from an old buy and has no SIP confirmed or guessed.
         const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-        const held = { id: 'old', memberId: 'g', isin: 'INF0TESTD001', date: '2024-01-10', side: 'buy', qty: 1_000_000, amount: 9_000_00, source: 'Fund statement', account: 'Folio A' };
+        const held = { id: 'old', memberId: 'g', isin: 'INF0TESTD009', date: '2024-01-10', side: 'buy', qty: 1_000_000, amount: 9_000_00, source: 'Fund statement', account: 'Folio A' };
         await restore(page, { ...base, confirmedSips: [], txns: [held] });
         await open(page, 'plan');
         const section = placementSection(page);
@@ -518,7 +518,7 @@ for (const size of SIZES) {
         await section.getByRole('button', { name: 'Add a SIP' }).click();
         const row = section.getByRole('group', { name: 'New SIP' });
         await expect(row.getByLabel('Whose SIP')).toHaveValue('g');
-        await expect(row.getByLabel('Fund')).toHaveValue('INF0TESTD001');
+        await expect(row.getByLabel('Fund')).toHaveValue('INF0TESTD009');
         await expect(section.getByText(/^Add a SIP the files missed, in a fund the person already holds\./)).toBeVisible();
         // A slip of the keyboard is caught before it is saved (#111).
         await row.getByLabel('₹ a month').fill('99999999');
@@ -551,7 +551,7 @@ for (const size of SIZES) {
         // India's financial year, counted in IST as the app does.
         const ist = new Date(Date.now() + 5.5 * 3600_000);
         const fy = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
-        const move = { kind: 'place_holding', id: `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}|place_holding|p|h|INF0TESTD001|`, fromId: 'p', toId: 'h', isin: 'INF0TESTD001' };
+        const move = { kind: 'place_holding', id: `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}|place_holding|p|h|INF0TESTD009|`, fromId: 'p', toId: 'h', isin: 'INF0TESTD009' };
         const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
         await restore(page, { ...base, recommendations: [{ moveId: move.id, at: ist.toISOString().slice(0, 10), event: 'done', move }] });
         await open(page, 'plan');
