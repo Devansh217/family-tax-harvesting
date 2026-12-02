@@ -3,14 +3,17 @@ import type { AppState } from './store';
 
 const rs = (n: number) => Math.round(n * 100);
 
-/** A made-up family of five, matching the design canvas. Prices and fund ISINs are invented. */
+/**
+ * A made-up family of five, matching the design canvas. Prices and fund ISINs are invented. Dates of birth give the
+ * stated ages on the price date, so the sample is a finished setup (#136).
+ */
 export function sampleState(): AppState {
   const members: Member[] = [
-    { id: 'a', name: 'Arjun', relation: 'self', age: 38, regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(30_00_000), from: 'manual' }] },
-    { id: 'm', name: 'Meera', relation: 'spouse', age: 36, regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(18_00_000), from: 'manual' }] },
-    { id: 'r', name: 'Ramesh', relation: 'parent', age: 64, regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_60_000), from: 'manual' }] },
-    { id: 's', name: 'Sunita', relation: 'parent', age: 61, regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_20_000), from: 'manual' }] },
-    { id: 'k', name: 'Kabir', relation: 'child_adult', age: 19, regime: 'new', type: 'person', income: [{ kind: 'other', amount: 0, from: 'manual' }] },
+    { id: 'a', name: 'Arjun', relation: 'self', age: 38, dob: '1988-06-15', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(30_00_000), from: 'manual' }] },
+    { id: 'm', name: 'Meera', relation: 'spouse', age: 36, dob: '1990-03-02', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(18_00_000), from: 'manual' }] },
+    { id: 'r', name: 'Ramesh', relation: 'parent', age: 64, dob: '1962-08-20', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_60_000), from: 'manual' }] },
+    { id: 's', name: 'Sunita', relation: 'parent', age: 61, dob: '1965-01-25', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_20_000), from: 'manual' }] },
+    { id: 'k', name: 'Kabir', relation: 'child_adult', age: 19, dob: '2007-05-09', regime: 'new', type: 'person', income: [{ kind: 'other', amount: 0, from: 'manual' }] },
   ];
   const d = '2026-11-13';
   const securities: Security[] = [

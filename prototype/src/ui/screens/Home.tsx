@@ -3,7 +3,7 @@ import { useApp } from '../app-context';
 import { inr, inrShort, ltLabel } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
 import { LastSafeDay, MoveRow, movesNotDone } from './Plan';
-import { needsSetup } from './memberFields';
+import { setupGapText, setupGaps } from './memberFields';
 import { FirstRunNotice } from './About';
 import { SinceClose } from './SinceClose';
 import { isLaterBenefit, isMarked } from '../../engine/family';
@@ -47,6 +47,7 @@ export function Home({ days }: { days: number }) {
   const openLater = open.filter(isLaterBenefit).reduce((a, m) => a + m.saving, 0);
   const openNow = open.filter((m) => !isLaterBenefit(m)).reduce((a, m) => a + m.saving, 0);
   const uncertain = fam.totals.uncertainLots;
+  const gaps = setupGaps(state.members, asOf);
   const toCheck = new Set(fam.members.flatMap((v) => v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).map((h) => h.isin))).size;
   const unchecked = fam.members.reduce((a, v) => a + v.year.unchecked, 0);
   const adjusted = new Set(fam.brokerAdjustments.map((a) => a.memberId)).size;
@@ -126,9 +127,9 @@ export function Home({ days }: { days: number }) {
 
       <SinceClose />
 
-      {needsSetup(state.members, asOf) && (
+      {gaps.length > 0 && (
         <div className="banner" role="status">
-          <span className="grow">Add each adult&rsquo;s date of birth and income so the tax figures are right.</span>
+          <span className="grow">{setupGapText(gaps)}</span>
           <a className="btn sm primary" href="#setup">Finish family setup</a>
         </div>
       )}

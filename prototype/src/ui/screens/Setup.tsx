@@ -3,7 +3,7 @@ import type { Member } from '../../engine/types';
 import { uid } from '../../store';
 import { useApp } from '../app-context';
 import { Avatar } from '../parts';
-import { IncomeFields, isAdult, LossFields, PersonFields } from './memberFields';
+import { IncomeFields, isAdult, LossFields, PersonFields, setupGaps, setupGapText } from './memberFields';
 
 const STEPS = ["Who's in the family", 'Money coming in', 'Losses carried forward'];
 
@@ -18,6 +18,7 @@ export function Setup() {
     members: [...s.members, { id: uid('m'), name: '', relation: s.members.some((m) => m.relation === 'self') ? 'parent' : 'self', age: 40, regime: 'new', type: 'person' }],
   }));
   const adults = state.members.filter((m) => isAdult(m, asOf));
+  const gaps = setupGaps(state.members, asOf);
 
   return (
     <>
@@ -62,6 +63,8 @@ export function Setup() {
           ))}
         </section>
       )}
+
+      {step === 2 && gaps.length > 0 && <p className="note" role="status">{setupGapText(gaps)} You can add them now or later on the Family page.</p>}
 
       <div className="row">
         {step > 0 && <button className="btn" type="button" onClick={() => setStep(step - 1)}>Back</button>}

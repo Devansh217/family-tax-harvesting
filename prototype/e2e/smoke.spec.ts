@@ -359,6 +359,43 @@ for (const size of SIZES) {
         await expect(page.getByText(/^Leaves out (1 move that rests|\d+ moves that rest) on old data\. See the plan\.$/)).toBeVisible();
       });
 
+      test('the setup banner names who is missing what, and setup clears it (#136)', async ({ page }) => {
+        // The sample is complete: no setup banner.
+        await open(page, 'home');
+        await expect(page.getByRole('link', { name: 'Finish family setup' })).toHaveCount(0);
+        // A made-up family as onboarding leaves it: names and dates of birth, no income yet.
+        await restore(page, {
+          version: 1, isSample: false, ackGuidance: true,
+          members: [
+            { id: 'a', name: 'Asha', relation: 'self', age: 40, dob: '1986-04-10', regime: 'new' },
+            { id: 'r', name: 'Ravi', relation: 'spouse', age: 42, dob: '1984-02-01', regime: 'new', consent: true },
+          ],
+          securities: [], txns: [], positions: [], done: {},
+        });
+        await open(page, 'home');
+        await expect(page.getByText("Still to add so the tax figures are right: Asha's income and Ravi's income.")).toBeVisible();
+        await page.getByRole('link', { name: 'Finish family setup' }).click();
+        await expect(h1(page, 'Family setup')).toBeVisible();
+        await page.getByRole('button', { name: 'Next' }).click();
+        // "Not sure" says what it means.
+        await expect(page.getByText(/Until you add it, we assume the top tax slab/).first()).toBeVisible();
+        await page.getByRole('group', { name: "How to give Asha's income" }).getByRole('button', { name: 'No income' }).click();
+        await page.getByRole('button', { name: 'Next' }).click();
+        // The last step says what is still missing before Done.
+        await expect(page.getByText("Still to add so the tax figures are right: Ravi's income.")).toBeVisible();
+        await page.getByRole('button', { name: 'Back' }).click();
+        await page.getByRole('group', { name: "How to give Ravi's income" }).getByRole('button', { name: 'Tax slab' }).click();
+        await page.getByRole('button', { name: 'Next' }).click();
+        await expect(page.getByText(/Still to add/)).toHaveCount(0);
+        await page.getByRole('button', { name: 'Done' }).click();
+        await expect(page).toHaveURL(/#home$/);
+        await expect(page.getByRole('link', { name: 'Finish family setup' })).toHaveCount(0);
+        await page.reload();
+        await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
+        await expect(page.getByText('Asha', { exact: false }).first()).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Finish family setup' })).toHaveCount(0);
+      });
+
       test('a regular fund with a guessed buy date shows the switch card with the tax both ways (#82)', async ({ page }) => {
         // A made-up family: 1,000 units of a regular-plan equity fund at ₹180, cost ₹1,00,000, buy date guessed.
         await restore(page, {

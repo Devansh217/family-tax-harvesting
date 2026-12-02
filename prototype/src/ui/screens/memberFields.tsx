@@ -19,8 +19,25 @@ export function consentLabel(m: Member, managerId: string | undefined, asOf: ISO
   const name = m.name.trim() || 'this member';
   return isMinor(m, asOf) ? `I'm ${name}'s parent or guardian and agree to their data being included` : `${m.name.trim() || 'They'} agreed to be included`;
 }
-/** Setup is finished when every adult has a date of birth and income (even "none"). */
-export const needsSetup = (members: Member[], asOf: ISODate) => members.some((m) => isAdult(m, asOf) && (!m.dob || m.income === undefined));
+/** An adult still missing what the tax figures need: a date of birth, an income (even "none"), or both. */
+export interface SetupGap { member: Member; dob: boolean; income: boolean }
+
+/**
+ * The adults setup still has to ask about, in family order; setup is finished when this is empty. "Not sure" leaves
+ * income missing (it is `undefined`), so it keeps the Home banner: the engine then assumes the top slab.
+ */
+export function setupGaps(members: Member[], asOf: ISODate): SetupGap[] {
+  return members.filter((m) => isAdult(m, asOf) && (!m.dob || m.income === undefined))
+    .map((m) => ({ member: m, dob: !m.dob, income: m.income === undefined }));
+}
+
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** One line naming who is missing what: "Still to add so the tax figures are right: Ravi's income." */
+export function setupGapText(gaps: SetupGap[]): string {
+  const items = gaps.map((g) => `${g.member.name.trim() || 'an unnamed member'}'s ${g.dob && g.income ? 'date of birth and income' : g.dob ? 'date of birth' : 'income'}`);
+  return `Still to add so the tax figures are right: ${andList(items)}.`;
+}
 
 /** Step 1: who the person is and how they are linked to the others. */
 /**
@@ -170,6 +187,7 @@ export function IncomeFields({ member: m, onChange }: Props) {
         <button type="button" aria-pressed={mode === 'none'} onClick={() => setSources([])}>No income</button>
         <button type="button" aria-pressed={mode === 'unknown'} onClick={() => onChange({ ...m, income: undefined })}>Not sure</button>
       </div>
+      {mode === 'unknown' && <p className="small muted">Until you add it, we assume the top tax slab, so the figures may show more tax than {m.name.trim() || 'they'} really {m.name.trim() ? 'pays' : 'pay'}. If there is none, choose &ldquo;No income&rdquo;.</p>}
       {mode === 'sources' && sources.map((s, i) => (
         <div key={i} className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
           <label className="field" htmlFor={`${f}-k${i}`}>Kind
