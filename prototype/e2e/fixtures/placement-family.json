@@ -8,7 +8,7 @@
     { "id": "p", "name": "Pushpa", "relation": "parent", "age": 66, "regime": "new", "type": "person", "income": [{ "kind": "other", "amount": 30000000, "from": "manual" }] }
   ],
   "securities": [
-    { "isin": "INF0TESTD001", "name": "Test Bond Fund", "taxType": "slab", "listed": false, "category": "Debt Scheme - Corporate Bond Fund", "price": 1000 }
+    { "isin": "INF0TESTD009", "name": "Test Bond Fund", "taxType": "slab", "listed": false, "category": "Debt Scheme - Corporate Bond Fund", "price": 1000 }
   ],
   "txns": [],
   "positions": [],
@@ -22,6 +22,6 @@
   "recommendations": [],
   "datedMoves": [],
   "termAnswers": [],
-  "confirmedSips": [{ "memberId": "g", "isin": "INF0TESTD001", "monthly": 2000000, "confirmedAt": "2026-11-01" }],
+  "confirmedSips": [{ "memberId": "g", "isin": "INF0TESTD009", "monthly": 2000000, "confirmedAt": "2026-11-01" }],
   "alerts": { "seasonHelp": false, "chosen": true }
 }

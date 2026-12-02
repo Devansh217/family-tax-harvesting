@@ -20,7 +20,7 @@
   ],
   "securities": [
     {
-      "isin": "INETSTA01011",
+      "isin": "INETSTA01019",
       "name": "Test Share A",
       "taxType": "equity",
       "listed": true,
@@ -28,7 +28,7 @@
       "price": 30000
     },
     {
-      "isin": "INETSTB01019",
+      "isin": "INETSTB01017",
       "name": "Test Share B",
       "taxType": "equity",
       "listed": true,
@@ -41,7 +41,7 @@
       "id": "a-buy",
       "importId": "i1",
       "memberId": "o",
-      "isin": "INETSTA01011",
+      "isin": "INETSTA01019",
       "date": "2025-01-10",
       "side": "buy",
       "qty": 500000,
@@ -53,7 +53,7 @@
       "id": "b-buy",
       "importId": "i1",
       "memberId": "o",
-      "isin": "INETSTB01019",
+      "isin": "INETSTB01017",
       "date": "2026-03-31",
       "side": "buy",
       "qty": 100000,
