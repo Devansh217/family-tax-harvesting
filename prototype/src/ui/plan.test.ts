@@ -301,11 +301,13 @@ describe('switch and loss card lines (#76, #115)', () => {
       .toBe('Direct plan to buy: Example Fund - Direct Plan - Growth · ISIN INF000X01DG1');
     expect(directPlanLine(sw({ toIsin: 'INF000X01DG1' }))).toBe('Direct plan to buy: ISIN INF000X01DG1');
     expect(directPlanLine(sw())).toBeNull();
-    expect(directPlanLine({ toIsin: 'INF000X01DG1', toName: 'Example Fund' })).toBe('Direct plan to buy: Example Fund · ISIN INF000X01DG1');
+    expect(directPlanLine({ name: 'Example Fund - Regular Plan', toIsin: 'INF000X01DG1', toName: 'Example Fund - Direct Plan' })).toBe('Direct plan to buy: Example Fund - Direct Plan · ISIN INF000X01DG1');
+    // Same scheme name as the held fund (a current funds file): the ISIN alone.
+    expect(directPlanLine(sw({ toIsin: 'INF000X01DG1', toName: 'Example Fund' }))).toBe('Direct plan to buy: ISIN INF000X01DG1');
   });
 
   it('a loss on an unlisted fund says to check the exit load; a listed share\'s loss and other moves do not', () => {
-    expect(exitLoadLine(loss({ exitLoadCheck: true }))).toBe('Check the exit load in your fund statement before selling. It isn’t counted in the cost above.');
+    expect(exitLoadLine(loss({ exitLoadCheck: true }))).toBe('Check the exit load in your fund statement before selling. Any exit load is not in the figures here.');
     expect(exitLoadLine(loss())).toBeNull();
     expect(exitLoadLine(sw())).toBeNull();
   });
