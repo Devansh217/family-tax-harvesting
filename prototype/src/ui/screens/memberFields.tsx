@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ageOn } from '../../engine/dates';
-import { FY_2026_27, incomeBands } from '../../engine/rules';
+import { m as motion } from 'motion/react';
+import { bandInRegime, bandOfIncome, FY_2026_27, incomeBands, type IncomeBand } from '../../engine/rules';
+import { DUR, fade, Presence, useInstant } from '../motion';
 import type { IncomeKind, IncomeSource, ISODate, Member } from '../../engine/types';
 import { autoLink, linkChoices, linkProblems, linkSummary } from '../../engine/links';
 import { RELATIONS } from '../format';
@@ -169,25 +171,71 @@ function LinkFields({ member: m, linked: lm, linkedAll, set, f }: { member: Memb
 
 const KINDS: Array<[IncomeKind, string]> = [['salary', 'Salary'], ['pension', 'Pension'], ['interest', 'Interest'], ['rent', 'Rent'], ['business', 'Business'], ['other', 'Other']];
 
-/** Step 2: income sources (or a slab, or none), regime, and old-regime deductions. */
-export function IncomeFields({ member: m, onChange }: Props) {
+export type IncomeChoice = 'sources' | 'band' | 'none' | 'unknown';
+
+const CHOICES: Array<[IncomeChoice, string]> = [['sources', 'Amounts'], ['band', 'Tax slab'], ['none', 'No income'], ['unknown', 'Not sure']];
+
+/** The one line under the picked answer, saying what it means. */
+export function incomeChoiceLine(choice: IncomeChoice, name: string): string {
+  const n = name.trim();
+  switch (choice) {
+    case 'sources': return `Add each income ${n || 'they get'}${n ? ' gets' : ''} in a year. Salary and pension go in before the standard deduction, which the app takes off.`;
+    case 'band': return `Pick the slab ${n ? `${n}’s` : 'their'} other income falls in. We read it at its top end, so tax-free room is never overstated.`;
+    case 'none': return `${n || 'They'} ${n ? 'has' : 'have'} no salary, pension, interest, rent or business income: only investments.`;
+    case 'unknown': return `Until you add it, we assume the top tax slab, so the figures may show more tax than ${n || 'they'} really ${n ? 'pays' : 'pay'}. If there is none, choose “No income”.`;
+  }
+}
+
+/** The member on another regime. A slab answer moves to that regime's list, never to a lower rate (`bandInRegime`). */
+export function withRegime(m: Member, regime: Member['regime']): Member {
+  const band = m.income?.find((s) => s.from === 'band');
+  if (!band || regime === m.regime) return { ...m, regime };
+  const b = bandInRegime(band.band ?? '', m, regime, FY_2026_27);
+  return { ...m, regime, income: [{ kind: 'other', amount: b.assumed, from: 'band', band: b.label }] };
+}
+
+/**
+ * Step 2: income sources (or a slab, or none), regime, and old-regime deductions. A member who hasn't answered
+ * (`income === undefined`) starts with nothing pressed; the engine still assumes the top slab for them.
+ */
+export function IncomeFields({ member: m, onChange, asOf }: Props & { asOf: ISODate }) {
   const f = `i-${m.id}`;
+  const still = useInstant();
   const [perMonth, setPerMonth] = useState<Record<number, boolean>>({});
   const [regimeChoice, setRegimeChoice] = useState<'new' | 'old' | 'unsure'>(m.regime);
+  // A press the saved income can't show: "Tax slab" before a slab is picked, or "Not sure". Both leave income unanswered.
+  const [pressed, setPressed] = useState<IncomeChoice | null>(null);
   const band = m.income?.find((s) => s.from === 'band');
   const sources = m.income?.filter((s) => s.from !== 'band') ?? [];
   const bands = incomeBands(m, FY_2026_27);
   const setSources = (list: IncomeSource[]) => onChange({ ...m, income: list });
-  const mode = m.income === undefined ? 'unknown' : band ? 'band' : m.income.length === 0 ? 'none' : 'sources';
+  const setBand = (b: IncomeBand) => onChange({ ...m, income: [{ kind: 'other', amount: b.assumed, from: 'band', band: b.label }] });
+  const saved: IncomeChoice | null = m.income === undefined ? null : band ? 'band' : m.income.length === 0 ? 'none' : 'sources';
+  const mode = saved ?? (pressed === 'band' || pressed === 'unknown' ? pressed : null);
+  const pick = (c: IncomeChoice) => {
+    setPressed(c);
+    if (c === 'sources') setSources(sources.length ? sources : [{ kind: 'salary', amount: 0, from: 'manual' }]);
+    // No slab is assumed for them: income stays unanswered until one is picked from the list.
+    else if (c === 'band') { if (saved !== 'band') onChange({ ...m, income: undefined }); }
+    else if (c === 'none') setSources([]);
+    else onChange({ ...m, income: undefined });
+  };
+  const landed = mode === 'sources' ? bandOfIncome(m, FY_2026_27, asOf) : null;
+  const name = m.name.trim();
   return (
     <div className="stack" style={{ gap: 10 }}>
-      <div className="seg-ctl" role="group" aria-label={`How to give ${m.name}'s income`}>
-        <button type="button" aria-pressed={mode === 'sources'} onClick={() => setSources(sources.length ? sources : [{ kind: 'salary', amount: 0, from: 'manual' }])}>Amounts</button>
-        <button type="button" aria-pressed={mode === 'band'} onClick={() => { const b = bands[2] ?? bands[1]!; onChange({ ...m, income: [{ kind: 'other', amount: b.assumed, from: 'band', band: b.label }] }); }}>Tax slab</button>
-        <button type="button" aria-pressed={mode === 'none'} onClick={() => setSources([])}>No income</button>
-        <button type="button" aria-pressed={mode === 'unknown'} onClick={() => onChange({ ...m, income: undefined })}>Not sure</button>
+      <p id={`${f}-q`} className="small" style={{ margin: 0, fontWeight: 600 }}>How would you like to give {name ? `${name}’s` : 'their'} income? Pick one.</p>
+      <div className="seg-ctl" role="group" aria-labelledby={`${f}-q`}>
+        {CHOICES.map(([c, label]) => <button key={c} type="button" aria-pressed={mode === c} onClick={() => pick(c)}>{label}</button>)}
       </div>
-      {mode === 'unknown' && <p className="small muted">Until you add it, we assume the top tax slab, so the figures may show more tax than {m.name.trim() || 'they'} really {m.name.trim() ? 'pays' : 'pay'}. If there is none, choose &ldquo;No income&rdquo;.</p>}
+      <Presence mode="wait" initial={false}>
+        {mode && (
+          <motion.p key={mode} className="small muted" style={{ margin: 0 }}
+            initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fade(DUR.cue, still)}>
+            {incomeChoiceLine(mode, m.name)}
+          </motion.p>
+        )}
+      </Presence>
       {mode === 'sources' && sources.map((s, i) => (
         <div key={i} className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
           <label className="field" htmlFor={`${f}-k${i}`}>Kind
@@ -204,13 +252,17 @@ export function IncomeFields({ member: m, onChange }: Props) {
         </div>
       ))}
       {mode === 'sources' && <button className="btn sm" type="button" onClick={() => setSources([...sources, { kind: 'interest', amount: 0, from: 'manual' }])}>Add another income</button>}
+      {landed && sources.some((s) => s.amount > 0) && (
+        <p className="small" style={{ margin: 0 }}>After the standard deduction{m.regime === 'old' && m.deductions ? ' and your deductions' : ''}, this is in the <strong>{landed.label}</strong> slab.</p>
+      )}
       {mode === 'band' && (
-        <select aria-label="Tax slab" value={band?.band ?? ''} onChange={(e) => { const b = bands.find((x) => x.label === e.target.value); if (b) onChange({ ...m, income: [{ kind: 'other', amount: b.assumed, from: 'band', band: b.label }] }); }}>
+        <select aria-label="Tax slab" value={band?.band ?? ''} onChange={(e) => { const b = bands.find((x) => x.label === e.target.value); if (b) setBand(b); }}>
+          {!band && <option value="" disabled>Choose a slab</option>}
           {bands.slice(1).map((b) => <option key={b.label} value={b.label}>{b.label}</option>)}
         </select>
       )}
       <label className="field" htmlFor={`${f}-reg`}>Tax regime
-        <select id={`${f}-reg`} value={regimeChoice} onChange={(e) => { const v = e.target.value as 'new' | 'old' | 'unsure'; setRegimeChoice(v); onChange({ ...m, regime: v === 'old' ? 'old' : 'new' }); }}>
+        <select id={`${f}-reg`} value={regimeChoice} onChange={(e) => { const v = e.target.value as 'new' | 'old' | 'unsure'; setRegimeChoice(v); onChange(withRegime(m, v === 'old' ? 'old' : 'new')); }}>
           <option value="new">New regime</option><option value="old">Old regime</option><option value="unsure">Not sure (we use new)</option>
         </select>
       </label>
@@ -219,7 +271,7 @@ export function IncomeFields({ member: m, onChange }: Props) {
           <MoneyInput id={`${f}-ded`} value={m.deductions ?? 0} onValue={(p) => onChange({ ...m, deductions: p || undefined })} />
         </label>
       )}
-      <p className="tiny muted">Salary and pension: before the standard deduction, which the app takes off. Interest: from savings, deposits and bonds. A slab is read at its top end, so tax-free room is never overstated.</p>
+      {mode === 'sources' && <p className="tiny muted">Interest: from savings, deposits and bonds. Rent: the app takes off 30% for repairs.</p>}
     </div>
   );
 }
