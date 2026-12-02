@@ -4,7 +4,7 @@ import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshne
 import { APPROX_MARGIN } from './openingLots';
 import { solvePlacement, type PlaceAsset, type Placement, type PlacementProblem } from './placement';
 import { PLACEMENT_YEARS, tenYearTax, type ProjectionStart, type Slice, type TaxClass } from './placementTax';
-import { nominalReturn } from './planner';
+import { nominalReturn } from './returns';
 import { doneThisSeason, moveId, type MoveDraft } from './records';
 import { canGift, clubbing, isRelative } from './relations';
 import { normalIncomeOf } from './rules';
@@ -197,7 +197,7 @@ function build(state: FamilyState, fam: FamilyView) {
       const taxClass = sec ? taxClassOf(sec) : null;
       if (!sec || !taxClass || h.price == null) continue;
       const rc = returnClassOf(sec);
-      const annualReturn = nominalReturn(rc ?? FALLBACK[taxClass], 'base', rules);
+      const annualReturn = nominalReturn(rc ?? FALLBACK[taxClass], rules);
       const canMove = rc != null && v.member.type !== 'huf' && !needSoon(v.member.id, h.isin);
       for (const account of [...new Set(h.lots.map((l) => l.account))].sort()) {
         const lots = season.lotsOf(v.member.id, h.isin, account);
@@ -234,7 +234,7 @@ function build(state: FamilyState, fam: FamilyView) {
   for (const [id, g] of [...gifts].sort(([a], [b]) => a.localeCompare(b))) {
     const taxClass = taxClassOf(g.sec)!;
     if (g.value <= 0) continue;
-    assets.push({ id, ownerId: g.ownerId, kind: 'holding', movable: false, taxClass, annualReturn: nominalReturn(returnClassOf(g.sec) ?? FALLBACK[taxClass], 'base', rules), value: g.value, gain: g.gain, yearlyAdd: 0 });
+    assets.push({ id, ownerId: g.ownerId, kind: 'holding', movable: false, taxClass, annualReturn: nominalReturn(returnClassOf(g.sec) ?? FALLBACK[taxClass], rules), value: g.value, gain: g.gain, yearlyAdd: 0 });
   }
 
   const sipGuesses = guessSips(state.txns, state.securities, asOf);
@@ -251,7 +251,7 @@ function build(state: FamilyState, fam: FamilyView) {
     const id = `sip|${s.memberId}|${s.isin}`;
     const guess = sipGuesses.filter((g) => g.memberId === s.memberId && g.isin === s.isin).sort((a, b) => a.account.localeCompare(b.account))[0];
     // A closed fund's SIP stays with its holder and still counts in their tax.
-    assets.push({ id, ownerId: s.memberId, kind: 'sip', movable: rc != null && !closed, taxClass, annualReturn: nominalReturn(rc ?? FALLBACK[taxClass], 'base', rules), value: 0, gain: 0, yearlyAdd: s.monthly * 12 });
+    assets.push({ id, ownerId: s.memberId, kind: 'sip', movable: rc != null && !closed, taxClass, annualReturn: nominalReturn(rc ?? FALLBACK[taxClass], rules), value: 0, gain: 0, yearlyAdd: s.monthly * 12 });
     // A SIP is per member and fund, whatever account the guess saw: a fixed '' keeps its move id stable when the guess
     // comes and goes (GUARDRAILS §3).
     if (rc != null && !closed) info.set(id, { kind: 'sip', memberId: s.memberId, sec, account: '', name: guess?.name ?? sec.name, monthly: s.monthly });
