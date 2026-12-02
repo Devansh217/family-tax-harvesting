@@ -14,7 +14,7 @@ export * from './relations';
 export * from './records';
 export * from './detect';
 export * from './events';
-export * from './planner';
+export * from './returns';
 export * from './marketAssumptions';
 export * from './categories';
 export * from './seasonSummary';

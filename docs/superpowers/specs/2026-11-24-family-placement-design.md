@@ -67,7 +67,7 @@ The headroom-bucket method (placement note §3.6, close to A) is kept as a **tes
 - **Members:** income, regime, age, residency, links (existing `Member`). A member with no income entered gets no room (anti-goal above).
 - **Monthly investing per giver** (D1): a new stored list of confirmed SIPs: `{ giverId, isin, monthly: Paise, confirmedAt }`. It is guessed on every compute from transactions and stored only when the user confirms or edits it.
 - **Existing holdings:** each member's holdings from the engine, only **known lots** (known date and cost). Estimated lots and fund tax types still "check" are left out, as for harvest moves (GUARDRAILS §1).
-- **Assumed returns:** `nominalReturn` by the fund's return class (`engine/planner.ts`, `engine/marketAssumptions.ts`), base scenario.
+- **Assumed returns:** `nominalReturn` by the fund's return class (`engine/returns.ts`, `engine/marketAssumptions.ts`), base scenario.
 - **Rules:** `rulesFor(date)` per year. Future years use today's rules and today's incomes.
 
 ### 5.2 The problem
