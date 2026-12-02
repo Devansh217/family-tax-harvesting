@@ -154,6 +154,9 @@ export function planGaps(
   for (const v of fam.members) {
     const { id, name } = v.member;
     if (v.holdings.length === 0) {
+      // "Nothing to import" answered, and still no file for them: nothing is missing.
+      const anyFile = positions.some((p) => p.memberId === id) || imports.some((i) => i.memberId === id);
+      if (v.member.noFiles && !anyFile) continue;
       out.push({ memberId: id, key: 'no_holdings', text: `${name}: nothing imported yet. Their holdings file is enough for a first plan.`, href: importHref(id), action: 'Import' });
       continue;
     }

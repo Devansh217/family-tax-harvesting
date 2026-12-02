@@ -12,7 +12,7 @@ Moved there on 25 Nov 2026. Each item from this file became one issue. The issue
 
 - **One issue = one session of work.** The title starts with the item ID, e.g. "B2: Generic Tax P&L reader".
 - **Labels:**
-  - `epic A: …` to `epic G: …`: the area.
+  - `epic A: …` to `epic G: …`: the area. `epic H: Motion and onboarding` is epic #110.
   - `status: …`: `building`, `in review` (PR open, waiting on review or merge), `ready` (design and plan approved), `cause known` (needs a short design), `needs brainstorm`, `needs research`.
   - `blocked`: can't start yet. The issue opens with a red **Blocked by** box naming the issues that must close first, and GitHub's own "blocked by" link is set, so the issue shows as blocked in lists and boards.
 - **Not blocked** issues open with a green **Not blocked** box.
@@ -59,6 +59,10 @@ Not yet placed by the founder: [#38](https://github.com/Devansh217/family-tax-ha
 | B7 | #57 | B8 | #58 → #57 | B9 | #60 |
 | B10 | #61 → #62 | B11 | #63 → #62 | G2 | #62 |
 | C1c | #48 | C1d | #49 | A2 | #53 |
+| H1 | #104 | H2 | #105 | H3 | #106 |
+| H4 | #107 | H5 | #108 | H6 | #122 |
+
+Epic H's items had earlier IDs: H1 was E5, H2 was C5, H3 was E6, H4 was E7, H5 was E8. Review comments posted before the move still use them.
 
 ## Fresh-run findings (22 Nov 2026) and where they're handled
 

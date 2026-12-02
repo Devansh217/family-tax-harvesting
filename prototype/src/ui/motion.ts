@@ -15,6 +15,10 @@ export const DUR = {
   in: 0.16, // a screen arriving
   cue: 0.2, // the figure-changed cross-fade
   toast: 0.2,
+  card: 0.22, // a file's card arriving on Import
+  tick: 0.28, // the fern tick popping in (0.6 → 1.1 → 1)
+  draw: 0.25, // the tick's stroke drawing
+  step: 0.06, // between "Where's the file?" steps revealed one by one
 } as const;
 
 /** Springs: snappy for rows and small things (about 250 ms), soft for a card opening into a page (300 to 350 ms). */

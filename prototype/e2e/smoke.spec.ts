@@ -581,6 +581,9 @@ for (const size of SIZES) {
         };
         const first = await addFile('tradebook-a.csv');
         await expect(first.getByText('Added', { exact: true })).toBeVisible();
+        // The file's card says what was read and whose file it is.
+        await expect(first.getByText(/^Tradebook · 2 trades, /)).toBeVisible();
+        await expect(first.locator('.chip.member')).toHaveText(name);
         await expect(page.getByRole('status').filter({ hasText: /Read: .*trades/ })).toBeVisible();
         await expect(addedRegion).toContainText(/Read: .*trades/);
         const second = await addFile('tradebook-b.csv');
@@ -642,6 +645,42 @@ for (const size of SIZES) {
         await expect(card.getByLabel(/This PDF is locked/)).toBeVisible();
         await expect(card.getByText('From MF Central, CAMS or KFintech: the password you chose. NSDL / CDSL CAS: your PAN in capitals.')).toBeVisible();
         await expect(card.getByText(/usually your PAN/)).toHaveCount(0);
+      });
+
+      test("where's the file: a new member's checklist shows each broker's files", async ({ page }) => {
+        await startOwnFamilyImport(page);
+        await memberRows(page).first().click();
+        const where = page.getByRole('region', { name: /^Where.s the file\?$/ });
+        await expect(where.getByText('Console → Portfolio → Holdings → Download (.xlsx)')).toBeVisible();
+        await where.getByRole('button', { name: 'Mutual funds' }).click();
+        await expect(where.getByRole('button', { name: 'Mutual funds' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(where.getByText(/^MF Central, CAMS or KFintech: the detailed statement/)).toBeVisible();
+        await expect(where.getByText('Console → Portfolio → Holdings → Download (.xlsx)')).toHaveCount(0);
+        await expect(where.getByText('Files are read on this device and never uploaded.')).toBeVisible();
+        await expectNoSideScroll(page);
+      });
+
+      test('"Nothing to import" counts as done: the toast, See the plan, and a second tap undoes it', async ({ page }) => {
+        await startOwnFamilyImport(page);
+        // "Start with you" makes a family of one.
+        await expect(memberRows(page)).toHaveCount(1);
+        await memberRows(page).first().click();
+        const nothing = page.getByRole('button', { name: /^Nothing to import for / });
+        await expect(nothing).toHaveAttribute('aria-pressed', 'false');
+        await nothing.click();
+        await expect(nothing).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('.toast')).toHaveText("That's everything we need.");
+        await expect(page.getByRole('button', { name: 'Stop here, show my plan' })).toHaveCount(0);
+        await nothing.click();
+        await expect(nothing).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByRole('button', { name: 'See the plan' })).toHaveCount(0);
+        await nothing.click();
+        // The family table counts it as done too.
+        await page.getByRole('link', { name: '← Family' }).click();
+        await expect(page.getByRole('cell').filter({ hasText: '✓ Nothing to import' })).toBeVisible();
+        await expectNoSideScroll(page);
+        await page.getByRole('button', { name: 'See the plan' }).click();
+        await expect(page).toHaveURL(/#plan$/);
       });
 
       test('#import shows a row per member, and Stop here opens the plan', async ({ page }) => {
