@@ -163,6 +163,9 @@ for (const size of SIZES) {
 
       test('tick and untick a move on Plan', async ({ page }) => {
         await open(page, 'plan');
+        // Nothing ticked yet: the line says what the moves can cut, not that tax was cut (GUARDRAILS §1).
+        const nowLine = page.getByTestId('now-total');
+        await expect(nowLine).toContainText(/^Moves can cut ₹[\d,]+ from this year’s tax, estimated$/);
         const first = page.getByRole('button', { name: /^Mark done: / }).first();
         const title = (await first.getAttribute('aria-label'))!.replace(/^Mark done: /, '');
         await first.click();

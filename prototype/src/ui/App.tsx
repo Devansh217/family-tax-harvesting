@@ -24,6 +24,7 @@ import { Family } from './screens/Family';
 import { About, Footer } from './screens/About';
 import { Account, ChooseCopy } from './screens/Account';
 import { useCloud } from './useCloud';
+import { reveal } from './reveal';
 
 // Screens most visits never open load on first use: Admin (founder only), Import (statement readers), Simulate.
 const Admin = lazy(importOrReload(() => import('./screens/Admin').then((m) => ({ default: m.Admin }))));
@@ -189,6 +190,8 @@ function Main({ initial }: { initial: AppState }) {
   useEffect(() => {
     if (!live || !marketSettled) return;
     const fresh = newShownRecords(fam.moves, state.recommendations, new Date().toISOString());
+    // The run right after an import decides whether Plan plays the savings reveal (reveal.ts).
+    reveal.afterShown(fresh.map((r) => r.move), state.recommendations);
     if (fresh.length) setState((s) => ({ ...s, recommendations: [...s.recommendations, ...newShownRecords(fam.moves, s.recommendations, fresh[0]!.at)] }));
   }, [fam.moves, live, marketSettled, state.recommendations]);
 

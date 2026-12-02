@@ -47,7 +47,7 @@ let pending: string[] = [];
  * Reads a sentence through the app's live region (App.tsx). Figures that change together are read as one
  * message. The region is cleared first, so the same sentence is read again.
  */
-function announce(text: string): void {
+export function announce(text: string): void {
   const el = document.getElementById('announcer');
   if (!el) return;
   pending.push(text);

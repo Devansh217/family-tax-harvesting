@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, exitLoadLine, importHref, importMemberOf, nameList, planGaps, planView, sleepOnIt } from './plan';
+import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -318,5 +318,100 @@ describe('switch and loss card lines (#76, #115)', () => {
     expect(exitLoadLine(loss({ exitLoadCheck: true }))).toBe('Check the exit load in your fund statement before selling. Any exit load is not in the figures here.');
     expect(exitLoadLine(loss())).toBeNull();
     expect(exitLoadLine(sw())).toBeNull();
+  });
+});
+
+describe('the savings moment (#108)', () => {
+  const at = '2026-11-25T00:00:00Z';
+  const base = { account: '', qty: 1, value: 0, taxAvoided: 0, costs: 0, saving: 0, reasons: [] };
+  const harvest = (id: string, gain: number, extra: Partial<Move> = {}) =>
+    ({ ...base, id: `FY 2026-27|${id}`, kind: 'harvest_gain', memberId: 'a', isin: `INE${id}`, name: `Share ${id}`, gain, saving: gain / 10, ...extra }) as Move;
+  const loss = (id: string): Move => ({ ...base, id: `FY 2026-27|${id}`, kind: 'harvest_loss', memberId: 'a', isin: `INE${id}`, name: `Share ${id}`, loss: 5_000_00, term: 'lt', saving: 600_00 });
+  const wait = (id: string): Move => ({ ...base, id: `FY 2026-27|${id}`, kind: 'wait', memberId: 'a', isin: `INE${id}`, name: `Share ${id}`, until: '2027-01-10', days: 40, gain: 4_000_00, saving: 300_00 }) as Move;
+  const sw = (id: string, when: 'now' | 'wait' | 'next_year', taxFreeGain = 2_000_00): Move =>
+    ({ ...base, id: `FY 2026-27|${id}`, kind: 'switch_direct', memberId: 'a', isin: `INF${id}`, name: `Fund ${id}`, gain: taxFreeGain, tax: 0, feeSavedPerYear: 900_00, taxFreeGain, when });
+  const view = (moves: Move[], records: Parameters<typeof planView>[1] = []) => planView({ moves, rules: FY_2026_27 }, records);
+
+  describe('Harvest done (C-3)', () => {
+    it('needs every move that can be done now done, and at least one', () => {
+      expect(harvestDone(view([]))).toBe(false);
+      const a = harvest('1', 10_000_00);
+      expect(harvestDone(view([a]))).toBe(false);
+      expect(harvestDone(view([], [statusRecord(a, 'done', at)]))).toBe(true);
+    });
+
+    it('leaves out switches not yet due, so no one has to tick a switch they cannot make', () => {
+      const a = harvest('1', 10_000_00);
+      const later = sw('2', 'next_year');
+      expect(harvestDone(view([later], [statusRecord(a, 'done', at)]))).toBe(true);
+      // A switch due now still has to be ticked.
+      expect(harvestDone(view([sw('3', 'now')], [statusRecord(a, 'done', at)]))).toBe(false);
+      // Only a not-yet-due switch left, nothing done: not harvest done.
+      expect(harvestDone(view([later]))).toBe(false);
+    });
+
+    it('is not "basket full": a loss or wait move still to tick keeps it open, and a flagged open move does too', () => {
+      const a = harvest('1', 10_000_00);
+      const done = [statusRecord(a, 'done', at)];
+      expect(harvestDone(view([loss('2')], done))).toBe(false);
+      expect(harvestDone(view([wait('3')], done))).toBe(false);
+      expect(harvestDone(view([harvest('4', 1_000_00, { oldData: '2026-03-31' })], done))).toBe(false);
+    });
+  });
+
+  it('basket level is gainDone / gainTotal, 0 with nothing to fill; new gains lower it', () => {
+    const a = harvest('1', 10_000_00);
+    const b = harvest('2', 30_000_00);
+    expect(basketLevel(view([a, b]))).toBe(0);
+    expect(basketLevel(view([b], [statusRecord(a, 'done', at)]))).toBe(0.25);
+    expect(basketLevel(view([], [statusRecord(a, 'done', at)]))).toBe(1);
+    expect(basketLevel(view([loss('3')]))).toBe(0);
+    // A flagged done move never fills it.
+    const old = harvest('4', 10_000_00, { oldData: '2026-03-31' });
+    expect(basketLevel(view([b], [statusRecord(old, 'done', at)]))).toBe(0);
+  });
+
+  it('"How it adds up": one counted row per move with a tax-free gain, summing to gainTotal; flagged rows not counted', () => {
+    const a = harvest('1', 10_000_00);
+    const b = harvest('2', 30_000_00);
+    const old = harvest('3', 5_000_00, { oldData: '2026-03-31' });
+    const room = harvest('4', 7_000_00, { roomMayBeSmaller: '2026-04-15' });
+    const v = view([b, old, loss('5'), wait('6'), sw('7', 'next_year', 0), sw('8', 'now', 2_500_00)], [statusRecord(a, 'done', at), statusRecord(room, 'done', at)]);
+    const rows = addsUp(v);
+    expect(rows.filter((r) => r.counted).map((r) => [r.move.isin.slice(3), r.gain, r.done])).toEqual([['1', 10_000_00, true], ['2', 30_000_00, false], ['8', 2_500_00, false]]);
+    expect(rows.filter((r) => r.counted).reduce((x, r) => x + r.gain, 0)).toBe(v.gainTotal);
+    expect(rows.filter((r) => !r.counted).map((r) => [r.move.isin.slice(3), r.reason])).toEqual([
+      ['4', "gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller"],
+      ['3', 'it was based on data from 31 Mar 2026'],
+    ]);
+  });
+
+  describe('share line (C-5)', () => {
+    it('says "made" only for gainDone, "can be made" for gainTotal before anything is done, and always "estimated"', () => {
+      const a = harvest('1', 2_38_636_00);
+      expect(shareLine(view([a]))).toBe('₹2,38,636 of family gains can be made tax-free this year (estimated, via Harvesting)');
+      expect(shareLine(view([harvest('2', 1_000_00)], [statusRecord(a, 'done', at)]))).toBe('₹2,38,636 of family gains made tax-free this year (estimated, via Harvesting)');
+    });
+
+    it('uses "about" when an approximate-cost move counts toward the shared figure', () => {
+      const approx = harvest('1', 50_000_00, { approx: true });
+      const exact = harvest('2', 10_000_00);
+      expect(shareLine(view([approx, exact]))).toBe('About ₹60,000 of family gains can be made tax-free this year (estimated, via Harvesting)');
+      // Once something is done, only the done moves decide.
+      expect(shareLine(view([approx], [statusRecord(exact, 'done', at)]))).toBe('₹10,000 of family gains made tax-free this year (estimated, via Harvesting)');
+      // A flagged approx move doesn't count, so it doesn't make the line "about".
+      expect(shareLine(view([exact, harvest('3', 1_000_00, { approx: true, oldData: '2026-03-31' })]))).toMatch(/^₹10,000/);
+    });
+
+    it('is null in the zero state', () => {
+      expect(shareLine(view([loss('1')]))).toBeNull();
+    });
+  });
+
+  it('toasts: a flagged tick gives its reason and never promises a later count; Harvest done says estimated or about', () => {
+    expect(doneToast(harvest('1', 1_000_00))).toBe('Marked done.');
+    expect(doneToast(harvest('1', 1_000_00, { oldData: '2026-03-31' }))).toBe('Marked done. Not counted: it was based on data from 31 Mar 2026.');
+    expect(harvestDoneToast(view([], [statusRecord(harvest('1', 2_38_636_00), 'done', at)]))).toBe('₹2,38,636 of gains made tax-free this season, estimated. See you next March.');
+    expect(harvestDoneToast(view([], [statusRecord(harvest('1', 2_38_636_00, { approx: true }), 'done', at)]))).toBe('About ₹2,38,636 of gains made tax-free this season, estimated. See you next March.');
   });
 });
