@@ -64,7 +64,7 @@ export function Setup() {
         </section>
       )}
 
-      {step === 2 && gaps.length > 0 && <p className="note" role="status">{setupGapText(gaps)} You can add them now or later on the Family page.</p>}
+      {step === 2 && gaps.length > 0 && <p className="note" role="status">{setupGapText(gaps)} Go Back to add them now, or add them later on the Family page.</p>}
 
       <div className="row">
         {step > 0 && <button className="btn" type="button" onClick={() => setStep(step - 1)}>Back</button>}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ageOn } from '../engine/dates';
+import { FY_2026_27 } from '../engine/rules';
 import type { Member } from '../engine/types';
 import { sampleState } from '../sample';
 import { setupGaps, setupGapText } from './screens/memberFields';
@@ -42,6 +43,13 @@ describe('family setup gaps (#136)', () => {
     for (const x of sampleState().members) {
       expect(x.dob).toBeDefined();
       expect(ageOn(x, '2026-11-13')).toBe(x.age);
+    }
+  });
+
+  it("no sample member crosses an age band (18, 60, 80) between its price date and the year's end", () => {
+    const band = (a: number) => [a >= 18, a >= 60, a >= 80].join();
+    for (const x of sampleState().members) {
+      expect(band(ageOn(x, FY_2026_27.end))).toBe(band(ageOn(x, '2026-11-13')));
     }
   });
 });
