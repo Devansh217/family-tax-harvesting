@@ -65,6 +65,11 @@ export interface Member {
    * tradebooks; a figure entered here replaces the detected one.
    */
   business?: { intraday?: Paise; fno?: Paise; fnoTurnover?: Paise };
+  /**
+   * The family answered "Nothing to import" for this member (no demat account or funds, often a gift receiver). Only
+   * the import guide reads it, and only while the member has no account; the engine never does.
+   */
+  noFiles?: true;
 }
 
 /** Delivery shares bought and sold on the same day in the same account: speculative business income. */

@@ -80,8 +80,9 @@ type LegacySecurity = Security & { kind?: 'equity' | 'equity_mf' | 'other' };
 const TICK_YEAR = FY_2026_27.label;
 
 function migrateMember(m: LegacyMember): Member {
-  const { otherIncome, incomeBand, ...rest } = m;
-  const out: Member = { ...rest, type: rest.type ?? 'person' };
+  const { otherIncome, incomeBand, noFiles, ...rest } = m;
+  // Saved copies and backups are untrusted: "Nothing to import" is kept only as true.
+  const out: Member = { ...rest, type: rest.type ?? 'person', ...((noFiles as unknown) === true ? { noFiles: true as const } : {}) };
   if (out.income === undefined && otherIncome != null) {
     out.income = [incomeBand ? { kind: 'other', amount: otherIncome, from: 'band', band: incomeBand } : { kind: 'other', amount: otherIncome, from: 'manual' }];
   }
@@ -115,6 +116,18 @@ export function setTermAnswer(state: AppState, answer: TermAnswer): AppState {
     && normAccount(a.account) === normAccount(answer.account);
   const rest = (state.termAnswers ?? []).filter((a) => !same(a));
   return { ...state, termAnswers: answer.term || answer.buyDate ? [...rest, answer] : rest };
+}
+
+/** Answers "Nothing to import" for one member, or clears the answer. The guide ignores it once the member has a file. */
+export function setNoFiles(state: AppState, memberId: string, on: boolean): AppState {
+  return {
+    ...state,
+    members: state.members.map((m) => {
+      if (m.id !== memberId) return m;
+      const { noFiles: _, ...rest } = m;
+      return on ? { ...rest, noFiles: true } : rest;
+    }),
+  };
 }
 
 /** Fills fields added after a copy was saved (older browser data or an account copy). Null if unusable. */

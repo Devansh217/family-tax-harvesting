@@ -115,6 +115,59 @@ export interface GuideStep {
 }
 export interface AccountGuide extends AccountRef { steps: GuideStep[]; newest: ISODate | null; stale: boolean; notes: string[] }
 
+/**
+ * Where each broker's files are downloaded: the one source for the guide's steps and the "Where's the file?" switcher.
+ * Functions, since some paths take the tax year (`fy`, e.g. 'FY 2026-27'); a tradebook path without a year is the
+ * general one.
+ */
+export const BROKER_WHERE = {
+  Zerodha: {
+    holdings: () => 'Console → Portfolio → Holdings → Download (.xlsx)',
+    pnl: (fy: string) => `Console → Reports → Tax P&L → ${fy} → Download (.xlsx)`,
+    tradebook: (fy?: string) => `Console → Reports → Tradebook → segment Equity${fy ? ` → ${fy}` : ''}`,
+    fundTradebook: (fy: string) => `Console → Reports → Tradebook → segment MF → ${fy}`,
+  },
+  'Angel One': {
+    holdings: () => 'Open "Your Holding Details" with its password, save a copy as .xlsx, import the copy.',
+    pnl: (fy: string) => `Reports → Tax P&L → ${fy} → download Excel (PDF also works)`,
+    tradebook: (fy?: string) => `Reports → Trade history (Excel)${fy ? ` → ${fy}` : ', one per tax year'}`,
+  },
+  'Mutual funds': {
+    cas: () => 'MF Central, CAMS or KFintech: the detailed statement from your first purchase to today. It comes by email as a PDF.',
+    casPassword: () => 'Use the password you chose when you asked for the statement.',
+  },
+  Other: {
+    holdings: () => "Your broker's holdings export, or the NSDL / CDSL CAS.",
+    pnl: () => "Your broker's Tax P&L for this year: Excel or CSV is best, PDF also works.",
+    tradebook: () => "Your broker's trade history, one per tax year",
+  },
+} as const;
+
+/** One file in the "Where's the file?" switcher, in the order to fetch them. */
+export interface WhereStep { title: string; where: string; password?: string }
+
+/** The files to fetch from one broker, first the one that is enough for a first plan. `fy` is this tax year. */
+export function whereSteps(broker: Broker, fy: string): WhereStep[] {
+  switch (broker) {
+    case 'Zerodha': {
+      const w = BROKER_WHERE.Zerodha;
+      return [{ title: 'Holdings file', where: w.holdings() }, { title: `Tax P&L, ${fy}`, where: w.pnl(fy) }, { title: 'Tradebooks', where: `${w.tradebook()}, one per tax year` }];
+    }
+    case 'Angel One': {
+      const w = BROKER_WHERE['Angel One'];
+      return [{ title: 'Holdings file', where: w.holdings() }, { title: `Tax P&L, ${fy}`, where: w.pnl(fy) }, { title: 'Trade history', where: w.tradebook() }];
+    }
+    case 'Mutual funds': {
+      const w = BROKER_WHERE['Mutual funds'];
+      return [{ title: 'Mutual fund statement (CAS)', where: w.cas(), password: w.casPassword() }];
+    }
+    case 'Other': {
+      const w = BROKER_WHERE.Other;
+      return [{ title: 'Holdings file', where: w.holdings() }, { title: `Tax P&L, ${fy}`, where: w.pnl() }, { title: 'Trade history', where: w.tradebook() }];
+    }
+  }
+}
+
 /** The tax year a date falls in: '2025-06-01' → 'FY 2025-26'. */
 export const fyOf = (d: ISODate): string => {
   const y = fyStart(d);
@@ -224,16 +277,16 @@ function zerodhaSteps(c: Ctx): Draft[] {
 
   // 1. Holdings file.
   steps.push({
-    kind: 'holdings', status: file ? 'done' : 'open', title: 'Holdings file', where: 'Console → Portfolio → Holdings → Download (.xlsx)',
+    kind: 'holdings', status: file ? 'done' : 'open', title: 'Holdings file', where: BROKER_WHERE.Zerodha.holdings(),
     unlocks: "What's held today, long-term units and average cost: enough for a first plan.",
     ...(file ? { doneLine: holdingsLine(fam, 'Zerodha', file.asOf, file.positions), asOf: file.asOf } : {}),
   });
 
   // 2. Tax P&L for this tax year.
-  steps.push(pnlStep(c, `Console → Reports → Tax P&L → ${rules.label} → Download (.xlsx)`, 'Zerodha'));
+  steps.push(pnlStep(c, BROKER_WHERE.Zerodha.pnl(rules.label), 'Zerodha'));
 
   // 3. Tradebooks.
-  steps.push(...tradebookSteps(c, 'Tradebook', (fy) => `Console → Reports → Tradebook → segment Equity${fy ? ` → ${fy}` : ''}`));
+  steps.push(...tradebookSteps(c, 'Tradebook', BROKER_WHERE.Zerodha.tradebook));
 
   // 4. Fund tradebooks (Coin), while funds in the account are undated. Years between the oldest and newest fund
   // tradebook are in (a year with no trades is possible). The undated units were bought after the newest or before the
@@ -250,7 +303,7 @@ function zerodhaSteps(c: Ctx): Draft[] {
     for (const year of years) {
       const fy = fyFromStart(year);
       steps.push({
-        kind: 'fund_tradebook', status: 'open', title: `Fund tradebook (Coin), ${fy}`, fy, where: `Console → Reports → Tradebook → segment MF → ${fy}`,
+        kind: 'fund_tradebook', status: 'open', title: `Fund tradebook (Coin), ${fy}`, fy, where: BROKER_WHERE.Zerodha.fundTradebook(fy),
         unlocks: years.length === 1 ? `Dates ${plural(n, 'fund')} (${inr(v)}) so they can get moves.` : `Could date up to ${plural(n, 'fund')} (${inr(v)}) so they can get moves.`,
       });
     }
@@ -281,7 +334,7 @@ function angelSteps(c: Ctx): Draft[] {
   const oldFunds = positionsOf(c).filter((p) => p.source === ANGEL_FUNDS);
   // The deciding file dates the shares; a file of funds only (Angel's fund statement) has none, so its own date counts.
   const asOf = file?.asOf ?? newestAsOf(held);
-  const where = 'Open "Your Holding Details" with its password, save a copy as .xlsx, import the copy.';
+  const where = BROKER_WHERE['Angel One'].holdings();
   const unlocks = "What's held today, long-term units and average cost: enough for a first plan.";
   const holdings: Draft = asOf
     ? { kind: 'holdings', status: 'done', title: 'Holdings file', where, unlocks, asOf, doneLine: holdingsLine(fam, 'Angel One', asOf, [...(file?.positions ?? []), ...held.filter((p) => isFund(p.isin))]) }
@@ -290,10 +343,10 @@ function angelSteps(c: Ctx): Draft[] {
       ? { kind: 'holdings', status: 'open', refresh: true, title: 'Holdings file: add again', where, doneLine: 'Funds read',
           unlocks: "Its shares are read now too: add the file again so the plan sees what's held today.", ...(newestAsOf(oldFunds) ? { asOf: newestAsOf(oldFunds)! } : {}) }
       : { kind: 'holdings', status: 'open', title: 'Holdings file', where, unlocks };
-  const tradeWhere = (fy?: string) => `Reports → Trade history (Excel)${fy ? ` → ${fy}` : ', one per tax year'}`;
+  const tradeWhere = BROKER_WHERE['Angel One'].tradebook;
   return [
     holdings,
-    pnlStep(c, `Reports → Tax P&L → ${fam.rules.label} → download Excel (PDF also works)`, 'Angel One'),
+    pnlStep(c, BROKER_WHERE['Angel One'].pnl(fam.rules.label), 'Angel One'),
     // With a holdings file, its short-term rest asks for the tax years that can date it, as for Zerodha.
     ...(file ? tradebookSteps(c, 'Trade history', tradeWhere) : [historySuggestion(c, tradeWhere())]),
   ];
@@ -304,11 +357,11 @@ function otherSteps(c: Ctx): Draft[] {
   const asOf = newestAsOf(held);
   return [
     {
-      kind: 'holdings', status: held.length ? 'done' : 'open', title: 'Holdings file', where: "Your broker's holdings export, or the NSDL / CDSL CAS.",
+      kind: 'holdings', status: held.length ? 'done' : 'open', title: 'Holdings file', where: BROKER_WHERE.Other.holdings(),
       unlocks: "What's held today, so the plan can check your trade history against it.",
       ...(held.length ? { doneLine: asOf ? `Holdings · as on ${dateLabel(asOf)}` : 'Holdings read', ...(asOf ? { asOf } : {}) } : {}),
     },
-    historySuggestion(c, "Your broker's trade history, one per tax year"),
+    historySuggestion(c, BROKER_WHERE.Other.tradebook()),
   ];
 }
 
@@ -319,9 +372,9 @@ function fundSteps(c: Ctx): Draft[] {
   const funds = new Set(casTxns.map((t) => t.isin)).size;
   return [{
     kind: 'cas', status: imported ? 'done' : 'open', title: 'Mutual fund statement (CAS)',
-    where: 'MF Central, CAMS or KFintech: the detailed statement from your first purchase to today. It comes by email as a PDF.',
+    where: BROKER_WHERE['Mutual funds'].cas(),
     unlocks: 'Every fund purchase with its date, so your funds can get moves.',
-    password: 'Use the password you chose when you asked for the statement.',
+    password: BROKER_WHERE['Mutual funds'].casPassword(),
     ...(imported ? { doneLine: `Fund statement · ${plural(funds, 'fund')}, ${plural(casTxns.length, 'transaction')}`, ...(asOf ? { asOf } : {}) } : {}),
   }];
 }
@@ -406,9 +459,11 @@ export interface MemberGuide {
   memberId: string; name: string;
   /** Nothing imported: show the first-step card (Zerodha, Angel One and other brokers' instructions). */
   first: boolean;
+  /** "Nothing to import" answered and no account yet: the member counts as done. */
+  nothing: boolean;
   accounts: AccountGuide[];
   usable: { usable: Paise; total: Paise }; pct: number | null;
-  /** Every step is done, can't be read yet or a suggestion, no account's old data waits on a file it must have, and no undated funds wait on a CAS. */
+  /** "Nothing to import" answered with no account, or: every step is done, can't be read yet or a suggestion, no account's old data waits on a file it must have, and no undated funds wait on a CAS. */
   done: boolean;
   /** Room kept spare on moves sized from average cost, per account: only when done and the member's total is ₹4,000 or more. */
   cushion: Array<{ account: string; broker: Broker; fy: string | null; rupees: Paise }>;
@@ -483,6 +538,8 @@ export function memberGuide(state: GuideState, fam: FamilyView, memberId: string
   const accounts = refs.filter((a) => a.broker !== 'Mutual funds').map((a) => accountGuide(state, fam, memberId, a, today));
   if (folios.length) accounts.push(sectionGuide(state, fam, memberId, MUTUAL_FUNDS, folios.map((a) => a.key), today));
   const first = accounts.length === 0;
+  // Worked out on every compute: once the member has an account, the answer is ignored (nothing rewrites the store).
+  const nothing = first && state.members.find((m) => m.id === memberId)?.noFiles === true;
   const gaps = planGaps(fam, state.positions, state.brokerSummaries, state.imports).filter((g) => g.memberId === memberId);
   // A member with only holdings rows (Angel One funds, a Groww export) has no lots, so `planGaps` reads them as
   // "nothing imported"; their shares and funds still have no buy dates.
@@ -506,12 +563,12 @@ export function memberGuide(state: GuideState, fam: FamilyView, memberId: string
   // don't: their trade history may be complete (an IPO allotment or bonus has no trade), so it never blocks (design §3).
   // Old data blocks done unless its only refresh is a suggestion (a trade-history download that may hold no trades).
   const staleBlocks = (a: AccountGuide) => a.stale && !a.steps.some((st) => st.refresh && st.status === 'suggestion');
-  const done = !first && accounts.every((a) => !staleBlocks(a) && a.steps.every((st) => st.status !== 'next' && st.status !== 'later'))
+  const done = nothing || !first && accounts.every((a) => !staleBlocks(a) && a.steps.every((st) => st.status !== 'next' && st.status !== 'later'))
     && !otherGaps.some((g) => g.key === 'funds_no_dates');
 
   const usable = usableShare(fam, memberId);
   return {
-    memberId, name, first, accounts, usable, pct: pct(usable), done,
+    memberId, name, first, nothing, accounts, usable, pct: pct(usable), done,
     cushion: done ? cushionOf(fam, memberId, refs) : [],
     otherGaps,
   };
@@ -542,6 +599,16 @@ export function familyGuide(state: GuideState, fam: FamilyView, today: ISODate):
   return { members, pct: pct(sum) };
 }
 
+/**
+ * The toast once every member is done (a "Nothing to import" answer counts), or null while one isn't. `files` is how
+ * many files the family has added.
+ */
+export function everythingWeNeed(g: FamilyGuide, files: number): string | null {
+  if (g.members.length === 0 || !g.members.every((m) => m.done)) return null;
+  const read = files === 0 ? '' : files === 1 ? '1 file read. ' : `All ${files} files read. `;
+  return `${read}That's everything we need.`;
+}
+
 export interface FamilyRow { holdings: string; pnl: string; tradebooks: string; usable: string }
 
 /** One cell: of the steps of these kinds across accounts, the word for the one that needs the most. */
@@ -561,7 +628,7 @@ const open = (st: GuideStep) => st.status === 'next' || st.status === 'later';
 
 /** The family table's words for one member: next > refresh > optional > done. */
 export function familyRow(g: MemberGuide): FamilyRow {
-  const holdings = g.first ? 'Start' : cell(g, ['holdings', 'cas'], (a, st) => {
+  const holdings = g.nothing ? '✓ Nothing to import' : g.first ? 'Start' : cell(g, ['holdings', 'cas'], (a, st) => {
     if (st.refresh) return [2, 'Refresh'];
     if (open(st)) return [3, 'Next'];
     if (st.status === 'suggestion') return [1, 'Optional'];

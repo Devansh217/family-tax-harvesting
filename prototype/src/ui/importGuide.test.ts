@@ -4,7 +4,8 @@ import { FY_2026_27 } from '../engine/rules';
 import { QTY_SCALE, type Member } from '../engine/types';
 import type { BrokerSummary, ParseResult } from '../parsers';
 import { applyImport, emptyState, removeImport, type AppState } from '../store';
-import { accountGuide, brokerOf, evidenceDate, familyGuide, familyRow, fileNotes, fyOf, guideSummary, memberAccounts, memberGuide, pct, readLine, successDiff, UNCHANGED, usableShare } from './importGuide';
+import { accountGuide, BROKER_WHERE, brokerOf, everythingWeNeed, evidenceDate, familyGuide, familyRow, fileNotes, fyOf, guideSummary, memberAccounts, memberGuide, pct, readLine, successDiff, UNCHANGED, usableShare, whereSteps } from './importGuide';
+import { setNoFiles } from '../store';
 
 const ASOF = '2026-11-24';
 const asha: Member = { id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [] };
@@ -886,5 +887,63 @@ describe('success', () => {
     const g = summary(s);
     const m = fam(s).members.find((x) => x.member.id === 'a')!;
     expect(g).toMatchObject({ room: m.roomAfterPlan, bookedLt: 0, bookedSt: 0, undatedShares: 0, undatedFunds: 1, stepsDone: ['a|zerodha:holdings'] });
+  });
+});
+
+describe('"Nothing to import" and everything we need', () => {
+  const g = (s: AppState, m = 'r') => memberGuide(s, fam(s), m, ASOF);
+  const zFile = add('a', 'holdings.xlsx', zHoldings('2026-11-20', [['INE1', 10, 10, 100, 150]]), 'Zerodha');
+
+  it('a member with nothing to import counts as done, and the family table says so', () => {
+    const before = g(family());
+    expect(before).toMatchObject({ first: true, nothing: false, done: false });
+    const r = g(setNoFiles(family(), 'r', true));
+    expect(r).toMatchObject({ first: true, nothing: true, done: true, accounts: [] });
+    expect(familyRow(r)).toEqual({ holdings: '✓ Nothing to import', pnl: '—', tradebooks: '—', usable: '—' });
+  });
+
+  it('once the member has an account, the answer is ignored and their steps decide', () => {
+    const s = setNoFiles(family(add('r', 'holdings.xlsx', zHoldings('2026-11-20', [['INE1', 10, 10, 100, 150]]), 'Zerodha')), 'r', true);
+    const r = g(s);
+    expect(r).toMatchObject({ first: false, nothing: false, done: false });
+    expect(r.accounts[0]!.steps[0]!.status).toBe('done');
+  });
+
+  it('says "everything we need" only when every member is done, counting the files read', () => {
+    const pnl = add('a', 'pnl.xlsx', zPnl('2026-04-01', '2027-03-31'), 'Zerodha');
+    const tb = add('a', 'tb.csv', tradebook([['INE1', '2025-01-10', 'buy', 10, 100]]), 'Zerodha');
+    const s = family(zFile, pnl, tb);
+    const fg = (x: AppState) => familyGuide(x, fam(x), ASOF);
+    expect(g(s, 'a').done).toBe(true);
+    // Ravi has neither a file nor an answer yet.
+    expect(everythingWeNeed(fg(s), s.imports.length)).toBeNull();
+    const all = setNoFiles(s, 'r', true);
+    expect(everythingWeNeed(fg(all), all.imports.length)).toBe("All 3 files read. That's everything we need.");
+    expect(everythingWeNeed(fg(all), 1)).toBe("1 file read. That's everything we need.");
+    // Nobody has files: nothing was read, but the answer is still complete.
+    const none = setNoFiles(setNoFiles(family(), 'a', true), 'r', true);
+    expect(everythingWeNeed(fg(none), 0)).toBe("That's everything we need.");
+    expect(everythingWeNeed({ members: [], pct: null }, 0)).toBeNull();
+  });
+});
+
+describe("where's the file", () => {
+  it('one map gives the guide its paths, some by tax year', () => {
+    expect(BROKER_WHERE.Zerodha.holdings()).toBe('Console → Portfolio → Holdings → Download (.xlsx)');
+    expect(BROKER_WHERE.Zerodha.pnl('FY 2026-27')).toBe('Console → Reports → Tax P&L → FY 2026-27 → Download (.xlsx)');
+    expect(BROKER_WHERE.Zerodha.tradebook('FY 2025-26')).toBe('Console → Reports → Tradebook → segment Equity → FY 2025-26');
+    expect(BROKER_WHERE.Zerodha.tradebook()).toBe('Console → Reports → Tradebook → segment Equity');
+    expect(BROKER_WHERE['Angel One'].tradebook()).toBe('Reports → Trade history (Excel), one per tax year');
+  });
+
+  it('every broker in the switcher has numbered files, the first being enough for a first plan', () => {
+    for (const b of ['Zerodha', 'Angel One', 'Mutual funds', 'Other'] as const) {
+      const steps = whereSteps(b, 'FY 2026-27');
+      expect(steps.length).toBeGreaterThan(0);
+      for (const st of steps) { expect(st.title).not.toBe(''); expect(st.where).not.toBe(''); }
+    }
+    expect(whereSteps('Zerodha', 'FY 2026-27').map((st) => st.title)).toEqual(['Holdings file', 'Tax P&L, FY 2026-27', 'Tradebooks']);
+    expect(whereSteps('Zerodha', 'FY 2026-27')[1]!.where).toBe(BROKER_WHERE.Zerodha.pnl('FY 2026-27'));
+    expect(whereSteps('Mutual funds', 'FY 2026-27')[0]).toMatchObject({ title: 'Mutual fund statement (CAS)', password: 'Use the password you chose when you asked for the statement.' });
   });
 });

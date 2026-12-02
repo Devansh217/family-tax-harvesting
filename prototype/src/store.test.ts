@@ -3,7 +3,7 @@ import { computeFamily } from './engine/family';
 import { FY_2026_27 } from './engine/rules';
 import { parseTablePreview, previewTable, readHoldings, type ParseResult } from './parsers';
 import { sampleState } from './sample';
-import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, removeMember, RESTORE_ALERTS_NOTE, setTermAnswer, type AppState } from './store';
+import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, removeMember, RESTORE_ALERTS_NOTE, setNoFiles, setTermAnswer, type AppState } from './store';
 import { ageOn } from './engine/dates';
 import { QTY_SCALE } from './engine/types';
 import { unitMismatches } from './ui/units';
@@ -213,6 +213,29 @@ describe('migrating saved families', () => {
     expect(s.members[0]!.type).toBe('person');
     expect('otherIncome' in s.members[0]!).toBe(false);
     expect(normalizeState(oldState({ otherIncome: rs(3_00_000) }))!.members[0]!.income).toEqual([{ kind: 'other', amount: rs(3_00_000), from: 'manual' }]);
+  });
+
+  it('keeps "Nothing to import" only as true, and old families load without it', () => {
+    // Saved before the answer existed: no key at all, before or after.
+    expect('noFiles' in normalizeState(oldState({}))!.members[0]!).toBe(false);
+    expect(normalizeState(oldState({ noFiles: true }))!.members[0]!.noFiles).toBe(true);
+    // A backup or account copy is untrusted: anything but true is dropped.
+    for (const bad of ['yes', 1, false, null, {}]) {
+      expect('noFiles' in normalizeState(oldState({ noFiles: bad }))!.members[0]!).toBe(false);
+    }
+    expect(parseBackup(JSON.stringify(oldState({ noFiles: 'true' })))!.members[0]!.noFiles).toBeUndefined();
+  });
+
+  it('"Nothing to import" is set and cleared for one member', () => {
+    const s = oldState({}, {}, [
+      { id: 'a', name: 'A', relation: 'self', age: 40, regime: 'new' },
+      { id: 'b', name: 'B', relation: 'parent', age: 66, regime: 'new' },
+    ]);
+    const on = setNoFiles(s, 'b', true);
+    expect(on.members.map((m) => m.noFiles)).toEqual([undefined, true]);
+    const off = setNoFiles(on, 'b', false);
+    expect('noFiles' in off.members[1]!).toBe(false);
+    expect(off.members[0]).toBe(s.members[0]);
   });
 
   it('keeps unknown income unknown', () => {
