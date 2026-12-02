@@ -198,10 +198,25 @@ export function normalIncomeOf(m: Member, r: TaxRules, asOf: ISODate): Paise | n
 /** Slab rate for a known income, or null when income is unknown. */
 export function slabRate(member: Member, r: TaxRules): number | null {
   const income = incomeTotal(member);
-  if (income == null) return null;
+  return income == null ? null : bandFor(income, member, r).rate;
+}
+
+/** The band an income lands in: the first whose top end holds it, else the open top band. Never "No other income". */
+export function bandFor(income: Paise, member: Pick<Member, 'regime' | 'age'>, r: TaxRules): IncomeBand {
   const bands = incomeBands(member, r).slice(1);
-  for (const b of bands.slice(0, -1)) if (income <= b.assumed) return b.rate;
-  return bands.at(-1)!.rate;
+  return bands.slice(0, -1).find((b) => income <= b.assumed) ?? bands.at(-1)!;
+}
+
+/**
+ * A slab answer carried to the other regime: the band holding the old band's top end, so the rate is never lower than
+ * the income could pay. The open top band (or a label not in the list) goes to the open top band.
+ */
+export function bandInRegime(label: string, from: Pick<Member, 'regime' | 'age'>, to: Member['regime'], r: TaxRules): IncomeBand {
+  const fromBands = incomeBands(from, r).slice(1);
+  const toMember = { ...from, regime: to };
+  const i = fromBands.findIndex((b) => b.label === label);
+  if (i < 0 || i === fromBands.length - 1) return incomeBands(toMember, r).at(-1)!;
+  return bandFor(fromBands[i]!.assumed, toMember, r);
 }
 
 export const rebateEligible = (m: Pick<Member, 'type' | 'resident'>) => m.type !== 'huf' && m.resident !== false;

@@ -377,14 +377,13 @@ for (const size of SIZES) {
         await page.getByRole('link', { name: 'Finish family setup' }).click();
         await expect(h1(page, 'Family setup')).toBeVisible();
         await page.getByRole('button', { name: 'Next' }).click();
-        // "Not sure" says what it means.
-        await expect(page.getByText(/Until you add it, we assume the top tax slab/).first()).toBeVisible();
-        await page.getByRole('group', { name: "How to give Asha's income" }).getByRole('button', { name: 'No income' }).click();
+        await page.getByRole('group', { name: /give Asha.s income/ }).getByRole('button', { name: 'No income' }).click();
         await page.getByRole('button', { name: 'Next' }).click();
         // The last step says what is still missing before Done.
         await expect(page.getByText("Still to add so the tax figures are right: Ravi's income.")).toBeVisible();
         await page.getByRole('button', { name: 'Back' }).click();
-        await page.getByRole('group', { name: "How to give Ravi's income" }).getByRole('button', { name: 'Tax slab' }).click();
+        await page.getByRole('group', { name: /give Ravi.s income/ }).getByRole('button', { name: 'Tax slab' }).click();
+        await page.getByRole('combobox', { name: 'Tax slab' }).selectOption('₹8–12 L (10%)');
         await page.getByRole('button', { name: 'Next' }).click();
         await expect(page.getByText(/Still to add/)).toHaveCount(0);
         await page.getByRole('button', { name: 'Done' }).click();
@@ -394,6 +393,58 @@ for (const size of SIZES) {
         await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
         await expect(page.getByText('Asha', { exact: false }).first()).toBeVisible();
         await expect(page.getByRole('link', { name: 'Finish family setup' })).toHaveCount(0);
+      });
+
+      test('income is a pick-one question: nothing pressed until answered, and a regime change keeps the slab safe (#137)', async ({ page }) => {
+        // A made-up member as onboarding leaves her: no income answer yet.
+        await restore(page, {
+          version: 1, isSample: false, ackGuidance: true,
+          members: [{ id: 'a', name: 'Asha', relation: 'self', age: 40, dob: '1986-04-10', regime: 'new' }],
+          securities: [], txns: [], positions: [], done: {},
+        });
+        await open(page, 'setup');
+        await page.getByRole('button', { name: 'Next' }).click();
+        const choice = page.getByRole('group', { name: 'How would you like to give Asha’s income? Pick one.' });
+        await expect(choice).toBeVisible();
+        for (const name of ['Amounts', 'Tax slab', 'No income', 'Not sure']) await expect(choice.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
+
+        // "Not sure" is pressed and says what it means, but still counts as not answered.
+        await choice.getByRole('button', { name: 'Not sure' }).click();
+        await expect(choice.getByRole('button', { name: 'Not sure' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByText(/^Until you add it, we assume the top tax slab/)).toBeVisible();
+        // "Tax slab" assumes nothing until a slab is picked: the setup banner still names her.
+        await choice.getByRole('button', { name: 'Tax slab' }).click();
+        await expect(page.getByText('Pick the slab Asha’s other income falls in.', { exact: false })).toBeVisible();
+        const slab = page.getByRole('combobox', { name: 'Tax slab' });
+        await expect(slab).toHaveValue('');
+        await page.getByRole('button', { name: 'Next' }).click();
+        await expect(page.getByText("Still to add so the tax figures are right: Asha's income.")).toBeVisible();
+        await page.getByRole('button', { name: 'Back' }).click();
+        await choice.getByRole('button', { name: 'Tax slab' }).click();
+        await slab.selectOption('₹8–12 L (10%)');
+
+        // New to old: ₹12 L sits in the old regime's top slab. Back to new: "Above ₹10 L" could be any amount, so the top.
+        const regime = page.getByRole('combobox', { name: 'Tax regime' });
+        await regime.selectOption('old');
+        await expect(slab).toHaveValue('Above ₹10 L (30%)');
+        await expect(page.getByText('We moved the slab to the matching one in the old regime, Above ₹10 L (30%). Please check it.')).toBeVisible();
+        await regime.selectOption('new');
+        await expect(slab).toHaveValue('Above ₹24 L (30%)');
+        await slab.selectOption('₹20–24 L (25%)');
+        await expect(page.getByText(/We moved the slab/)).toHaveCount(0);
+
+        // Amounts: the slab rate the plan uses (slabRate, on the amounts before deductions; #140).
+        await choice.getByRole('button', { name: 'Amounts' }).click();
+        const amount = page.getByRole('textbox', { name: 'Per year (₹)' });
+        await amount.fill('1275000');
+        await expect(page.getByText('The plan uses the 15% slab rate for Asha’s income.')).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath('income-amounts.png'), fullPage: true });
+        // Another answer sets the amounts aside; Amounts brings them back.
+        await choice.getByRole('button', { name: 'No income' }).click();
+        await choice.getByRole('button', { name: 'Amounts' }).click();
+        await expect(page.getByText('The plan uses the 15% slab rate for Asha’s income.')).toBeVisible();
+        await page.getByRole('button', { name: 'Next' }).click();
+        await expect(page.getByText(/Still to add/)).toHaveCount(0);
       });
 
       test('a regular fund with a guessed buy date shows the switch card with the tax both ways (#82)', async ({ page }) => {
