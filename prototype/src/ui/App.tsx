@@ -1,6 +1,6 @@
 import { importOrReload } from './staleDeploy';
 import { importMemberOf } from './plan';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LazyMotion, MotionConfig, m, useIsPresent } from 'motion/react';
 import { daysBetween, todayISO } from '../engine/dates';
 import { computeFamily } from '../engine/family';
@@ -85,10 +85,15 @@ function ScreenTransition({ route, children }: { route: string; children: ReactN
  * One routed screen. While it fades out it is inert and hidden from screen readers, so a tap or a screen reader never
  * lands on the old screen's buttons (switching members on Import showed two "Nothing to import" buttons, #124).
  */
-function Screen({ route, still, children }: { route: string; still: boolean; children: ReactNode }) {
+const Screen = forwardRef<HTMLDivElement, { route: string; still: boolean; children: ReactNode }>(function Screen(
+  { route, still, children },
+  ref,
+) {
+  // popLayout measures the leaving screen through this ref, so it must reach the m.div.
   const leaving = !useIsPresent();
   return (
     <m.div
+      ref={ref}
       data-screen={route}
       // React 18 drops a boolean `inert`; an empty string sets the attribute.
       {...(leaving ? { inert: '', 'aria-hidden': true } : {})}
@@ -99,7 +104,7 @@ function Screen({ route, still, children }: { route: string; still: boolean; chi
       <Suspense fallback={<DelayedFallback />}>{children}</Suspense>
     </m.div>
   );
-}
+});
 
 /** After a route change (never on first load), moves focus to the new screen's h1 once it has rendered. */
 function useFocusOnRoute(route: string) {
