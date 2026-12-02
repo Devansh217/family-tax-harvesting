@@ -85,6 +85,11 @@ describe('parsePdfStatement', () => {
     expect(r).toMatchObject({ format: 'Unrecognised PDF', txns: [], warnings: [PDF_NOT_RELIABLE] });
   });
 
+  it('a sold-lots PDF whose tables hold no lots is still turned away with the Excel or CSV advice', () => {
+    const r = parsePdfStatement(lines, page([]));
+    expect(r).toMatchObject({ format: 'Unrecognised PDF', txns: [], warnings: [PDF_NOT_RELIABLE] });
+  });
+
   it('a PDF with neither a CAS nor a sold-lots table is unrecognised as before', () => {
     const r = parsePdfStatement(['Some letter'], [[w('Some letter', 20, 700)]]);
     expect(r.format).toBe('Unrecognised PDF');

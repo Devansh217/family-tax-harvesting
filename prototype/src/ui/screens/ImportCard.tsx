@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { m } from 'motion/react';
 import {
   detectKind, FIELD_LABELS, fieldsFor, parseTablePreview,
   type Field, type Mapping, type ParseResult, type TablePreview,
 } from '../../parsers';
 import { guessAccount } from '../../store';
 import { dateLabel, inr, units } from '../format';
+import { readLine } from '../importGuide';
+import { buzz, DUR, EASE, fade, useInstant } from '../motion';
 
 /** A file being read or added. `notes` are the wrong-file notes (`fileNotes`) once it has been added. */
 export type Item =
@@ -28,6 +31,23 @@ export function resultOf(item: Item): ParseResult | null {
 const columnsLabel = (k: ReturnType<typeof detectKind>) =>
   k === 'pnl' ? 'sold lots, from a Tax P&L' : k === 'trades' ? 'trade history' : k === 'holdings' ? 'holdings' : 'not recognised';
 
+/**
+ * The drawn fern tick a card gets once its file is added: it pops 0.6 → 1.1 → 1 and its stroke draws in, with one
+ * buzz. Under reduced motion it is simply there.
+ */
+function FernTick() {
+  const still = useInstant();
+  useEffect(() => { buzz(); }, []);
+  return (
+    <m.svg className="fern-tick" viewBox="0 0 24 24" width={22} height={22} aria-hidden="true"
+      initial={still ? false : { scale: 0.6 }} animate={{ scale: still ? 1 : [0.6, 1.1, 1] }} transition={still ? fade(0, true) : { duration: DUR.tick, ease: EASE }}>
+      <circle cx="12" cy="12" r="12" />
+      <m.path d="M6.5 12.5l3.7 3.7 7.3-8" fill="none" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"
+        initial={still ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={fade(DUR.draw, still)} />
+    </m.svg>
+  );
+}
+
 /** One file's card: password unlock, column mapping, preview, account label, "Also import its exits", Add, and its notes. */
 export function ItemCard({ item, memberName, onChange, onAdd, onPassword, onDismiss, hasTradebook }: {
   item: Item; memberName: string; onChange: (i: Item) => void; onAdd: (account: string, checkOnly: boolean) => void; onPassword: (pw: string) => void; onDismiss: () => void;
@@ -44,9 +64,11 @@ export function ItemCard({ item, memberName, onChange, onAdd, onPassword, onDism
   const added = (item.status === 'pdf' || item.status === 'table' || item.status === 'statement') && item.added;
 
   return (
-    <article className="sheet pad stack" aria-label={item.name}>
+    // A read error shakes the card once (CSS, never under reduced motion); its words stay as they were.
+    <article className={`sheet pad stack ${item.status === 'error' ? 'shake' : ''}`} aria-label={item.name}>
       <div className="row-between" style={{ alignItems: 'center' }}>
         <span className="row" style={{ gap: 8, minWidth: 0 }}>
+          {added && <FernTick />}
           <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
           {r && <span className="chip">{r.format.split(' · ')[0]}</span>}
           {added && <span className="chip room">Added</span>}
@@ -54,10 +76,24 @@ export function ItemCard({ item, memberName, onChange, onAdd, onPassword, onDism
         <button className="btn sm ghost" type="button" onClick={onDismiss}>Close</button>
       </div>
 
-      {item.status === 'reading' && <p className="small muted">Reading…</p>}
+      {added && r && (
+        <p className="small read-line">
+          <span>{readLine(r)}</span>
+          <span className="chip member">{memberName}</span>
+        </p>
+      )}
+
+      {item.status === 'reading' && (
+        <>
+          <p className="small muted">Reading…</p>
+          {/* No real progress to report while a file is read: an indeterminate bar, never a timed fake. */}
+          <div className="fill-bar indeterminate" aria-hidden="true"><span /></div>
+        </>
+      )}
       {item.status === 'error' && <p className="small bad">{item.error}</p>}
       {item.status === 'password' && (
-        <form className="row wrap" onSubmit={(e) => { e.preventDefault(); onPassword(pw); }}>
+        // A wrong password shakes the form each time it comes back (it remounts after every try).
+        <form className={`row wrap ${item.wrong ? 'shake' : ''}`} onSubmit={(e) => { e.preventDefault(); onPassword(pw); }}>
           <label className="field grow" style={{ minWidth: 200 }}>
             {item.wrong ? 'That password did not work. Try again' : 'This PDF is locked. Password'}
             <input type="password" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />

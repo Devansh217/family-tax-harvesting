@@ -68,6 +68,6 @@ export function parsePdfStatement(lines: string[], words: PdfWord[][]): ParseRes
   if (cas.format !== 'Unrecognised PDF') return cas;
   const read = readSoldLots([{ sheet: 'pdf', rows: pdfRows(words) }]);
   if (read.confidence === 'high') return read.result;
-  if (read.confidence === 'medium') return { ...cas, warnings: [PDF_NOT_RELIABLE] };
+  if (read.confidence === 'medium' || read.salesTables) return { ...cas, warnings: [PDF_NOT_RELIABLE] };
   return cas;
 }

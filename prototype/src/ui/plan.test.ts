@@ -114,6 +114,14 @@ describe('what the plan is missing', () => {
     const empty = computeFamily({ members: [m('d')], securities: [], txns: [] }, '2026-11-22', FY_2026_27);
     expect(planGaps(empty, [])).toMatchObject([{ memberId: 'd', key: 'no_holdings' }]);
   });
+
+  it('says nothing for a member answered "Nothing to import", until a file is added for them', () => {
+    const none = computeFamily({ members: [{ ...m('d'), noFiles: true }], securities: [], txns: [] }, '2026-11-22', FY_2026_27);
+    expect(planGaps(none, [])).toEqual([]);
+    // A file for them after all: the answer is ignored and the gaps are worked out as usual.
+    const held = [{ memberId: 'd', isin: 'INE009A01021', qty: 10, source: 'Broker holdings', account: 'Groww' }];
+    expect(planGaps(none, held as never).some((g) => g.key === 'no_holdings')).toBe(true);
+  });
 });
 
 describe('import links for one member', () => {

@@ -21,6 +21,13 @@ describe('fund tax type from the AMFI category', () => {
     expect(classifyFund('Exchange Traded Funds (ETFs) - Equity ETF', 'Nippon Nifty BeES')).toEqual({ taxType: 'equity', listed: true, returnClass: 'equity' });
   });
 
+  it('#93: "us" is a whole word, so a fund house ending in "-us" is not read as overseas', () => {
+    expect(classifyFund('Other Scheme - Index Funds', 'Taurus Nifty 50 Index Fund')).toEqual({ taxType: 'equity', listed: false, returnClass: 'equity' });
+    // "US" as its own word still keeps an index fund out of domestic equity, wherever it sits in the name.
+    expect(classifyFund('Other Scheme - Index Funds', 'X Nifty US Index Fund').taxType).not.toBe('equity');
+    expect(classifyFund('Other Scheme - Index Funds', 'X Nifty Index Fund - US').taxType).not.toBe('equity');
+  });
+
   it('debt, overseas and equity headings in both of AMFI’s naming styles', () => {
     expect(classifyFund('Debt Scheme - Liquid Fund', 'X')).toEqual({ taxType: 'slab', listed: false, returnClass: 'debt' });
     expect(classifyFund('Income/Debt Oriented Schemes - Liquid Fund', 'X').taxType).toBe('slab');

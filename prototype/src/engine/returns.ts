@@ -14,7 +14,7 @@ export const RETURN_MIX: Record<Exclude<ReturnClass, 'ppf'>, Partial<Record<Asse
 };
 
 /** Assumed average yearly return before tax: the mix's real return grown by the scenario's inflation. PPF uses its notified rate. */
-export function nominalReturn(c: ReturnClass, s: Scenario = 'base', r: TaxRules): number {
+export function nominalReturn(c: ReturnClass, r: TaxRules, s: Scenario = 'base'): number {
   if (c === 'ppf') return r.smallSavings.ppf;
   const real = Object.entries(RETURN_MIX[c]).reduce((a, [k, w]) => a + REAL_RETURN[s][k as AssetClass] * (w ?? 0), 0);
   return (1 + real) * (1 + CPI[s]) - 1;
