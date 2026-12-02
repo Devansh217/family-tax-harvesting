@@ -14,6 +14,7 @@ import { useRef } from 'react';
 import { showsOnboarding } from '../onboarding';
 import { Onboarding, onboardingSkipped } from './Onboarding';
 import { Figure } from '../Figure';
+import { addsUp, approxIn, planView } from '../plan';
 
 export function SampleBanner() {
   const { state, update, go, toast } = useApp();
@@ -45,7 +46,9 @@ export function Home({ days }: { days: number }) {
   // Moves on old data are left out of the figures, as on the Plan headline.
   const open = notDone.filter((m) => !isMarked(m));
   const leftOut = notDone.length - open.length;
-  const openGain = open.reduce((a, m) => a + (m.kind === 'harvest_gain' || m.kind === 'gift' ? m.gain : 0), 0);
+  // The same figure as the Plan headline (#108): counted moves only, done or not.
+  const view = planView(fam, state.recommendations);
+  const aboutGain = approxIn(addsUp(view));
   const openLater = open.filter(isLaterBenefit).reduce((a, m) => a + m.saving, 0);
   const openNow = open.filter((m) => !isLaterBenefit(m)).reduce((a, m) => a + m.saving, 0);
   const uncertain = fam.totals.uncertainLots;
@@ -90,11 +93,11 @@ export function Home({ days }: { days: number }) {
             <p className="small muted">Plus <strong className="fig good">{inr(totals.bonusFree)}</strong> of unused basic exemption that low-income members can set against gains.</p>
           )}
           <div className="row-between" style={{ alignItems: 'center', paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-            <span className="small muted">Moves still to do make this much of your gains tax-free</span>
-            <Figure className="chip room" style={{ fontSize: 15, padding: '4px 12px' }} value={openGain} say={`Moves still to do now make ${inr(openGain)} of gains tax-free`}>{inr(openGain)}</Figure>
+            <span className="small muted">Your family can make this much of its gains tax-free this season, estimated</span>
+            <Figure className="chip room" style={{ fontSize: 15, padding: '4px 12px' }} value={view.gainTotal} say={`Your family can make ${aboutGain ? 'about ' : ''}${inr(view.gainTotal)} of gains tax-free this season, estimated`}>{aboutGain ? 'about ' : ''}{inr(view.gainTotal)}</Figure>
           </div>
           <p className="tiny muted" style={{ marginTop: -8 }}>
-            That avoids up to {inr(openLater)} of tax later, when you sell, in a year your gains would pass {inr(fam.rules.ltcgExemption)}.
+            Moves still to do avoid up to {inr(openLater)} of tax later, when you sell, in a year your gains would pass {inr(fam.rules.ltcgExemption)}.
             {openNow > 0 && <> Plus {inr(openNow)} less tax this year from losses and waiting.</>}
           </p>
           {leftOut > 0 && (
