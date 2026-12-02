@@ -2,6 +2,8 @@ import type { ISODate, Member, Paise } from '../engine/types';
 import type { TaxRules } from '../engine/rules';
 import type { AppState } from '../store';
 import { uid } from '../store';
+import { useRef } from 'react';
+import { useApp } from './app-context';
 import { consentLabel } from './screens/memberFields';
 
 // "Start with you, then add your family": the first screen of a real family that has only "You" and no files.
@@ -16,6 +18,28 @@ export function showsOnboarding(state: AppState, asOf: ISODate): boolean {
   const me = state.members.find((m) => m.relation === 'self');
   if (!me) return false;
   return state.members.length === 1 || whatIsMissing(state.members, me.id, asOf) !== null;
+}
+
+// "Just me for now" hides onboarding until the next reload; nothing is saved for it.
+let skipped = false;
+/** "Just me for now": Home stops showing onboarding for the rest of this page's life. */
+export const skipOnboarding = () => { skipped = true; };
+
+/**
+ * Whether Home shows onboarding, given the ref one mount of Home keeps. Once shown, it stays while people are added
+ * (the family then has more than "You"), until Continue (leaving Home), "Just me for now", the sample family or a first
+ * file. A family with no one yet always gets it. `useOnboarding()` is this with the ref.
+ */
+export function onboardingOnHome(started: { current: boolean }, state: AppState, asOf: ISODate): boolean {
+  if (showsOnboarding(state, asOf)) started.current = true;
+  return state.members.length === 0 || (started.current && !skipped && !state.isSample && state.imports.length === 0);
+}
+
+/** The one place that decides whether Home shows onboarding (see onboardingOnHome). */
+export function useOnboarding(): boolean {
+  const { state, asOf } = useApp();
+  const started = useRef(false);
+  return onboardingOnHome(started, state, asOf);
 }
 
 export type ChipKind = 'spouse' | 'mom' | 'dad' | 'sibling' | 'huf';
