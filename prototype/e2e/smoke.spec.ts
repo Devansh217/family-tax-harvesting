@@ -587,8 +587,10 @@ for (const size of SIZES) {
         // The file's card says what was read and whose file it is.
         await expect(first.getByText(/^Tradebook · 2 trades, /)).toBeVisible();
         await expect(first.locator('.chip.member')).toHaveText(name);
-        await expect(page.getByRole('status').filter({ hasText: /Read: .*trades/ })).toBeVisible();
+        // The card's line is the one people see; the page-level "Read: …" is only announced (#124).
         await expect(addedRegion).toContainText(/Read: .*trades/);
+        await expect(addedRegion.getByText(/^Read: .*trades/)).toHaveClass(/\bsr-only\b/);
+        await expect(page.locator('p:not(.sr-only)').filter({ hasText: /^Read: / })).toHaveCount(0);
         const second = await addFile('tradebook-b.csv');
         await expect(second.getByText(/^Same as tradebook-a.csv you added on /)).toBeVisible();
         await expect(second.getByRole('status', { name: 'Notes on this file' })).toContainText(/^Same as tradebook-a.csv/);
@@ -661,6 +663,28 @@ for (const size of SIZES) {
         await expect(where.getByText('Console → Portfolio → Holdings → Download (.xlsx)')).toHaveCount(0);
         await expect(where.getByText('Files are read on this device and never uploaded.')).toBeVisible();
         await expectNoSideScroll(page);
+      });
+
+      test('switching members: the leaving checklist cannot be reached while it fades out', async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        await page.evaluate(() => { location.hash = 'import-g'; });
+        await expect(page.getByRole('heading', { level: 2, name: 'Gita', exact: true })).toBeVisible();
+        await expect(page.locator('[data-screen]')).toHaveCount(1);
+        const caught = page.waitForFunction(() => {
+          const screens = [...document.querySelectorAll<HTMLElement>('[data-screen]')];
+          if (screens.length < 2) return null;
+          return screens.map((s) => ({ gita: !!s.textContent?.includes('Nothing to import for Gita'), inert: s.inert, hidden: s.getAttribute('aria-hidden') }));
+        }, null, { polling: 'raf', timeout: 3000 });
+        await page.getByRole('navigation', { name: 'Members' }).getByRole('link', { name: 'Hari' }).click();
+        const screens = await (await caught).jsonValue();
+        // During the 120 ms fade, Gita's old checklist is inert and hidden from screen readers; Hari's is not.
+        expect(screens).toEqual(expect.arrayContaining([
+          { gita: true, inert: true, hidden: 'true' },
+          { gita: false, inert: false, hidden: null },
+        ]));
+        await expect(page.getByRole('button', { name: /^Nothing to import for / })).toHaveCount(1);
+        await expect(page.getByRole('heading', { level: 2, name: 'Hari', exact: true })).toBeVisible();
       });
 
       test('"Nothing to import" counts as done: the toast, See the plan, and a second tap undoes it', async ({ page }) => {

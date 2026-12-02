@@ -366,11 +366,11 @@ function SuccessCard({ s }: { s: Success }) {
       {s.unchanged ? (
         <>
           <p className="fig">{UNCHANGED}</p>
-          <p className="small">Read: {s.read}</p>
+          <p className="sr-only">Read: {s.read}</p>
         </>
       ) : (
         <>
-          <p className="small">Read: {s.read}</p>
+          <p className="sr-only">Read: {s.read}</p>
           <ul className="success-list">{s.changes.map((c) => <li key={c}>{c}</li>)}</ul>
           {bar && <div className="fill-bar" aria-hidden="true"><span style={{ width: `${width}%` }} /></div>}
         </>

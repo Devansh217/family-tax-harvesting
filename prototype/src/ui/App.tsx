@@ -1,7 +1,7 @@
 import { importOrReload } from './staleDeploy';
 import { importMemberOf } from './plan';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LazyMotion, MotionConfig, m } from 'motion/react';
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LazyMotion, MotionConfig, m, useIsPresent } from 'motion/react';
 import { daysBetween, todayISO } from '../engine/dates';
 import { computeFamily } from '../engine/family';
 import { autoLink } from '../engine/links';
@@ -75,19 +75,36 @@ function ScreenTransition({ route, children }: { route: string; children: ReactN
   return (
     <div className="screens">
       <Presence mode="popLayout" initial={false}>
-        <m.div
-          key={route}
-          data-screen={route}
-          initial={still ? false : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0, transition: fade(DUR.in, still) }}
-          exit={{ opacity: 0, transition: fade(DUR.out, still) }}
-        >
-          <Suspense fallback={<DelayedFallback />}>{children}</Suspense>
-        </m.div>
+        <Screen key={route} route={route} still={still}>{children}</Screen>
       </Presence>
     </div>
   );
 }
+
+/**
+ * One routed screen. While it fades out it is inert and hidden from screen readers, so a tap or a screen reader never
+ * lands on the old screen's buttons (switching members on Import showed two "Nothing to import" buttons, #124).
+ */
+const Screen = forwardRef<HTMLDivElement, { route: string; still: boolean; children: ReactNode }>(function Screen(
+  { route, still, children },
+  ref,
+) {
+  // popLayout measures the leaving screen through this ref, so it must reach the m.div.
+  const leaving = !useIsPresent();
+  return (
+    <m.div
+      ref={ref}
+      data-screen={route}
+      // React 18 drops a boolean `inert`; an empty string sets the attribute.
+      {...(leaving ? { inert: '', 'aria-hidden': true } : {})}
+      initial={still ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0, transition: fade(DUR.in, still) }}
+      exit={{ opacity: 0, transition: fade(DUR.out, still) }}
+    >
+      <Suspense fallback={<DelayedFallback />}>{children}</Suspense>
+    </m.div>
+  );
+});
 
 /** After a route change (never on first load), moves focus to the new screen's h1 once it has rendered. */
 function useFocusOnRoute(route: string) {
