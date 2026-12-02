@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { m } from 'motion/react';
 import { addMonths } from '../../engine/dates';
 import { parsePdfStatement, PdfPasswordError, previewTable, type ParseResult } from '../../parsers';
-import { removeImport, type AppState, type ImportOptions } from '../../store';
+import { removeImport, setNoFiles, type AppState, type ImportOptions } from '../../store';
 import { importAndDetect } from '../importFlow';
 import { useApp } from '../app-context';
 import { dateLabel, inr, possessive } from '../format';
 import {
-  familyGuide, familyRow, fileNotes, guideSummary, memberGuide, readLine, successDiff, UNCHANGED,
-  type AccountGuide, type GuideStep, type GuideSummary, type Success,
+  everythingWeNeed, familyGuide, familyRow, fileNotes, guideSummary, readLine, successDiff, UNCHANGED, whereSteps,
+  type AccountGuide, type Broker, type FamilyGuide, type GuideStep, type GuideSummary, type Success,
 } from '../importGuide';
+import { DUR, fade, instant, Presence, SPRING, useInstant } from '../motion';
 import { Icon, Svg } from '../parts';
 import { importHref } from '../plan';
 import { isPdf, readPdf as readPdfFile, readSpreadsheet } from '../readers';
@@ -45,10 +47,39 @@ export function Import({ memberId }: { memberId?: string } = {}) {
 const whose = (name: string) => (possessive(name) === 'Your' ? 'your' : possessive(name));
 
 const STOP = 'Stop here, show my plan';
+const PRIVACY = 'Files are read on this device and never uploaded.';
+
+/**
+ * The family's "That's everything we need." while every member is done (a "Nothing to import" answer counts), else
+ * null. Shows the toast once each time it turns true while this screen is open: never on simply opening the screen.
+ */
+function useEverythingWeNeed(guide: FamilyGuide, files: number): string | null {
+  const { toast } = useApp();
+  const msg = everythingWeNeed(guide, files);
+  const was = useRef(msg != null);
+  useEffect(() => {
+    if (msg != null && !was.current) toast(msg);
+    was.current = msg != null;
+  }, [msg, toast]);
+  return msg;
+}
+
+/** "See the plan" once everything is in; until then the button to stop and look anyway. */
+function ToPlan({ done }: { done: boolean }) {
+  const { go } = useApp();
+  if (!done) return <div><button className="btn primary" type="button" onClick={() => go('plan')}>{STOP}</button></div>;
+  return (
+    <div className="row wrap" style={{ alignItems: 'center' }}>
+      <button className="btn primary" type="button" onClick={() => go('plan')}>See the plan</button>
+      <span className="good small">That&rsquo;s everything we need.</span>
+    </div>
+  );
+}
 
 function FamilyTable() {
   const { state, update, toast, go, asOf, fam } = useApp();
   const guide = useMemo(() => familyGuide(state, fam, asOf), [state, fam, asOf]);
+  const everything = useEverythingWeNeed(guide, state.imports.length);
   const open = (id: string) => go(importHref(id).slice(1));
 
   return (
@@ -92,7 +123,7 @@ function FamilyTable() {
       </div>
       <div className="stack">
         {guide.pct != null && <p>Moves use <Figure value={guide.pct} say={`Moves now use ${guide.pct}% of the family's holdings`}><strong className="fig">{guide.pct}%</strong></Figure> of the family's holdings by value</p>}
-        <div><button className="btn primary" type="button" onClick={() => go('plan')}>{STOP}</button></div>
+        <ToPlan done={everything != null} />
       </div>
 
       <section className="stack" aria-labelledby="all-files-h">
@@ -147,9 +178,12 @@ const accountTitle = (a: Pick<AccountGuide, 'broker' | 'label'>) => {
 };
 
 function MemberChecklist({ memberId }: { memberId: string }) {
-  const { state, update, toast, go, asOf, fam } = useApp();
-  const member = state.members.find((m) => m.id === memberId)!;
-  const g = useMemo(() => memberGuide(state, fam, memberId, asOf), [state, fam, memberId, asOf]);
+  const { state, update, toast, asOf, fam } = useApp();
+  const member = state.members.find((x) => x.id === memberId)!;
+  const guide = useMemo(() => familyGuide(state, fam, asOf), [state, fam, asOf]);
+  const g = guide.members.find((x) => x.memberId === memberId)!;
+  const everything = useEverythingWeNeed(guide, state.imports.length);
+  const still = useInstant();
   const [items, setItems] = useState<Item[]>([]);
   const [paste, setPaste] = useState('');
   const [opening, setOpening] = useState(true);
@@ -226,6 +260,15 @@ function MemberChecklist({ memberId }: { memberId: string }) {
         <h1>Import statements</h1>
         <a className="link-action small" href="#import" style={{ alignSelf: 'flex-start' }}>← Family</a>
       </div>
+      {guide.members.length > 1 && (
+        <nav className="pills" aria-label="Members">
+          {guide.members.map((x) => (
+            <a key={x.memberId} href={importHref(x.memberId)} className={`btn sm ${x.memberId === memberId ? 'primary' : ''}`} aria-current={x.memberId === memberId ? 'page' : undefined}>
+              {x.done && <span aria-hidden="true">✓</span>}{x.name}{x.done && <span className="sr-only"> (done)</span>}
+            </a>
+          ))}
+        </nav>
+      )}
       <h2 className="member-h">{member.name}</h2>
 
       {/* Mounted empty, so screen readers announce the card when it lands in it. */}
@@ -233,12 +276,25 @@ function MemberChecklist({ memberId }: { memberId: string }) {
 
       {items.length > 0 && (
         <section className="stack" aria-label="Files">
-          {items.map((it) => <ItemCard key={it.id} item={it} memberName={member.name} onChange={(n) => set(it.id, n)} onAdd={(acct, checkOnly) => add(it, acct, checkOnly)}
-            hasTradebook={hasTradebook} onPassword={(pw) => { if (it.status === 'password') { set(it.id, { id: it.id, name: it.name, file: it.file, status: 'reading' }); void readPdf(it.id, it.file, pw); } }} onDismiss={() => setItems((xs) => xs.filter((x) => x.id !== it.id))} />)}
+          <Presence initial={false}>
+            {items.map((it) => (
+              // One card per file: it arrives rising 12 px from 98%, and fades out when closed.
+              <m.div key={it.id} initial={still ? false : { opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, transition: fade(DUR.out, still) }} transition={fade(DUR.card, still)}>
+                <ItemCard item={it} memberName={member.name} onChange={(n) => set(it.id, n)} onAdd={(acct, checkOnly) => add(it, acct, checkOnly)}
+                  hasTradebook={hasTradebook} onPassword={(pw) => { if (it.status === 'password') { set(it.id, { id: it.id, name: it.name, file: it.file, status: 'reading' }); void readPdf(it.id, it.file, pw); } }} onDismiss={() => setItems((xs) => xs.filter((x) => x.id !== it.id))} />
+              </m.div>
+            ))}
+          </Presence>
         </section>
       )}
 
-      {g.first ? <FirstStep onFiles={addFiles} /> : g.accounts.map((a) => <AccountSection key={a.key} a={a} onFiles={addFiles} />)}
+      {g.first ? (
+        <>
+          <WhereIsTheFile onFiles={addFiles} fy={fam.rules.label} />
+          <NothingToImport name={member.name} on={g.nothing} onChange={(on) => update((s) => setNoFiles(s, memberId, on))} />
+        </>
+      ) : g.accounts.map((a) => <AccountSection key={a.key} a={a} onFiles={addFiles} />)}
 
       {/* Always somewhere to add a file, even with no step next: a second broker, a fund statement, a newer file. */}
       {!g.first && (
@@ -246,6 +302,7 @@ function MemberChecklist({ memberId }: { memberId: string }) {
           <h3 id="add-more-h">Add another file</h3>
           <p className="small muted">Another broker&rsquo;s file, a mutual fund statement or a newer download. Whichever step it fills ticks.</p>
           <DropZone onFiles={addFiles} compact />
+          <p className="tiny muted">{PRIVACY}</p>
         </section>
       )}
 
@@ -262,7 +319,7 @@ function MemberChecklist({ memberId }: { memberId: string }) {
 
       <div className="stack">
         {g.pct != null && <p>Moves use <Figure value={g.pct} say={`Moves now use ${g.pct}% of ${whose(member.name)} holdings`}><strong className="fig">{g.pct}%</strong></Figure> of {whose(member.name)} holdings by value</p>}
-        <div><button className="btn primary" type="button" onClick={() => go('plan')}>{STOP}</button></div>
+        <ToPlan done={everything != null} />
       </div>
 
       <details>
@@ -290,7 +347,6 @@ function MemberChecklist({ memberId }: { memberId: string }) {
       <section className="stack" aria-labelledby="member-files-h">
         <h2 id="member-files-h">Files for {member.name}</h2>
         <FileList imports={files} onRemove={(id) => { update((s) => removeImport(s, id)); toast('Import removed'); }} />
-        <p className="tiny muted">Files are read on this device and never uploaded.</p>
       </section>
     </>
   );
@@ -348,27 +404,64 @@ function DropZone({ onFiles, compact }: { onFiles: (files: FileList | File[]) =>
   );
 }
 
-function FirstStep({ onFiles }: { onFiles: (files: FileList | File[]) => void }) {
+const BROKERS: Array<{ broker: Broker; label: string }> = [
+  { broker: 'Zerodha', label: 'Zerodha' },
+  { broker: 'Angel One', label: 'Angel One' },
+  { broker: 'Mutual funds', label: 'Mutual funds' },
+  { broker: 'Other', label: 'Other broker' },
+];
+
+/**
+ * Before a member has an account: a broker switcher with the files to fetch, in order, from `BROKER_WHERE` (the same
+ * paths the checklist shows once an account exists), then the drop zone.
+ */
+function WhereIsTheFile({ onFiles, fy }: { onFiles: (files: FileList | File[]) => void; fy: string }) {
+  const still = useInstant();
+  const [broker, setBroker] = useState<Broker>('Zerodha');
   return (
-    <section className="sheet pad stack" aria-labelledby="first-h">
-      <h3 id="first-h">Start with the holdings file</h3>
-      <p className="small muted">What&rsquo;s held today. One file is enough for a first plan; the next steps follow from it.</p>
-      <div className="brokers">
-        <div className="stack" style={{ gap: 2 }}>
-          <strong>Zerodha</strong>
-          <span className="small muted">Console → Portfolio → Holdings → Download (.xlsx)</span>
-        </div>
-        <div className="stack" style={{ gap: 2 }}>
-          <strong>Angel One</strong>
-          <span className="small muted">Open &ldquo;Your Holding Details&rdquo; with its password, save a copy as .xlsx, import the copy. Its funds are read; shares come from Angel&rsquo;s trade history for now.</span>
-        </div>
-        <div className="stack" style={{ gap: 2 }}>
-          <strong>Other brokers</strong>
-          <span className="small muted">Your broker&rsquo;s holdings export, or the NSDL / CDSL CAS. Mutual funds: the detailed CAS from MF Central, CAMS or KFintech. A Tax P&amp;L reads too: Excel or CSV is best, PDF also works.</span>
-        </div>
+    <section className="sheet pad stack" aria-labelledby="where-h">
+      <h3 id="where-h">Where&rsquo;s the file?</h3>
+      <p className="small muted">One file is enough for a first plan: the first one listed. The others add detail.</p>
+      <div className="seg-ctl sliding" role="group" aria-label="Broker">
+        {BROKERS.map((b) => (
+          <button key={b.broker} type="button" aria-pressed={b.broker === broker} onClick={() => setBroker(b.broker)}>
+            {b.broker === broker && <m.span layoutId="where-pill" className="seg-pill" transition={still ? instant : SPRING.snappy} />}
+            <span className="seg-label">{b.label}</span>
+          </button>
+        ))}
       </div>
+      {/* Keyed by broker, so a switch reveals its steps one by one again. */}
+      <ol className="where-steps" key={broker}>
+        {whereSteps(broker, fy).map((st, i) => (
+          <m.li key={st.title} className="stack" initial={still ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={fade(DUR.in, still, i * DUR.step)}>
+            <strong>{st.title}</strong>
+            <span className="small">{st.where}</span>
+            {st.password && <span className="tiny muted">{st.password}</span>}
+          </m.li>
+        ))}
+      </ol>
       <DropZone onFiles={onFiles} />
+      <p className="tiny muted">{PRIVACY}</p>
     </section>
+  );
+}
+
+/** "Nothing to import for <name>": counts the member as done until a file is added for them. Tapping again clears it. */
+function NothingToImport({ name, on, onChange }: { name: string; on: boolean; onChange: (on: boolean) => void }) {
+  const forWhom = whose(name) === 'your' ? 'you' : name;
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div>
+        <button className={`btn ${on ? 'chosen' : ''}`} type="button" aria-pressed={on} onClick={() => onChange(!on)}>
+          {on && <span aria-hidden="true">✓</span>}Nothing to import for {forWhom}
+        </button>
+      </div>
+      <p className="small muted">
+        {on
+          ? 'Counted as done. Tap again if a file turns up.'
+          : `No shares or mutual funds in ${whose(name)} name? Say so, and the family plan won't wait for a file.`}
+      </p>
+    </div>
   );
 }
 
