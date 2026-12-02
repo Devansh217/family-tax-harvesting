@@ -3,7 +3,7 @@ import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { isBondLike } from '../engine/isin';
-import { dateLabel, possessive, twinName } from './format';
+import { dateLabel, inr, possessive, twinName } from './format';
 import { currentPnls, hasYearPnl, preBuybackPnls, type ImportLike } from './warnings';
 
 /** Days a move can be put on: from today to the last safe day, or to the end of the tax year when that is not known. */
@@ -39,11 +39,14 @@ function markedWhenDone(records: RecommendationRecord[]): Map<string, Move> {
   return out;
 }
 
-/** Why a done move on old data, or with room that may be smaller, is left out of the totals. */
-const notCountedNote = (m: Move) =>
-  m.oldData ? `Left out of the totals: it was based on data from ${dateLabel(m.oldData)}.`
-    : m.roomMayBeSmaller ? `Left out of the totals: gains booked since ${dateLabel(m.roomMayBeSmaller)} weren't counted, so the tax-free room may have been smaller.`
+/** Why a move on old data, or with room that may be smaller, is not counted ("it was based on data from …"). */
+export const flaggedReason = (m: Move) =>
+  m.oldData ? `it was based on data from ${dateLabel(m.oldData)}`
+    : m.roomMayBeSmaller ? `gains booked since ${dateLabel(m.roomMayBeSmaller)} weren't counted, so the tax-free room may have been smaller`
       : undefined;
+
+/** Why a done move on old data, or with room that may be smaller, is left out of the totals. */
+const notCountedNote = (m: Move) => { const why = flaggedReason(m); return why ? `Left out of the totals: ${why}.` : undefined; };
 
 /**
  * The Plan screen's lists and headline. Done moves (marked, or seen in a statement) leave the open lists for "Done this
@@ -60,6 +63,7 @@ export function planView(fam: Pick<FamilyView, 'moves' | 'rules'>, records: Reco
       counted: !d.move.noRoom && !was,
       label: was ? (d.detected ? 'Seen in your statement, not counted' : 'Done, not counted') : d.detected ? 'Done, seen in your statement' : 'Marked done',
       note: was ? notCountedNote(was) : undefined,
+      reason: was ? flaggedReason(was) : undefined,
     };
   });
   const doneIds = new Set(done.map((d) => d.move.id));
@@ -280,3 +284,71 @@ export function cushionNudge(move: Move, fam: Pick<FamilyView, 'tradebookFrom'>)
   const oldest = fam.tradebookFrom[`${memberId}|${normAccount(move.account)}`];
   return { fy: oldest ? yearBefore(oldest) : null, rupees };
 }
+
+// ---- The savings moment (#108): the Plan headline, basket, share line and Harvest done ----
+
+export type PlanView = ReturnType<typeof planView>;
+
+/**
+ * Harvest done: every move that can be done now is done, and there was at least one. A `switch_direct` not yet due
+ * is left out of both counts, so no one has to tick a switch they can't make yet. Not "basket full": loss and wait
+ * moves never fill the basket but still have to be ticked, and a flagged open move keeps it open.
+ */
+export function harvestDone(v: Pick<PlanView, 'open' | 'doneCount' | 'liveCount'>): boolean {
+  const notDue = v.open.filter((m) => m.kind === 'switch_direct' && m.when !== 'now' && !m.noRoom).length;
+  const live = v.liveCount - notDue;
+  return live > 0 && v.doneCount === live;
+}
+
+/** How full the Plan's basket is: gains made tax-free over gains that can be, 0 with nothing to fill. */
+export const basketLevel = (v: Pick<PlanView, 'gainDone' | 'gainTotal'>): number => (v.gainTotal > 0 ? Math.min(1, v.gainDone / v.gainTotal) : 0);
+
+/** One row of "How it adds up": a move with a tax-free gain, counted toward the headline or not (flagged). */
+export interface AddsUpRow { move: Move; gain: Paise; done: boolean; counted: boolean; reason?: string }
+
+/**
+ * "How it adds up": the moves behind the headline. Counted rows (done first) sum to `gainTotal`; flagged moves with
+ * a gain follow, not counted, with their reason. Wait and loss moves make no gain tax-free, so they are not rows.
+ */
+export function addsUp(v: Pick<PlanView, 'open' | 'done'>): AddsUpRow[] {
+  const rows: AddsUpRow[] = [];
+  const flagged: AddsUpRow[] = [];
+  for (const d of v.done) {
+    const gain = taxFreeGainOf(d.move);
+    if (gain <= 0 || d.move.noRoom) continue;
+    if (d.counted) rows.push({ move: d.move, gain, done: true, counted: true });
+    else flagged.push({ move: d.move, gain, done: true, counted: false, reason: d.reason });
+  }
+  for (const m of v.open) {
+    const gain = taxFreeGainOf(m);
+    if (gain <= 0 || m.noRoom) continue;
+    if (isMarked(m)) flagged.push({ move: m, gain, done: false, counted: false, reason: flaggedReason(m) });
+    else rows.push({ move: m, gain, done: false, counted: true });
+  }
+  return [...rows, ...flagged];
+}
+
+/** True when a move sized from an average cost (`approx`) counts toward the figure, which then reads "about". */
+export const approxIn = (rows: AddsUpRow[], doneOnly = false) => rows.some((r) => r.counted && (!doneOnly || r.done) && !!r.move.approx);
+
+/**
+ * The one line "Copy this to share" copies. "made" only for gains already made tax-free; before anything is done,
+ * "can be made". Always "estimated"; "About" too when an approximate-cost move counts. Null in the zero state.
+ */
+export function shareLine(v: PlanView): string | null {
+  const made = v.gainDone > 0;
+  const figure = made ? v.gainDone : v.gainTotal;
+  if (figure <= 0) return null;
+  const about = approxIn(addsUp(v), made);
+  return `${about ? 'About ' : ''}${inr(figure)} of family gains ${made ? 'made' : 'can be made'} tax-free this year (estimated, via Harvesting)`;
+}
+
+/** The toast after a tick. A flagged move gives its reason, and never promises it will count later (`markedWhenDone`). */
+export const doneToast = (m: Move): string => {
+  const why = isMarked(m) ? flaggedReason(m) : undefined;
+  return why ? `Marked done. Not counted: ${why}.` : 'Marked done.';
+};
+
+/** The toast when the last move that can be done now is ticked. */
+export const harvestDoneToast = (v: PlanView): string =>
+  `${approxIn(addsUp(v), true) ? 'About ' : ''}${inr(v.gainDone)} of gains made tax-free this season, estimated. See you next March.`;
