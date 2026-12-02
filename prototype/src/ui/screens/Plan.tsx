@@ -347,7 +347,7 @@ export function Plan() {
         <SavingsHeadline v={view} titleOf={(mv) => describe(mv, nameOf, () => 0).title} />
         <LastSafeDay />
         <CalendarButton />
-        {nowTotal > 0 && <p className="small"><strong className="fig">{inr(nowTotal)}</strong> cut from this year&rsquo;s tax, estimated{nowDone > 0 && <span className="muted"> · {inr(nowDone)} done</span>}</p>}
+        {nowTotal > 0 && <p className="small" data-testid="now-total">Moves can cut <strong className="fig">{inr(nowTotal)}</strong> from this year&rsquo;s tax, estimated{nowDone > 0 && <span className="muted"> · {inr(nowDone)} done</span>}</p>}
         {laterSaving > 0 && (
           <p className="small muted" style={{ maxWidth: '72ch' }}>
             Gains made tax-free stop being taxed later, when you sell. That is worth up to {inr(laterSaving)} after costs, but only in a year your gains would go past the {inr(fam.rules.ltcgExemption)} exemption.
