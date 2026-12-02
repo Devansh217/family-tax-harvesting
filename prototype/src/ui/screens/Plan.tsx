@@ -9,7 +9,7 @@ import { Placement, placementTitle } from './Placement';
 import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
 import { buildIcs } from '../calendar';
 import { brokerOf } from '../warnings';
-import { cushionNudge, datePickerBounds, dateVerb, importHref, planGaps, planView, type PlanGap } from '../plan';
+import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, exitLoadLine, importHref, planGaps, planView, type PlanGap } from '../plan';
 import { Figure } from '../Figure';
 
 export const movesNotDone = (moves: Move[], done: Record<string, boolean>) => moves.filter((m) => !done[m.id]);
@@ -122,6 +122,8 @@ export function MoveRow({ move }: { move: Move }) {
         </p>
         )}
         {move.noRoom && <p className="tiny" style={{ color: 'var(--time)' }}>{move.reasons[0]}</p>}
+        {!move.noRoom && directPlanLine(move) && <p className="tiny muted">{directPlanLine(move)}</p>}
+        {!move.noRoom && exitLoadLine(move) && <p className="tiny muted">{exitLoadLine(move)}</p>}
         {!move.noRoom && move.kind === 'harvest_loss' && move.closedScheme && <p className="tiny muted">This is a close-ended or interval scheme, so it can&rsquo;t be bought back once sold.</p>}
         {!move.noRoom && move.oldData && <p className="tiny" style={{ color: 'var(--time)' }}>{`Based on data from ${dateLabel(move.oldData)}. Check you still hold these before acting.`}</p>}
         {!move.noRoom && move.roomMayBeSmaller && <p className="tiny" style={{ color: 'var(--time)' }}>{`Gains booked since ${dateLabel(move.roomMayBeSmaller)} aren't counted, so the tax-free room may be smaller. Import this year's tax P&L before acting.`}</p>}
@@ -172,6 +174,7 @@ function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
                     : 'No tax on switching: these units are not at a gain'}
                   {' · '}saves about {inr(c.feeSavedPerYear)} a year in fees (estimate){c.toIsin ? '' : ' · find the direct plan at the fund house'}
                 </p>
+                {directPlanLine(c) && <p className="tiny muted">{directPlanLine(c)}</p>}
                 <p className="tiny" style={{ color: 'var(--time)' }}>Units held under a year may also pay an exit load, often 1%. Check it in your fund statement.</p>
                 <p className="tiny"><a href={importHref(c.memberId)}>Import the fund statement</a></p>
               </div>

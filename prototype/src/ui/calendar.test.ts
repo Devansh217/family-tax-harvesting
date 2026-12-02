@@ -55,6 +55,12 @@ describe('buildIcs', () => {
     const mk = (o: object) => unfold(buildIcs(input([{ ...gain, ...o } as Move])));
     expect(mk({ kind: 'switch_direct' })).toContain('Asha: sell the regular plan of Nifty 50 Index Fund. Open');
     expect(mk({ kind: 'switch_direct' })).toContain('Asha: buy the direct plan of Nifty 50 Index Fund.');
+    // With a direct twin (#76): its AMFI name and ISIN, so the family needn't find it at the fund house.
+    expect(mk({ kind: 'switch_direct', toIsin: 'INF000X01DG1', toName: 'Nifty 50 Index Fund - Direct Growth' }))
+      .toContain('Asha: buy the direct plan of Nifty 50 Index Fund: Nifty 50 Index Fund - Direct Growth\\, ISIN INF000X01DG1.');
+    expect(mk({ kind: 'switch_direct', toIsin: 'INF000X01DG1' })).toContain('Asha: buy the direct plan of Nifty 50 Index Fund: ISIN INF000X01DG1.');
+    // A current funds file gives both plans one scheme name: not repeated.
+    expect(mk({ kind: 'switch_direct', toIsin: 'INF000X01DG1', toName: 'NIFTY 50 Index Fund' })).toContain('Asha: buy the direct plan of Nifty 50 Index Fund: ISIN INF000X01DG1.');
     const g = mk({ kind: 'gift', fromId: 'a', toId: 'r' });
     expect(g).toContain('Asha: gift Nifty 50 Index Fund to Ravi. Ravi: sell it once it arrives. Open');
     expect(g).toContain('Ravi: buy back Nifty 50 Index Fund.');

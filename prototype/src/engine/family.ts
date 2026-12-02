@@ -174,11 +174,15 @@ export type Move =
     kind: 'harvest_loss'; memberId: string; loss: Paise; term: Term;
     /** A close-ended or interval scheme: it can't be bought back, so the move is a sale only, with no buy-back day. */
     closedScheme?: true;
+    /** An unlisted fund: it may charge an exit load, which the app can't work out, so the card says to check it (#115). */
+    exitLoadCheck?: true;
   })
   | (MoveBase & { kind: 'wait'; memberId: string; gain: Paise; until: ISODate; days: number })
   | (MoveBase & { kind: 'gift'; fromId: string; toId: string; gain: Paise })
   | (MoveBase & {
-    kind: 'switch_direct'; memberId: string; toIsin?: string; gain: Paise; tax: Paise; feeSavedPerYear: Paise;
+    kind: 'switch_direct'; memberId: string;
+    /** The direct twin's ISIN and its AMFI scheme name from funds.json, when one fund fits (#76). */
+    toIsin?: string; toName?: string; gain: Paise; tax: Paise; feeSavedPerYear: Paise;
     /** The part of `gain` booked inside the member's tax-free room: made tax-free, like a harvest. */
     taxFreeGain: Paise;
     when: 'now' | 'wait' | 'next_year'; until?: ISODate;
@@ -215,7 +219,7 @@ export const taxFreeGainOf = (m: Move): Paise =>
  * (dated lots keep their own term), after the tax-free room left. Never dated, never detected as done, never in the season's figures.
  */
 export interface UndatedSwitch {
-  memberId: string; isin: string; name: string; account: string; toIsin?: string;
+  memberId: string; isin: string; name: string; account: string; toIsin?: string; toName?: string;
   qty: Qty; value: Paise; gain: Paise; feeSavedPerYear: Paise; taxIfLongTerm: Paise; taxIfShortTerm: Paise;
   /** Some lot is at a gain (the net `gain` can be a loss while a dated lot still owes tax). */
   atGain: boolean;
@@ -604,15 +608,21 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
   // A listed fund (an ETF) has no direct plan to switch to, and a close-ended or interval scheme's direct plan cannot be
   // bought on any day, so neither is treated as regular.
+  /** The direct twin of a regular plan and its AMFI name, when the funds file has one fund that fits. */
+  const twinOf = (sec: Security): { toIsin?: string; toName?: string } => {
+    const toIsin = state.funds ? directTwin(sec, state.funds) : undefined;
+    const toName = toIsin ? state.funds?.[toIsin]?.n : undefined;
+    return { toIsin, ...(toName ? { toName } : {}) };
+  };
   const isRegular = (sec: Security) => sec.plan === 'regular' && !sec.listed && !isClosedScheme(sec) && !isElssFund(sec);
   const feeSaved = (sec: Security, value: Paise): Paise => Math.round((value * terGapFor(sec.category, sec.name)) / 100);
   const switchWaits = new Set<string>();
   // Switching sells and buys again, so ELSS (a fresh three-year lock) is left out; the caller has checked isRegular.
   const pushSwitch = (member: Member, sec: Security, account: string, qty: Qty, value: Paise, gain: Paise, tax: Paise, fee: Paise, taxAvoided: Paise, taxFreeGain: Paise, when: 'now' | 'wait' | 'next_year', until: ISODate | undefined, why: string[]) => {
-    const toIsin = state.funds ? directTwin(sec, state.funds) : undefined;
+    const { toIsin, toName } = twinOf(sec);
     if (when === 'wait') switchWaits.add(`${member.id}|${sec.isin}|${account}`);
     push({
-      kind: 'switch_direct', memberId: member.id, isin: sec.isin, name: sec.name, account, qty, value, gain, tax, feeSavedPerYear: fee, taxFreeGain, when, toIsin,
+      kind: 'switch_direct', memberId: member.id, isin: sec.isin, name: sec.name, account, qty, value, gain, tax, feeSavedPerYear: fee, taxFreeGain, when, toIsin, ...(toName ? { toName } : {}),
       ...(until ? { until } : {}), taxAvoided, costs: 0, saving: taxAvoided + fee,
       reasons: [
         `Moves to the direct plan of the same fund: saves about ${rupees(fee)} a year in fees (estimate)`,
@@ -837,11 +847,18 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           const value = valueOf(sec, qty);
           // A close-ended or interval scheme can't be bought back: the move is the sale alone.
           const closed = isClosedScheme(sec);
+          // An unlisted fund may charge an exit load (an interval fund in its redemption period, an open-ended one sold early). The
+          // app has no load schedules, so the cost leaves it out and the card says to check it (#115).
+          const exitLoad = !sec.listed;
           const costs = closed ? saleCost(value, rules) : roundTripCost(sec, value, rules);
           const taxAvoided = Math.round(saved);
           if (taxAvoided - costs >= MIN_NET_SAVING || isDated) {
             push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}),
-              reasons: [`Books a ${rupees(lossTotal)} loss against gains ${nameOf(v.member.id)} is already paying tax on this year`] });
+              ...(exitLoad ? { exitLoadCheck: true as const } : {}),
+              reasons: [
+                `Books a ${rupees(lossTotal)} loss against gains ${nameOf(v.member.id)} is already paying tax on this year`,
+                ...(exitLoad ? ['Check the exit load in your fund statement before selling'] : []),
+              ] });
           }
         }
       }
@@ -955,7 +972,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         undatedSwitches.push({
           memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, gain, feeSavedPerYear: fee,
           taxIfLongTerm: taxAs('lt'), taxIfShortTerm: taxAs('st'), atGain: rowsAs('lt').some((r) => r.gain > 0),
-          ...(state.funds && directTwin(sec, state.funds) ? { toIsin: directTwin(sec, state.funds) } : {}),
+          ...(() => { const t = twinOf(sec); return t.toIsin ? t : {}; })(),
         });
       }
     }

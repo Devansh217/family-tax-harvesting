@@ -69,7 +69,7 @@ describe('direct vs regular from the ISIN (B4)', () => {
     const securities = withFunds(s.securities, funds, {});
     expect(securities.find((x) => x.isin === 'INF000A01RG1')).toMatchObject({ plan: 'regular', taxType: 'equity' });
     const fam = computeFamily({ ...s, securities, funds: funds.funds }, '2026-11-29', R);
-    expect(fam.moves.find((m) => m.kind === 'switch_direct')).toMatchObject({ isin: 'INF000A01RG1', toIsin: 'INF000A01DG1' });
+    expect(fam.moves.find((m) => m.kind === 'switch_direct')).toMatchObject({ isin: 'INF000A01RG1', toIsin: 'INF000A01DG1', toName: 'Example Flexi Cap Fund' });
     // Without the funds file the plan is unknown, so no switch is suggested.
     expect(computeFamily(s, '2026-11-29', R).moves.some((m) => m.kind === 'switch_direct')).toBe(false);
   });
@@ -85,7 +85,7 @@ describe('direct vs regular from the ISIN (B4)', () => {
     it('gets no switch move, but a card with the fee saving and the tax both ways', () => {
       const fam = undated();
       expect(fam.moves.some((m) => m.kind === 'switch_direct')).toBe(false);
-      expect(fam.undatedSwitches).toEqual([expect.objectContaining({ memberId: 'a', isin: 'INF000A01RG1', toIsin: 'INF000A01DG1', qty: q(1000), value: rs(1_80_000), gain: rs(80_000) })]);
+      expect(fam.undatedSwitches).toEqual([expect.objectContaining({ memberId: 'a', isin: 'INF000A01RG1', toIsin: 'INF000A01DG1', toName: 'Example Flexi Cap Fund', qty: q(1000), value: rs(1_80_000), gain: rs(80_000) })]);
       const c = fam.undatedSwitches[0]!;
       expect(c.feeSavedPerYear).toBe(rs(1_800)); // 1% of ₹1.8 lakh
       expect(c.taxIfLongTerm).toBe(0); // inside the ₹1.25 lakh tax-free room

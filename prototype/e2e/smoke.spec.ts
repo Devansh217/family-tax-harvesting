@@ -393,6 +393,45 @@ for (const size of SIZES) {
         await expectNoSideScroll(page);
       });
 
+      test('a switch names the direct plan to buy; a loss on a fund, not a share, says to check the exit load (#76, #115)', async ({ page }) => {
+        // A made-up family: one member, a regular-plan fund with a direct twin in the funds file, short-term gains booked
+        // this year, and a fund and a share each at a short-term loss.
+        await page.route('**/prices/funds.json', (route) => route.fulfill({ json: { date: '2026-11-27', funds: {
+          INF0TESTR002: { n: 'Test Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund', p: 'r', o: 'growth' },
+          INF0TESTD002: { n: 'Test Flexi Cap Fund', c: 'Equity Scheme - Flexi Cap Fund', p: 'd', o: 'growth' },
+          INF0TESTL003: { n: 'Test Midcap Fund', c: 'Equity Scheme - Mid Cap Fund', p: 'd', o: 'growth' },
+        } } }));
+        const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as { members: unknown[] };
+        const t = (id: string, isin: string, date: string, side: 'buy' | 'sell', units: number, rupees: number) =>
+          ({ id, memberId: 'g', isin, date, side, qty: units * 10_000, amount: rupees * 100, source: 'Tradebook', account: '' });
+        await restore(page, {
+          ...base, members: [base.members[0]], confirmedSips: [],
+          securities: [
+            { isin: 'INF0TESTR002', name: 'Test Flexi Cap Fund - Regular Plan - Growth', taxType: 'equity', listed: false, price: 180_00 },
+            { isin: 'INF0TESTL003', name: 'Test Midcap Fund', taxType: 'equity', listed: false, price: 500_00 },
+            { isin: 'INE0TEST0001', name: 'Test Share A', taxType: 'equity', listed: true, price: 100_00 },
+            { isin: 'INE0TEST0002', name: 'Test Share B', taxType: 'equity', listed: true, price: 500_00 },
+          ],
+          txns: [
+            t('r1', 'INF0TESTR002', '2023-01-02', 'buy', 1000, 1_00_000),
+            t('a1', 'INE0TEST0001', '2026-05-04', 'buy', 1000, 50_000),
+            t('a2', 'INE0TEST0001', '2026-08-03', 'sell', 1000, 1_50_000),
+            t('l1', 'INF0TESTL003', '2026-06-01', 'buy', 100, 1_00_000),
+            t('b1', 'INE0TEST0002', '2026-06-01', 'buy', 100, 1_00_000),
+          ],
+        });
+        await open(page, 'plan');
+        const card = (title: RegExp) => page.locator('.move').filter({ has: page.locator('.move-title').filter({ hasText: title }) });
+        const sw = card(/^Switch .* of Test Flexi Cap Fund - Regular Plan - Growth to the direct plan$/);
+        await expect(sw.getByText('Direct plan to buy: Test Flexi Cap Fund · ISIN INF0TESTD002')).toBeVisible();
+        await expect(sw.getByText(/find the direct plan at the fund house/)).toHaveCount(0);
+        const exitLoad = 'Check the exit load in your fund statement before selling. Any exit load is not in the figures here.';
+        await expect(card(/^Sell .* of Test Midcap Fund at a loss$/).getByText(exitLoad)).toBeVisible();
+        await expect(card(/^Sell .* of Test Share B at a loss$/)).toBeVisible();
+        await expect(card(/^Sell .* of Test Share B at a loss$/).getByText(/exit load/)).toHaveCount(0);
+        await expectNoSideScroll(page);
+      });
+
       test('placement on the sample: shares for a share, a fund waits for its harvest, one clubbed name', async ({ page }) => {
         await open(page, 'plan');
         const section = placementSection(page);

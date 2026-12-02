@@ -1,9 +1,9 @@
-import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move } from '../engine/family';
+import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { isBondLike } from '../engine/isin';
-import { dateLabel, possessive } from './format';
+import { dateLabel, possessive, twinName } from './format';
 import { currentPnls, hasYearPnl, preBuybackPnls, type ImportLike } from './warnings';
 
 /** Days a move can be put on: from today to the last safe day, or to the end of the tax year when that is not known. */
@@ -77,6 +77,21 @@ export function planView(fam: Pick<FamilyView, 'moves' | 'rules'>, records: Reco
     doneCount: doneMoves.length, liveCount: doneMoves.length + open.filter((m) => !m.noRoom).length,
   };
 }
+
+/**
+ * The direct plan to buy on a switch (#76): the twin's ISIN, with its AMFI name when that differs from the held fund's
+ * (a current funds file gives both plans the same scheme name). Null without a twin: the card then says to find it at
+ * the fund house.
+ */
+export const directPlanLine = (m: Move | Pick<UndatedSwitch, 'name' | 'toIsin' | 'toName'>): string | null => {
+  if (!('toIsin' in m) || !m.toIsin) return null;
+  const name = twinName(m.name, m.toName);
+  return `Direct plan to buy: ${name ? `${name} · ` : ''}ISIN ${m.toIsin}`;
+};
+
+/** A loss sale on an unlisted fund may pay an exit load the app can't work out (#115). Listed shares never do. */
+export const exitLoadLine = (m: Move): string | null =>
+  m.kind === 'harvest_loss' && m.exitLoadCheck ? 'Check the exit load in your fund statement before selling. Any exit load is not in the figures here.' : null;
 
 /** Import with one member already picked: `#import-<memberId>`. */
 export const importHref = (memberId: string) => `#import-${memberId}`;
