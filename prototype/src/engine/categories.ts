@@ -25,7 +25,7 @@ const byName = (x: Classification): Classification => ({ ...x, byName: true });
 
 /** Index funds and ETFs that track Indian equity indices, by name; anything foreign, debt or commodity is excluded. */
 const DOMESTIC_EQUITY = /nifty|sensex|bse/i;
-const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|sdl|bond|psu|crisil|nasdaq|s&p|hang seng|us |global|international|liquid|money market|bharat bond/i;
+const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|sdl|bond|psu|crisil|nasdaq|s&p|hang seng|\bus\b|global|international|liquid|money market|bharat bond/i;
 const OVERSEAS = /\bus\b|u\.s\.|global|international|overseas|world|nasdaq|nyse|s&p 500|fang|japan|china|asia|europe|emerging|hang seng|taiwan/i;
 const domesticEquity = (name: string) => DOMESTIC_EQUITY.test(name) && !NOT_DOMESTIC_EQUITY.test(name);
 
