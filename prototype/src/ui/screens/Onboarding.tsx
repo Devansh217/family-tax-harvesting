@@ -7,14 +7,11 @@ import { useApp } from '../app-context';
 import { Figure } from '../Figure';
 import { inr, RELATIONS } from '../format';
 import { DUR, fade, Presence, SPRING, useInstant } from '../motion';
-import { CHIPS, chipMember, familyRoom, isHalfFilled, whatIsMissing, type ChipKind } from '../onboarding';
+import { CHIPS, chipMember, familyRoom, isHalfFilled, skipOnboarding, whatIsMissing, type ChipKind } from '../onboarding';
 import { Avatar } from '../parts';
 import { FirstRunNotice } from './About';
 import { PersonFields } from './memberFields';
 
-// "Just me for now" hides this screen until the next reload; nothing is saved for it.
-let skipped = false;
-export const onboardingSkipped = () => skipped;
 // How many Onboarding screens are mounted. StrictMode mounts twice in development, so a drop on unmount waits a
 // tick and only runs once none is left.
 let mounted = 0;
@@ -142,7 +139,7 @@ export function Onboarding() {
         {missing && <p className="small muted" role="status">{missing}</p>}
         {state.members.length > 1 && <button className="btn primary block" type="button" disabled={!!missing} onClick={() => go('import')}>Continue</button>}
         <div className="row wrap" style={{ justifyContent: 'center', gap: 8 }}>
-          <button className="btn ghost" type="button" onClick={() => { skipped = true; go('import'); }}>Just me for now</button>
+          <button className="btn ghost" type="button" onClick={() => { skipOnboarding(); go('import'); }}>Just me for now</button>
           <button className="btn" type="button" onClick={() => update(() => sampleState())}>
             {state.members.length > 1 ? 'Show the sample family instead (replaces these cards)' : 'Show the sample family'}
           </button>

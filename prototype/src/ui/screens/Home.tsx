@@ -10,9 +10,8 @@ import { isLaterBenefit, isMarked } from '../../engine/family';
 import { visibleGapCount } from '../warnings';
 import { isBondLike } from '../../engine/isin';
 import { rememberOrigin } from '../expand';
-import { useRef } from 'react';
-import { showsOnboarding } from '../onboarding';
-import { Onboarding, onboardingSkipped } from './Onboarding';
+import { useOnboarding } from '../onboarding';
+import { Onboarding } from './Onboarding';
 import { Figure } from '../Figure';
 import { addsUp, approxIn, planView } from '../plan';
 
@@ -31,14 +30,10 @@ export function SampleBanner() {
 
 export function Home({ days }: { days: number }) {
   const { state, fam, asOf, cloud, viewing } = useApp();
-  // Once shown, onboarding stays while people are added (the family then has more than "You"), until Continue,
-  // "Just me for now", the sample family or a first file.
-  const started = useRef(false);
-  if (showsOnboarding(state, asOf)) started.current = true;
-  const onboarding = started.current && !onboardingSkipped() && !state.isSample && state.imports.length === 0;
+  const onboarding = useOnboarding();
 
   if (viewing && state.members.length === 0) return <div className="sheet empty"><p>This family has no members yet.</p></div>;
-  if (!viewing && (state.members.length === 0 || onboarding)) return <Onboarding />;
+  if (!viewing && onboarding) return <Onboarding />;
 
   const { totals } = fam;
   const used = totals.limit - totals.freeRoom;
