@@ -241,6 +241,31 @@ describe('wait and loss moves', () => {
     expect(run({ name: 'Example Interval Fund - Quarterly Plan A', listed: false })).toMatchObject({ closedScheme: true });
   });
 
+  it('a loss on an unlisted fund says to check the exit load; a listed share\'s does not (#115)', () => {
+    const run = (loser: Partial<Security>) => computeFamily({
+      members: [person('a', 'self')],
+      securities: [
+        { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+        { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(500), ...loser },
+      ],
+      txns: [
+        buy('a', 'W', '2026-05-01', 1000, 50),
+        { id: 's1', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell', qty: q(1000), amount: rs(1_00_000), source: 't' },
+        buy('a', 'L', '2026-06-01', 100, 1000),
+      ],
+    }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    const share = run({});
+    expect(share).not.toHaveProperty('exitLoadCheck');
+    expect(share.reasons.join(' ')).not.toMatch(/exit load/);
+    const fund = run({ listed: false });
+    expect(fund).toMatchObject({ exitLoadCheck: true });
+    expect(fund.reasons.join(' ')).toMatch(/Check the exit load in your fund statement before selling/);
+    // The load is not worked out: the cost is the same as without the line.
+    expect(fund.costs).toBe(roundTripCost({ listed: false }, fund.value, R));
+    // An interval fund can charge one in its redemption window too.
+    expect(run({ listed: false, closedEnded: true })).toMatchObject({ exitLoadCheck: true, closedScheme: true });
+  });
+
   it('saleCost on a ₹50,000 sale is ₹67.74, worked by hand', () => {
     // STT 0.1%: ₹50.00. Exchange fee 0.00307% with 18% GST: ₹1.8113. DP charge: ₹15.93. Total ₹67.7413, rounds to ₹67.74.
     expect(saleCost(rs(50_000), R)).toBe(6_774);
@@ -478,10 +503,12 @@ describe('switch regular plans to direct', () => {
     const state = { members: [person('a', 'self')], securities, txns: [buy('a', 'INFREG', '2023-01-01', 1000, 100)] };
     const without = computeFamily(state, ASOF, R).moves.find((x) => x.kind === 'switch_direct')!;
     expect(without).toMatchObject({ toIsin: undefined });
+    expect(without).not.toHaveProperty('toName');
     expect(without.reasons.join(' ')).toMatch(/Find the direct plan of this fund at the fund house/);
     const withTwin = computeFamily({ ...state, funds: { INFDIRX: { n: 'Reg Fund - Direct Plan - Growth', c: 'Equity Scheme - Large Cap Fund' } } }, ASOF, R)
       .moves.find((x) => x.kind === 'switch_direct')!;
     expect(withTwin.toIsin).toBe('INFDIRX');
+    expect(withTwin.toName).toBe('Reg Fund - Direct Plan - Growth');
     expect(withTwin.reasons.join(' ')).toMatch(/Check the exit load in your fund statement before selling/);
   });
 

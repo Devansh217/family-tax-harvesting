@@ -49,3 +49,9 @@ export const possessive = (name: string) => (name.trim().toLowerCase() === 'you'
 
 /** Unsold long-term gain for the Room by member line; a net loss reads as a loss, not a negative gain. */
 export const ltLabel = (lt: Paise) => (lt < 0 ? ` · ${inrShort(-lt)} long-term loss (not yet booked)` : ` · ${inrShort(lt)} long-term gains`);
+
+/** The direct twin's AMFI name, or undefined when it is missing or just repeats the held fund's name (#76). */
+export const twinName = (held: string, twin: string | undefined): string | undefined => {
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return twin && norm(twin) !== norm(held) ? twin : undefined;
+};

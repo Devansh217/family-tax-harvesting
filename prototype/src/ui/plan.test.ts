@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { cushionNudge, datePickerBounds, dateVerb, importHref, importMemberOf, nameList, planGaps, planView, sleepOnIt } from './plan';
+import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, exitLoadLine, importHref, importMemberOf, nameList, planGaps, planView, sleepOnIt } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -288,5 +288,27 @@ describe('old-data marks (plan)', () => {
       memberId: 'a', href: '#import-a', action: 'Import',
       text: "Asha's tax-free room: gains booked since 31 Mar 2026 aren't counted. Import this year's tax P&L.",
     });
+  });
+});
+
+describe('switch and loss card lines (#76, #115)', () => {
+  const base = { id: 'm', isin: 'INF000X01RG1', name: 'Example Fund', account: '', qty: 1, value: 1, taxAvoided: 0, costs: 0, saving: 0, reasons: [] };
+  const sw = (o: object = {}) => ({ ...base, kind: 'switch_direct', memberId: 'a', gain: 0, tax: 0, feeSavedPerYear: 0, taxFreeGain: 0, when: 'now', ...o }) as Move;
+  const loss = (o: object = {}) => ({ ...base, kind: 'harvest_loss', memberId: 'a', loss: 1, term: 'st', ...o }) as Move;
+
+  it('a switch with a direct twin names it and gives its ISIN; without one, no line (the card says to find it at the fund house)', () => {
+    expect(directPlanLine(sw({ toIsin: 'INF000X01DG1', toName: 'Example Fund - Direct Plan - Growth' })))
+      .toBe('Direct plan to buy: Example Fund - Direct Plan - Growth · ISIN INF000X01DG1');
+    expect(directPlanLine(sw({ toIsin: 'INF000X01DG1' }))).toBe('Direct plan to buy: ISIN INF000X01DG1');
+    expect(directPlanLine(sw())).toBeNull();
+    expect(directPlanLine({ name: 'Example Fund - Regular Plan', toIsin: 'INF000X01DG1', toName: 'Example Fund - Direct Plan' })).toBe('Direct plan to buy: Example Fund - Direct Plan · ISIN INF000X01DG1');
+    // Same scheme name as the held fund (a current funds file): the ISIN alone.
+    expect(directPlanLine(sw({ toIsin: 'INF000X01DG1', toName: 'Example Fund' }))).toBe('Direct plan to buy: ISIN INF000X01DG1');
+  });
+
+  it('a loss on an unlisted fund says to check the exit load; a listed share\'s loss and other moves do not', () => {
+    expect(exitLoadLine(loss({ exitLoadCheck: true }))).toBe('Check the exit load in your fund statement before selling. Any exit load is not in the figures here.');
+    expect(exitLoadLine(loss())).toBeNull();
+    expect(exitLoadLine(sw())).toBeNull();
   });
 });
