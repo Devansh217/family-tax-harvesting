@@ -970,3 +970,64 @@ describe('old data marks', () => {
     expect(fam.oldRoom).toEqual([{ memberId: 'a', since: OLD }]);
   });
 });
+
+describe('small loss moves count together against the cutoff (#147)', () => {
+  const sec = (isin: string, price: number): Security => ({ isin, name: isin, taxType: 'equity', listed: true, price: rs(price) });
+  const sell = (isin: string, date: string, units: number, priceRs: number): Txn =>
+    ({ id: `s${++seq}`, memberId: 'a', isin, date, side: 'sell', qty: q(units), amount: rs(units * priceRs), source: 'test' });
+  // ₹`stGain` of short-term gain booked on W this year, and two losers bought at ₹1,000 now at ₹580: −₹420 a share.
+  const family = (stGain: number, losers: string[]) => computeFamily({
+    members: [person('a', 'self')],
+    securities: [sec('W', 100), ...losers.map((l) => sec(l, 580))],
+    txns: [
+      buy('a', 'W', '2026-05-01', stGain / 50, 50), sell('W', '2026-08-01', stGain / 50, 100),
+      ...losers.map((l) => buy('a', l, '2026-06-01', 10, 1000)),
+    ],
+  }, ASOF, R);
+  const losses = (fam: ReturnType<typeof computeFamily>) => fam.moves.filter((m) => m.kind === 'harvest_loss') as Array<Extract<ReturnType<typeof computeFamily>['moves'][number], { kind: 'harvest_loss' }>>;
+
+  it('keeps two losses that each fall under ₹1,000 net but clear it together', () => {
+    // ₹40,000 of short-term gain booked. A and B each book −₹4,200: 4,200 × 20% × 1.04 = ₹873.60 less tax, less a
+    // round trip on ₹5,800 (about ₹30), so about ₹845 net each: under the cutoff alone, about ₹1,690 together.
+    const l = losses(family(40_000, ['A', 'B']));
+    expect(l.map((m) => m.isin)).toEqual(['A', 'B']);
+    for (const m of l) {
+      expect(m).toMatchObject({ loss: rs(4_200), qty: q(10), value: rs(5_800), term: 'st', taxAvoided: 873_60 });
+      expect(m.costs).toBe(roundTripCost({ listed: true }, rs(5_800), R));
+      expect(m.saving).toBe(873_60 - m.costs);
+      expect(m.saving).toBeLessThan(rs(1_000));
+    }
+    expect(l.reduce((a, m) => a + m.saving, 0)).toBeGreaterThanOrEqual(rs(1_000));
+  });
+
+  it('still drops one small loss on its own', () => {
+    expect(losses(family(40_000, ['A']))).toHaveLength(0);
+  });
+
+  it('never offsets more gain than is booked: the second loss takes only what is left', () => {
+    // ₹6,000 booked. A offsets ₹4,200 (₹873.60 less tax). B has ₹1,800 left to offset: ceil(10 × 1,800 / 4,200) = 5 shares,
+    // ₹1,800 × 20.8% = ₹374.40 less tax. Together about ₹1,190 net after costs.
+    const l = losses(family(6_000, ['A', 'B']));
+    expect(l.map((m) => [m.isin, m.loss, m.qty, m.taxAvoided])).toEqual([['A', rs(4_200), q(10), 873_60], ['B', rs(1_800), q(5), 374_40]]);
+    expect(l.reduce((a, m) => a + m.loss, 0)).toBe(rs(6_000));
+    expect(l.reduce((a, m) => a + m.saving, 0)).toBeGreaterThanOrEqual(rs(1_000));
+  });
+
+  it('a loss that saves less than it costs is never carried by the others', () => {
+    // ₹9,400 booked. A and B offset ₹4,200 each. C (10 shares bought at ₹10,000, now ₹9,900) offsets the last ₹1,000:
+    // ₹208 less tax, but a round trip on ₹99,000 costs about ₹235, so C loses money and is left out. A and B still clear
+    // the cutoff together.
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('W', 100), sec('A', 580), sec('B', 580), sec('C', 9_900)],
+      txns: [
+        buy('a', 'W', '2026-05-01', 188, 50), sell('W', '2026-08-01', 188, 100),
+        buy('a', 'A', '2026-06-01', 10, 1000), buy('a', 'B', '2026-06-01', 10, 1000), buy('a', 'C', '2026-06-01', 10, 10_000),
+      ],
+    }, ASOF, R);
+    expect(roundTripCost({ listed: true }, rs(99_000), R)).toBeGreaterThan(rs(208));
+    const l = losses(fam);
+    expect(l.map((m) => m.isin)).toEqual(['A', 'B']);
+    expect(l.every((m) => m.saving > 0)).toBe(true);
+  });
+});
