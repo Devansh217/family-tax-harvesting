@@ -1030,4 +1030,57 @@ describe('small loss moves count together against the cutoff (#147)', () => {
     expect(l.map((m) => m.isin)).toEqual(['A', 'B']);
     expect(l.every((m) => m.saving > 0)).toBe(true);
   });
+
+  it('a loss that is dropped gives its share of the tax due back to the next one', () => {
+    // ₹8,400 booked. C (₹99,000 held, so it comes first) would offset ₹1,000 but loses money and is dropped; its ₹1,000
+    // goes back, so A and B still offset ₹4,200 each. Without the give-back B would get only ₹3,200.
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('W', 100), sec('A', 580), sec('B', 580), sec('C', 9_900)],
+      txns: [
+        buy('a', 'W', '2026-05-01', 168, 50), sell('W', '2026-08-01', 168, 100),
+        buy('a', 'C', '2026-06-01', 10, 10_000), buy('a', 'A', '2026-06-01', 10, 1000), buy('a', 'B', '2026-06-01', 10, 1000),
+      ],
+    }, ASOF, R);
+    expect(losses(fam).map((m) => [m.isin, m.loss, m.taxAvoided])).toEqual([['A', rs(4_200), 873_60], ['B', rs(4_200), 873_60]]);
+  });
+
+  it('a dated loss still counts toward the cutoff for the undated one', () => {
+    // A and B each save about ₹845. Once the family picks a day for A, B must not drop out.
+    const ids = losses(family(40_000, ['A', 'B']));
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('W', 100), sec('A', 580), sec('B', 580)],
+      txns: [buy('a', 'W', '2026-05-01', 800, 50), sell('W', '2026-08-01', 800, 100), buy('a', 'A', '2026-06-01', 10, 1000), buy('a', 'B', '2026-06-01', 10, 1000)],
+      datedMoves: [{ moveId: ids[0]!.id, date: '2026-12-10' }],
+    }, ASOF, R);
+    expect(losses(fam).map((m) => m.isin)).toEqual(['A', 'B']);
+  });
+
+  it('a loss move done this year still counts toward the cutoff for the next one', () => {
+    // A was sold this year (₹4,200 loss booked) and recorded as done, saving ₹845. B alone saves about ₹845 too.
+    const [a] = losses(family(40_000, ['A', 'B']));
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('W', 100), sec('A', 580), sec('B', 580)],
+      txns: [
+        buy('a', 'W', '2026-05-01', 800, 50), sell('W', '2026-08-01', 800, 100),
+        buy('a', 'A', '2026-06-01', 10, 1000), sell('A', '2026-11-01', 10, 580), buy('a', 'B', '2026-06-01', 10, 1000),
+      ],
+      recommendations: [{ moveId: a!.id, at: 't1', event: 'detected_done', move: a! }],
+    }, ASOF, R);
+    expect(losses(fam).map((m) => [m.isin, m.loss])).toEqual([['B', rs(4_200)]]);
+  });
+
+  it('a loss marked done but still in the plan is not counted twice', () => {
+    // A alone saves about ₹845. Marked done by hand (no sale yet), it stays in the plan and must not count itself again.
+    const [a] = losses(family(40_000, ['A', 'B']));
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('W', 100), sec('A', 580)],
+      txns: [buy('a', 'W', '2026-05-01', 800, 50), sell('W', '2026-08-01', 800, 100), buy('a', 'A', '2026-06-01', 10, 1000)],
+      recommendations: [{ moveId: a!.id, at: 't1', event: 'done', move: a! }],
+    }, ASOF, R);
+    expect(losses(fam)).toHaveLength(0);
+  });
 });

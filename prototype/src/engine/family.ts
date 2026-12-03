@@ -7,7 +7,7 @@ import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
 import { giftTransferCost, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
 import { switchDecision } from './switch';
-import { moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
+import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
 import { NSE_HOLIDAYS_2027, buybackDate } from './season';
@@ -813,6 +813,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     }
   }
 
+  // Loss moves done this year, by member: what they saved still counts toward the cutoff for the member's other loss
+  // moves (#147). A move recorded done but still in the plan is counted there instead, not twice.
+  const doneLosses = [...doneStatus(state.recommendations ?? [])].flatMap(([id, { record: { move: m } }]) =>
+    m?.kind === 'harvest_loss' && id.startsWith(`${rules.label}|`) ? [{ id, memberId: m.memberId, saving: Math.max(0, m.saving ?? 0) }] : []);
   // 3. Loss harvesting against tax already due this year, and 4. wait alerts. Known-data lots only.
   for (const v of views) {
     let stDue = v.plan.stTaxable, ltDue = v.plan.ltTaxable;
@@ -875,9 +879,13 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         if (!kept) { stDue = dueBefore.st; ltDue = dueBefore.lt; }
       }
     }
-    // Dated moves always show; the undated ones only when together they clear the cutoff.
-    const undatedSaving = losses.reduce((a, l) => a + (l.isDated ? 0 : l.draft.saving), 0);
-    for (const l of losses) if (l.isDated || undatedSaving >= MIN_NET_SAVING) push(l.draft);
+    // Dated moves always show; the undated ones only when the member's loss moves clear the cutoff together. The group
+    // counts the dated ones and the ones already done this year, so picking a day for one, or doing it, never makes
+    // the rest disappear.
+    const inPlan = new Set(losses.map((l) => moveId(l.draft, rules)));
+    const groupSaving = losses.reduce((a, l) => a + Math.max(0, l.draft.saving), 0)
+      + doneLosses.reduce((a, d) => a + (d.memberId === v.member.id && !inPlan.has(d.id) ? d.saving : 0), 0);
+    for (const l of losses) if (l.isDated || groupSaving >= MIN_NET_SAVING) push(l.draft);
 
     for (const { h, account, lots } of items) {
       const sec = secs.get(h.isin)!;
