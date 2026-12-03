@@ -970,3 +970,70 @@ describe('old data marks', () => {
     expect(fam.oldRoom).toEqual([{ memberId: 'a', since: OLD }]);
   });
 });
+
+describe('wait cards name the room left for the gain (#149)', () => {
+  const sec = (isin: string, price: number, over: Partial<Security> = {}): Security => ({ isin, name: isin, taxType: 'equity', listed: true, price: rs(price), ...over });
+  const waitOf = (fam: ReturnType<typeof computeFamily>, isin: string) => fam.moves.find((x) => x.kind === 'wait' && x.isin === isin) as Extract<ReturnType<typeof computeFamily>['moves'][number], { kind: 'wait' }>;
+
+  it('a wait that turns long-term before 31 Mar carries the room it could use', () => {
+    // No long-term gains to harvest, so the whole ₹1,25,000 room is left; the ₹50,000 gain fits in it.
+    const fam = computeFamily({ members: [person('a', 'self')], securities: [sec('H', 1500)], txns: [buy('a', 'H', '2025-12-06', 100, 1000)] }, ASOF, R);
+    const w = waitOf(fam, 'H');
+    expect(w).toMatchObject({ until: '2026-12-07', gain: rs(50_000), harvestRoom: rs(50_000) });
+    expect(w.reasons).toContain("After 7 Dec 2026 this gain can be made tax-free inside a's room before 31 March, by selling and buying back");
+    expect(w.saving).toBe(rs(3_900)); // unchanged: 50,000 × (20% − 12.5%) × 1.04
+  });
+
+  it("shares out the room left after the plan's own moves by date, earliest first", () => {
+    // X: ₹75,000 long-term gain harvested now, leaving ₹50,000 of room.
+    // H1 turns long-term 7 Dec with a ₹40,000 gain: it gets ₹40,000. H2 turns long-term 11 Jan with ₹300 a share of gain:
+    // ₹10,000 is left, which is 33 whole shares, so ₹9,900.
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('X', 1750), sec('H2', 1300), sec('H1', 1400)],
+      txns: [buy('a', 'X', '2023-01-01', 100, 1000), buy('a', 'H2', '2026-01-10', 100, 1000), buy('a', 'H1', '2025-12-06', 100, 1000)],
+    }, ASOF, R);
+    expect(fam.moves.find((x) => x.kind === 'harvest_gain')).toMatchObject({ isin: 'X', gain: rs(75_000) });
+    expect(fam.members[0]!.roomAfterPlan).toBe(rs(50_000));
+    expect(waitOf(fam, 'H1')).toMatchObject({ until: '2026-12-07', gain: rs(40_000), harvestRoom: rs(40_000) });
+    expect(waitOf(fam, 'H2')).toMatchObject({ until: '2027-01-11', gain: rs(30_000), harvestRoom: rs(9_900) });
+    expect(waitOf(fam, 'H2').reasons).toContain("After 11 Jan 2027, ₹9,900 of this gain can be made tax-free inside a's room before 31 March, by selling and buying back");
+  });
+
+  it('says nothing about room when none is left, the lot turns long-term after 31 Mar, or the money is needed soon', () => {
+    const noRoom = computeFamily({
+      members: [person('a', 'self')], securities: [sec('X', 2000), sec('H', 1500)],
+      txns: [buy('a', 'X', '2023-01-01', 200, 1000), buy('a', 'H', '2025-12-06', 100, 1000)], // 125 of X's shares fill the room
+    }, ASOF, R);
+    expect(noRoom.members[0]!.roomAfterPlan).toBe(0);
+    expect(waitOf(noRoom, 'H')).toBeDefined();
+    expect(waitOf(noRoom, 'H')).not.toHaveProperty('harvestRoom');
+
+    const late = computeFamily({ members: [person('a', 'self')], securities: [sec('H', 1500)], txns: [buy('a', 'H', '2026-04-05', 100, 1000)] }, '2027-02-01', R);
+    expect(waitOf(late, 'H')).toMatchObject({ until: '2027-04-06' });
+    expect(waitOf(late, 'H')).not.toHaveProperty('harvestRoom');
+
+    const soon = computeFamily({ members: [person('a', 'self')], securities: [sec('H', 1500)], txns: [buy('a', 'H', '2025-12-06', 100, 1000)], needSoon: { 'a|H': true } }, ASOF, R);
+    expect(waitOf(soon, 'H')).not.toHaveProperty('harvestRoom');
+  });
+
+  it('a lot at the broker\'s average cost uses the room with the cushion', () => {
+    // ₹60,000 of room left after X's ₹65,000 harvest; H's ₹500-a-share gain counts 1.1 times: 60,000 / 550 = 109 shares, ₹54,500.
+    const fam = computeFamily({
+      members: [person('a', 'self')], securities: [sec('X', 1650), sec('H', 1500)],
+      txns: [buy('a', 'X', '2023-01-01', 100, 1000), { ...buy('a', 'H', '2025-12-06', 200, 1000), approx: true }],
+    }, ASOF, R);
+    expect(fam.members[0]!.roomAfterPlan).toBe(rs(60_000));
+    expect(waitOf(fam, 'H')).toMatchObject({ gain: rs(1_00_000), harvestRoom: rs(54_500) });
+  });
+
+  it('promises no room on old data', () => {
+    const fam = computeFamily({
+      members: [person('a', 'self')], securities: [sec('H', 1500)],
+      txns: [{ ...buy('a', 'H', '2025-12-06', 100, 1000), source: 'Trade history (Zerodha)', account: 'Zerodha' }],
+    }, '2026-11-20', R);
+    const w = waitOf(fam, 'H');
+    expect(w.oldData).toBeDefined();
+    expect(w).not.toHaveProperty('harvestRoom');
+  });
+});

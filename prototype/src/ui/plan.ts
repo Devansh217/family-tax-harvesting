@@ -97,6 +97,19 @@ export const directPlanLine = (m: Move | Pick<UndatedSwitch, 'name' | 'toIsin' |
 export const exitLoadLine = (m: Move): string | null =>
   m.kind === 'harvest_loss' && m.exitLoadCheck ? 'Check the exit load in your fund statement before selling. Any exit load is not in the figures here.' : null;
 
+/**
+ * A wait card's next step (#149): once the lot turns long-term, the gain (or the part the room left holds) can be sold and
+ * bought back inside the member's room before the year ends. The figure is the engine's `harvestRoom`.
+ */
+export const waitRoomLine = (m: Move, nameOf: (id: string) => string): string | null => {
+  if (m.kind !== 'wait' || !m.harvestRoom) return null;
+  const whose = possessive(nameOf(m.memberId));
+  const room = `inside ${whose === 'Your' ? 'your' : whose} room: sell and buy back before 31 Mar.`;
+  return m.harvestRoom >= m.gain
+    ? `After ${dateLabel(m.until, false)} this gain can be made tax-free ${room}`
+    : `After ${dateLabel(m.until, false)}, ${inr(m.harvestRoom)} of this gain can be made tax-free ${room}`;
+};
+
 /** Import with one member already picked: `#import-<memberId>`. */
 export const importHref = (memberId: string) => `#import-${memberId}`;
 export const importMemberOf = (route: string) => (route.startsWith('import-') ? route.slice(7) || undefined : undefined);

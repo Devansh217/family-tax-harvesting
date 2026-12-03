@@ -10,7 +10,7 @@ import { Placement, placementTitle } from './Placement';
 import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
 import { buildIcs } from '../calendar';
 import { brokerOf } from '../warnings';
-import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, planGaps, planView, type PlanGap } from '../plan';
+import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, planGaps, planView, type PlanGap } from '../plan';
 import { buzz, DUR, fade, SPRING, useInstant } from '../motion';
 import { fillsBasket, pourGrains, SavingsHeadline } from './Savings';
 
@@ -149,6 +149,7 @@ export function MoveRow({ move, index, layout = false }: { move: Move; index?: n
         {move.noRoom && <p className="tiny" style={{ color: 'var(--time)' }}>{move.reasons[0]}</p>}
         {!move.noRoom && directPlanLine(move) && <p className="tiny muted">{directPlanLine(move)}</p>}
         {!move.noRoom && exitLoadLine(move) && <p className="tiny muted">{exitLoadLine(move)}</p>}
+        {!move.noRoom && waitRoomLine(move, nameOf) && <p className="tiny muted">{waitRoomLine(move, nameOf)}</p>}
         {!move.noRoom && move.kind === 'harvest_loss' && move.closedScheme && <p className="tiny muted">This is a close-ended or interval scheme, so it can&rsquo;t be bought back once sold.</p>}
         {!move.noRoom && move.kind === 'harvest_loss' && !move.closedScheme && move.needSoon && <p className="tiny muted">You marked this as money needed within 12 months, so this is a sale only, with no buy-back.</p>}
         {!move.noRoom && move.kind === 'harvest_loss' && !move.closedScheme && !move.needSoon && <p className="tiny muted">Buy back on the next trading day, not the same day (a fund, once the sale pays out). The new units count as short-term for a year.</p>}
