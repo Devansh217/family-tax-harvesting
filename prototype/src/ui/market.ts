@@ -41,9 +41,10 @@ async function fetchJson<T>(path: string, retry = true): Promise<T | null> {
  * Closing prices published with the site by the nightly job. Missing files (local dev, first deploy) are fine. Never
  * throws. Resolves once all three files are in or failed, or after PRICE_TIMEOUT_MS with what has arrived so far
  * (nulls for the rest). A file that lands after that calls `onLate` with the whole market as it then stands, so a slow
- * link re-prices late instead of staying on the import prices for good.
+ * link re-prices late instead of staying on the import prices for good. `onAllIn` runs once every file has arrived or
+ * failed for good, after any `onLate` for the last file: only then are fund categories, and so the moves, final.
  */
-export function loadMarket(onLate?: (m: Market) => void): Promise<Market> {
+export function loadMarket(onLate?: (m: Market) => void, onAllIn?: () => void): Promise<Market> {
   const now: Market = { latest: null, previous: null, funds: null };
   let settled = false;
   const take = <K extends keyof Market>(k: K) => (v: Market[K]) => {
@@ -60,7 +61,7 @@ export function loadMarket(onLate?: (m: Market) => void): Promise<Market> {
   return new Promise((resolve) => {
     const settle = () => { if (settled) return; settled = true; clearTimeout(timer); resolve({ ...now }); };
     const timer = setTimeout(settle, PRICE_TIMEOUT_MS);
-    void all.then(settle);
+    void all.then(() => { settle(); setTimeout(() => onAllIn?.(), 0); });
   });
 }
 

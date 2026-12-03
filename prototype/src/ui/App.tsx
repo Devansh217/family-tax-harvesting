@@ -96,10 +96,14 @@ function Main({ initial }: { initial: AppState }) {
   useFocusOnRoute(route);
   const cloud = useCloud(state, setState, toast);
   const [market, setMarket] = useState<Market>({ latest: null, previous: null, funds: null });
-  // Settled once the price files have arrived or failed, or at loadMarket's time limit (it never throws; a missing
-  // file is null). A file that lands after the limit re-prices everything then.
+  // Two moments (#142). `marketWaitOver`: the price files are in, or the 4 s limit passed; the screens show from then,
+  // and a file that lands later re-prices them. `marketSettled`: every file has arrived or failed for good (loadMarket
+  // never throws; a missing file is null). Until then a fund's category may be unknown, so nothing is recorded.
+  const [marketWaitOver, setMarketWaitOver] = useState(false);
   const [marketSettled, setMarketSettled] = useState(false);
-  useEffect(() => { void loadMarket(setMarket).then((m) => { setMarket(m); setMarketSettled(true); }); }, []);
+  useEffect(() => {
+    void loadMarket(setMarket, () => setMarketSettled(true)).then((m) => { setMarket(m); setMarketWaitOver(true); });
+  }, []);
 
   // The sample family keeps its own made-up prices; real families are re-priced at the latest close.
   const live = !state.isSample;
@@ -162,7 +166,7 @@ function Main({ initial }: { initial: AppState }) {
   else screen = <Home days={days} />;
   // A real family's figures and moves wait for today's prices: shown before, they would jump a moment later (#142).
   // The screen mounts only once they settle, so its figures arrive at rest: no changed cue, no reveal.
-  const waiting = waitsForMarket(route, ctx.state, marketSettled);
+  const waiting = waitsForMarket(route, ctx.state, marketWaitOver);
   if (waiting) screen = <MarketWait />;
   // No latest close (a slow link past the limit, or a failure): Plan, a member and Simulate say their prices are old.
   const oldPrices = !waiting && showsOldPrices(route) && cloud.status !== 'not_invited' ? oldPricesLine(ctx.state, market) : null;

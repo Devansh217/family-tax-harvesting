@@ -40,24 +40,31 @@ describe('loadMarket', () => {
       if (f === 'latest.json') await new Promise<void>((r) => { landLatest = r; });
       return new Response(JSON.stringify(body[f]));
     }));
+    const order: string[] = [];
     const late: Market[] = [];
     let first: Market | null = null;
-    void loadMarket((m) => late.push(m)).then((m) => { first = m; });
+    void loadMarket((m) => { late.push(m); order.push('late'); }, () => order.push('all in')).then((m) => { first = m; });
     await vi.advanceTimersByTimeAsync(PRICE_TIMEOUT_MS - 1);
     expect(first).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     expect(first).toEqual({ latest: null, previous, funds });
+    // The wait is over, but not every file is in: nothing may be recorded yet.
+    expect(order).toEqual([]);
     landLatest();
     await vi.advanceTimersByTimeAsync(1);
     expect(late).toEqual([{ latest, previous, funds }]);
+    // All in only after the late file has re-priced.
+    expect(order).toEqual(['late', 'all in']);
   });
 
-  it('resolves at once when every file is in, and never calls onLate', async () => {
+  it('resolves at once when every file is in: onAllIn once, never onLate', async () => {
     vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(body[fileOf(path)]))));
     const onLate = vi.fn();
-    expect(await loadMarket(onLate)).toEqual({ latest, previous, funds });
+    const onAllIn = vi.fn();
+    expect(await loadMarket(onLate, onAllIn)).toEqual({ latest, previous, funds });
     await new Promise((r) => setTimeout(r, 5));
     expect(onLate).not.toHaveBeenCalled();
+    expect(onAllIn).toHaveBeenCalledTimes(1);
   });
 
   it('tries a failed file once more, and a second failure is null', async () => {

@@ -574,6 +574,39 @@ for (const size of SIZES) {
         await expect(line).toHaveCount(0);
       });
 
+      test('no move is recorded as shown until a late funds file lands (#142)', async ({ page }) => {
+        let release = () => {};
+        const held = new Promise<void>((r) => { release = r; });
+        await page.route('**/prices/*.json', async (route) => {
+          if (!route.request().url().endsWith('funds.json')) return route.fulfill({ json: {} });
+          await held;
+          await route.fulfill({ json: { date: '2026-12-02', funds: {} } });
+        });
+        const records = async () => {
+          await page.evaluate(() => { location.hash = 'family'; });
+          const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.getByRole('button', { name: /Download a backup/ }).click(),
+          ]);
+          const { readFile } = await import('node:fs/promises');
+          return (JSON.parse(await readFile(await download.path(), 'utf8')).recommendations ?? []) as Array<{ event: string }>;
+        };
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        // The wait ends at about 4 s and the Plan shows its moves, but funds.json is still on its way.
+        await page.evaluate(() => { location.hash = 'plan'; });
+        await expect(h1(page, 'Plan')).toBeVisible({ timeout: 10_000 });
+        await expect(page.locator('.move').first()).toBeVisible();
+        expect((await records()).filter((r) => r.event === 'shown')).toEqual([]);
+        // Placement records its moves while the Plan is open: stay on it while funds.json lands.
+        await page.evaluate(() => { location.hash = 'plan'; });
+        await expect(h1(page, 'Plan')).toBeVisible();
+        const landed = page.waitForResponse('**/prices/funds.json');
+        release();
+        await landed;
+        await page.waitForTimeout(500);
+        expect((await records()).filter((r) => r.event === 'shown').length).toBeGreaterThan(0);
+      });
+
       test('placement on the sample: shares for a share, a fund waits for its harvest, one clubbed name', async ({ page }) => {
         await open(page, 'plan');
         const section = placementSection(page);
