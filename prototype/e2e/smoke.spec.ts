@@ -518,9 +518,10 @@ for (const size of SIZES) {
         await expect(sw.getByText('Direct plan to buy: Test Flexi Cap Fund · ISIN INF0TESTD002')).toBeVisible();
         await expect(sw.getByText(/find the direct plan at the fund house/)).toHaveCount(0);
         const exitLoad = 'Check the exit load in your fund statement before selling. Any exit load is not in the figures here.';
-        await expect(card(/^Sell .* of Test Midcap Fund at a loss$/).getByText(exitLoad)).toBeVisible();
-        await expect(card(/^Sell .* of Test Share B at a loss$/)).toBeVisible();
-        await expect(card(/^Sell .* of Test Share B at a loss$/).getByText(/exit load/)).toHaveCount(0);
+        await expect(card(/^Sell and buy back .* of Test Midcap Fund at a loss$/).getByText(exitLoad)).toBeVisible();
+        await expect(card(/^Sell and buy back .* of Test Share B at a loss$/)).toBeVisible();
+        await expect(card(/^Sell and buy back .* of Test Share B at a loss$/).getByText(/Buy back on the next trading day, not the same day/)).toBeVisible();
+        await expect(card(/^Sell and buy back .* of Test Share B at a loss$/).getByText(/exit load/)).toHaveCount(0);
         await expectNoSideScroll(page);
       });
 

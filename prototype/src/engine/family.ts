@@ -174,6 +174,8 @@ export type Move =
     kind: 'harvest_loss'; memberId: string; loss: Paise; term: Term;
     /** A close-ended or interval scheme: it can't be bought back, so the move is a sale only, with no buy-back day. */
     closedScheme?: true;
+    /** The family marked this holding as needed within 12 months: the move is a sale only, with no buy-back day. */
+    needSoon?: true;
     /** An unlisted fund: it may charge an exit load, which the app can't work out, so the card says to check it (#115). */
     exitLoadCheck?: true;
   })
@@ -468,7 +470,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const id = moveId(m, rules);
     const date = m.kind === 'wait' ? undefined : dated.get(id);
     made.add(id);
-    const noBuyBack = m.kind === 'harvest_loss' && m.closedScheme;
+    const noBuyBack = m.kind === 'harvest_loss' && (m.closedScheme || m.needSoon);
     moves.push({ ...m, id, ...(date ? { date, ...(noBuyBack ? {} : { buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, NSE_HOLIDAYS_2027.dates) }) } : {}) } as Move);
   };
   const idFor = (kind: Move['kind'], memberId: string, isin: string, account: string, toId?: string) =>
@@ -847,13 +849,15 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           const value = valueOf(sec, qty);
           // A close-ended or interval scheme can't be bought back: the move is the sale alone.
           const closed = isClosedScheme(sec);
+          // Money needed within 12 months isn't bought back: bought-back units would be short-term when it is cashed out.
+          const soon = needSoon(v.member.id, h.isin);
           // An unlisted fund may charge an exit load (an interval fund in its redemption period, an open-ended one sold early). The
           // app has no load schedules, so the cost leaves it out and the card says to check it (#115).
           const exitLoad = !sec.listed;
-          const costs = closed ? saleCost(value, rules) : roundTripCost(sec, value, rules);
+          const costs = closed || soon ? saleCost(value, rules) : roundTripCost(sec, value, rules);
           const taxAvoided = Math.round(saved);
           if (taxAvoided - costs >= MIN_NET_SAVING || isDated) {
-            push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}),
+            push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}), ...(soon ? { needSoon: true as const } : {}),
               ...(exitLoad ? { exitLoadCheck: true as const } : {}),
               reasons: [
                 `Books a ${rupees(lossTotal)} loss against gains ${nameOf(v.member.id)} is already paying tax on this year`,
@@ -892,7 +896,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       : isClosedScheme(secs.get(p.isin) ?? { name: h.name }) ? 'This is a close-ended or interval scheme: it cannot be bought back, so this move no longer applies'
       : 'No room left for this move'], noRoom: true };
     if (p.kind === 'gift') push({ ...base, kind: 'gift', fromId: first!, toId: toId!, gain: 0 });
-    else if (p.kind === 'harvest_loss') push({ ...base, kind: 'harvest_loss', memberId: first!, loss: 0, term: 'st' });
+    else if (p.kind === 'harvest_loss') push({ ...base, kind: 'harvest_loss', memberId: first!, loss: 0, term: 'st', ...(isClosedScheme(secs.get(p.isin) ?? { name: h.name }) ? { closedScheme: true as const } : {}) });
     else if (p.kind === 'switch_direct') push({ ...base, kind: 'switch_direct', memberId: first!, gain: 0, tax: 0, feeSavedPerYear: 0, taxFreeGain: 0, when: 'now' });
     else push({ ...base, kind: 'harvest_gain', memberId: first!, gain: 0 });
   }

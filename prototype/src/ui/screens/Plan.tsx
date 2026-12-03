@@ -20,7 +20,7 @@ const KIND_ORDER: Array<{ kind: Move['kind']; title: string; blurb: string }> = 
   { kind: 'harvest_gain', title: 'Sell and buy back', blurb: 'Books long-term gain inside the member’s tax-free room and resets the cost higher, so that gain is never taxed. Buy back on the next trading day; mutual funds take 1–2 days to pay out. Bought-back units count as short-term for a year, so skip money you need within 12 months.' },
   { kind: 'switch_direct', title: 'Switch to direct', blurb: 'Moves money from the regular plan, which pays a distributor commission, to the direct plan of the same fund. The fee saving is an estimate by fund type.' },
   { kind: 'gift', title: 'Gift, then sell', blurb: 'The shares, and the money from selling them, belong to the person receiving them. Only gift what you mean to give. Cost and holding period carry over, and a gift deed records it.' },
-  { kind: 'harvest_loss', title: 'Book losses', blurb: 'Sell holdings at a loss to cut tax on gains already booked this year. You can buy most of them back afterwards. Close-ended and interval schemes can’t be bought again.' },
+  { kind: 'harvest_loss', title: 'Book losses', blurb: 'Sell at a loss and buy the same holding back, so you keep it and the loss cuts tax on gains already booked this year. Buy back on the next trading day; mutual funds take 1–2 days to pay out. Bought-back units count as short-term again for a year. Close-ended and interval schemes can’t be bought back, and money you need within 12 months isn’t, so for those it is a sale only.' },
   { kind: 'wait', title: 'Wait', blurb: 'These turn long-term soon. Selling before then is taxed at 20% instead of 12.5%.' },
 ];
 
@@ -72,7 +72,7 @@ function describe(m: Move, nameOf: (id: string) => string, bonusOf: (id: string)
         sub: `${nameOf(m.toId)} then sells and buys back${bonusOf(m.toId) > 0 ? ', using bonus room' : ''}${where}`,
       };
     case 'harvest_loss':
-      return { who: m.memberId, title: `Sell ${u} ${word} of ${m.name} at a loss`, sub: `${nameOf(m.memberId)} · offsets ${inr(m.loss)} of ${m.term === 'st' ? 'short' : 'long'}-term gains${where}` };
+      return { who: m.memberId, title: `${m.closedScheme || m.needSoon ? 'Sell' : 'Sell and buy back'} ${u} ${word} of ${m.name} at a loss`, sub: `${nameOf(m.memberId)} · offsets ${inr(m.loss)} of ${m.term === 'st' ? 'short' : 'long'}-term gains${where}` };
     case 'switch_direct': {
       const when = m.when === 'now' ? 'now' : m.when === 'wait' && m.until ? `wait until ${dateLabel(m.until, false)}` : 'next tax year';
       return { who: m.memberId, title: `Switch ${u} ${word} of ${m.name} to the direct plan`, sub: `${nameOf(m.memberId)} · ${when}${where}` };
@@ -150,6 +150,8 @@ export function MoveRow({ move, index, layout = false }: { move: Move; index?: n
         {!move.noRoom && directPlanLine(move) && <p className="tiny muted">{directPlanLine(move)}</p>}
         {!move.noRoom && exitLoadLine(move) && <p className="tiny muted">{exitLoadLine(move)}</p>}
         {!move.noRoom && move.kind === 'harvest_loss' && move.closedScheme && <p className="tiny muted">This is a close-ended or interval scheme, so it can&rsquo;t be bought back once sold.</p>}
+        {!move.noRoom && move.kind === 'harvest_loss' && !move.closedScheme && move.needSoon && <p className="tiny muted">You marked this as money needed within 12 months, so this is a sale only, with no buy-back.</p>}
+        {!move.noRoom && move.kind === 'harvest_loss' && !move.closedScheme && !move.needSoon && <p className="tiny muted">Buy back on the next trading day, not the same day (a fund, once the sale pays out). The new units count as short-term for a year.</p>}
         {!move.noRoom && move.oldData && <p className="tiny" style={{ color: 'var(--time)' }}>{`Based on data from ${dateLabel(move.oldData)}. Check you still hold these before acting.`}</p>}
         {!move.noRoom && move.roomMayBeSmaller && <p className="tiny" style={{ color: 'var(--time)' }}>{`Gains booked since ${dateLabel(move.roomMayBeSmaller)} aren't counted, so the tax-free room may be smaller. Import this year's tax P&L before acting.`}</p>}
         {move.approx && !move.noRoom && <p className="tiny muted">Some units were bought before your trade history, so this uses their average cost and leaves 10% of the room spare. After selling, check the gain in your broker&rsquo;s tax P&amp;L.</p>}
