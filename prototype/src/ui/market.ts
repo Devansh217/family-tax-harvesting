@@ -2,6 +2,7 @@ import type { FamilyView } from '../engine/family';
 import { withFunds, withPrices } from '../engine/market';
 import type { ISODate, Paise } from '../engine/types';
 import type { AppState } from '../store';
+import { dateLabel } from './format';
 import type { FundsFile, PriceFile } from '../prices/parse';
 
 // Kept here for the screens that already import them from this file.
@@ -14,36 +15,68 @@ async function getJson(path: string): Promise<PriceFile | null> {
   return j && typeof j.date === 'string' && j.prices ? j : null;
 }
 
-/** How long one price file may take. After this it counts as missing, so a slow network never holds the screens. */
+async function getFunds(path: string): Promise<FundsFile | null> {
+  const f = await fetchJson<FundsFile>(path);
+  return f && typeof f.date === 'string' && f.funds && typeof f.funds === 'object' ? f : null;
+}
+
+/**
+ * How long the screens wait for the price files. It only ends the wait: a file still on its way keeps loading, and
+ * when it lands late the app re-prices (loadMarket's `onLate`).
+ */
 export const PRICE_TIMEOUT_MS = 4000;
 
-async function fetchJson<T>(path: string): Promise<T | null> {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), PRICE_TIMEOUT_MS);
+/** One file. A network failure is tried once more; a missing file (404) or bad JSON is null. Never throws. */
+async function fetchJson<T>(path: string, retry = true): Promise<T | null> {
   try {
-    const r = await fetch(path, { cache: 'no-cache', signal: ctl.signal });
+    const r = await fetch(path, { cache: 'no-cache' });
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+    return retry ? fetchJson<T>(path, false) : null;
   }
 }
 
 /**
  * Closing prices published with the site by the nightly job. Missing files (local dev, first deploy) are fine. Never
- * throws: a file that fails or takes longer than PRICE_TIMEOUT_MS gives null. The three files load side by side.
+ * throws. Resolves once all three files are in or failed, or after PRICE_TIMEOUT_MS with what has arrived so far
+ * (nulls for the rest). A file that lands after that calls `onLate` with the whole market as it then stands, so a slow
+ * link re-prices late instead of staying on the import prices for good.
  */
-export async function loadMarket(): Promise<Market> {
-  const [latest, previous, f] = await Promise.all([
-    getJson('./prices/latest.json'),
-    getJson('./prices/previous.json'),
-    fetchJson<FundsFile>('./prices/funds.json'),
+export function loadMarket(onLate?: (m: Market) => void): Promise<Market> {
+  const now: Market = { latest: null, previous: null, funds: null };
+  let settled = false;
+  const take = <K extends keyof Market>(k: K) => (v: Market[K]) => {
+    if (v == null) return;
+    now[k] = v;
+    // A task, not a microtask: the caller's `.then` on the settled market always runs first, so it can't undo this.
+    if (settled) setTimeout(() => onLate?.({ ...now }), 0);
+  };
+  const all = Promise.all([
+    getJson('./prices/latest.json').then(take('latest')),
+    getJson('./prices/previous.json').then(take('previous')),
+    getFunds('./prices/funds.json').then(take('funds')),
   ]);
-  const funds = f && typeof f.date === 'string' && f.funds && typeof f.funds === 'object' ? f : null;
-  return { latest, previous, funds };
+  return new Promise((resolve) => {
+    const settle = () => { if (settled) return; settled = true; clearTimeout(timer); resolve({ ...now }); };
+    const timer = setTimeout(settle, PRICE_TIMEOUT_MS);
+    void all.then(settle);
+  });
 }
+
+/**
+ * The line Plan, a member and Simulate show while a real family has no latest close (#142): its figures then use the
+ * prices saved at import. Null when the latest close is in, for the sample, and for a family with no members.
+ */
+export function oldPricesLine(state: Pick<AppState, 'isSample' | 'members' | 'imports'>, market: Pick<Market, 'latest'>): string | null {
+  if (market.latest || state.isSample || state.members.length === 0) return null;
+  const last = state.imports.reduce<string | null>((a, i) => (a == null || i.at > a ? i.at : a), null);
+  const from = last ? `your last import (${dateLabel(last.slice(0, 10))})` : 'your statements';
+  return `Prices are from ${from}; the latest close hasn\u2019t loaded.`;
+}
+
+/** Routes that show the old-prices line. Home has its own (SinceClose). */
+export const showsOldPrices = (route: string) => route === 'plan' || route === 'simulate' || route.startsWith('member-');
 
 /** Screens with no figures worked out from the prices; every other route (Home, Plan, a member, Simulate, Family) has them. */
 const UNPRICED = new Set(['setup', 'admin', 'about', 'account', 'import']);

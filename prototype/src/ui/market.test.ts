@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadMarket, PRICE_TIMEOUT_MS, waitsForMarket } from './market';
+import { loadMarket, oldPricesLine, PRICE_TIMEOUT_MS, showsOldPrices, waitsForMarket, type Market } from './market';
 
-// #142: a real family's figures wait for today's prices, and the price files can never hold the screens.
+// #142: a real family's figures wait for the latest prices; the wait has a limit, a late file still re-prices, and
+// without a latest close the screens say their prices are old.
 
 const real = { isSample: false, members: [{ id: 'a' }] } as never;
 const sample = { isSample: true, members: [{ id: 'a' }] } as never;
 const empty = { isSample: false, members: [] } as never;
+
+const latest = { date: '2026-12-02', source: 'NSE', prices: { X: 100 } };
+const previous = { date: '2026-12-01', source: 'NSE', prices: { X: 90 } };
+const funds = { date: '2026-12-02', funds: {} };
+const body: Record<string, unknown> = { 'latest.json': latest, 'previous.json': previous, 'funds.json': funds };
+const fileOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 describe('waitsForMarket', () => {
   it('holds every screen with figures for a real family until the prices settle', () => {
@@ -25,25 +32,73 @@ describe('waitsForMarket', () => {
 describe('loadMarket', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-  it('settles with nulls when the files never answer, after the time limit', async () => {
+  it('ends the wait at the time limit, then re-prices when a slow file lands', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn((_: string, init: RequestInit) => new Promise((_res, rej) => {
-      init.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
-    })));
-    let done = false;
-    const p = loadMarket().then((m) => { done = true; return m; });
+    let landLatest = () => {};
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      const f = fileOf(path);
+      if (f === 'latest.json') await new Promise<void>((r) => { landLatest = r; });
+      return new Response(JSON.stringify(body[f]));
+    }));
+    const late: Market[] = [];
+    let first: Market | null = null;
+    void loadMarket((m) => late.push(m)).then((m) => { first = m; });
     await vi.advanceTimersByTimeAsync(PRICE_TIMEOUT_MS - 1);
-    expect(done).toBe(false);
+    expect(first).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
-    expect(await p).toEqual({ latest: null, previous: null, funds: null });
+    expect(first).toEqual({ latest: null, previous, funds });
+    landLatest();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(late).toEqual([{ latest, previous, funds }]);
   });
 
-  it('settles with nulls when the network fails, and keeps good files', async () => {
-    const latest = { date: '2026-12-02', prices: { X: 100 } };
+  it('resolves at once when every file is in, and never calls onLate', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(body[fileOf(path)]))));
+    const onLate = vi.fn();
+    expect(await loadMarket(onLate)).toEqual({ latest, previous, funds });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(onLate).not.toHaveBeenCalled();
+  });
+
+  it('tries a failed file once more, and a second failure is null', async () => {
+    const calls: Record<string, number> = {};
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      if (path.endsWith('latest.json')) return new Response(JSON.stringify(latest));
-      throw new TypeError('offline');
+      const f = fileOf(path);
+      calls[f] = (calls[f] ?? 0) + 1;
+      if (f === 'latest.json' && calls[f] === 1) throw new TypeError('offline');
+      if (f === 'previous.json') throw new TypeError('offline');
+      return new Response(JSON.stringify(body[f]));
     }));
-    expect(await loadMarket()).toEqual({ latest, previous: null, funds: null });
+    expect(await loadMarket()).toEqual({ latest, previous: null, funds });
+    expect(calls).toEqual({ 'latest.json': 2, 'previous.json': 2, 'funds.json': 1 });
+  });
+
+  it('does not retry a missing file', async () => {
+    const fetchMock = vi.fn(async () => new Response('', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await loadMarket()).toEqual({ latest: null, previous: null, funds: null });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('oldPricesLine', () => {
+  const imports = [{ at: '2026-11-20T09:00:00Z' }, { at: '2026-11-28T18:30:00Z' }, { at: '2026-11-02T10:00:00Z' }];
+
+  it('names the newest import while the latest close is missing', () => {
+    expect(oldPricesLine({ isSample: false, members: [{}], imports } as never, { latest: null }))
+      .toBe('Prices are from your last import (28 Nov 2026); the latest close hasn’t loaded.');
+    expect(oldPricesLine({ isSample: false, members: [{}], imports: [] } as never, { latest: null }))
+      .toBe('Prices are from your statements; the latest close hasn’t loaded.');
+  });
+
+  it('is null once the latest close is in, for the sample and for an empty family', () => {
+    expect(oldPricesLine({ isSample: false, members: [{}], imports } as never, { latest })).toBeNull();
+    expect(oldPricesLine({ isSample: true, members: [{}], imports } as never, { latest: null })).toBeNull();
+    expect(oldPricesLine({ isSample: false, members: [], imports } as never, { latest: null })).toBeNull();
+  });
+
+  it('shows on Plan, a member and Simulate; Home has its own line', () => {
+    expect(['plan', 'simulate', 'member-a'].map(showsOldPrices)).toEqual([true, true, true]);
+    expect(['home', 'family', 'import'].map(showsOldPrices)).toEqual([false, false, false]);
   });
 });

@@ -536,12 +536,13 @@ for (const size of SIZES) {
         await page.goto('./#plan');
         await page.reload();
         await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
-        const waiting = page.getByRole('status').filter({ hasText: /^Getting today.s closing prices/ });
-        await expect(waiting).toBeVisible();
+        const waiting = page.getByRole('status').filter({ hasText: 'Getting the latest closing prices' });
+        await expect(waiting).toHaveCount(1);
+        await expect(page.getByText('Getting the latest closing prices…')).toBeVisible();
         await expect(page.locator('main')).not.toContainText('₹');
         await expect(page.locator('.move')).toHaveCount(0);
         await page.evaluate(() => { location.hash = 'home'; });
-        await expect(waiting).toBeVisible();
+        await expect(waiting).toHaveCount(1);
         await expect(page.locator('main')).not.toContainText('₹');
         await page.evaluate(() => { location.hash = 'plan'; });
         release();
@@ -549,6 +550,28 @@ for (const size of SIZES) {
         await expect(h1(page, 'Plan')).toBeVisible();
         await expect(page.locator('main')).toContainText('₹');
         await expect(page.locator('.move').first()).toBeVisible();
+      });
+
+      test('a latest close that lands after the 4 s wait still re-prices, with an old-price line meanwhile (#142)', async ({ page }) => {
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        let release = () => {};
+        const held = new Promise<void>((r) => { release = r; });
+        await page.route('**/prices/*.json', async (route) => {
+          if (!route.request().url().endsWith('latest.json')) return route.fulfill({ json: {} });
+          await held;
+          await route.fulfill({ json: { date: '2026-12-02', source: 'test', prices: {} } });
+        });
+        await page.goto('./#plan');
+        await page.reload();
+        const line = page.getByText(/^Prices are from your statements; the latest close hasn.t loaded\.$/);
+        // The wait ends at about 4 s: the Plan shows, marked as using old prices.
+        await expect(h1(page, 'Plan')).toBeVisible({ timeout: 10_000 });
+        await expect(line).toBeVisible();
+        await expect(page.locator('.move').first()).toBeVisible();
+        await page.evaluate(() => { location.hash = 'simulate'; });
+        await expect(line).toBeVisible();
+        release();
+        await expect(line).toHaveCount(0);
       });
 
       test('placement on the sample: shares for a share, a fund waits for its harvest, one clubbed name', async ({ page }) => {

@@ -58,9 +58,14 @@ const Screen = forwardRef<HTMLDivElement, { route: string; still: boolean; child
  * no moves and no spinner. It never moves, so the real screen simply takes its place.
  */
 export function MarketWait() {
+  // The live region starts empty and is filled after mount, so screen readers announce it.
+  const [said, setSaid] = useState('');
+  useEffect(() => { setSaid('Getting the latest closing prices'); }, []);
   return (
     <div className="stack market-wait">
-      <p className="muted small" role="status">Getting today&rsquo;s closing prices&hellip;</p>
+      <h1 className="sr-only">Getting the latest closing prices</h1>
+      <span className="sr-only" role="status">{said}</span>
+      <p className="muted small" aria-hidden="true">Getting the latest closing prices&hellip;</p>
       <div className="hero" aria-hidden="true">
         <span className="wait-bar" style={{ width: '40%' }} />
         <span className="wait-bar tall" style={{ width: '65%' }} />
