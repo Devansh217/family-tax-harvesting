@@ -12,7 +12,7 @@ import { buildIcs } from '../calendar';
 import { brokerOf } from '../warnings';
 import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, planGaps, planView, type PlanGap } from '../plan';
 import { buzz, DUR, fade, SPRING, useInstant } from '../motion';
-import { fillsBasket, pourGrains, SavingsHeadline } from './Savings';
+import { fillsBasket, NowLine, pourGrains, SavingsHeadline } from './Savings';
 
 export const movesNotDone = (moves: Move[], done: Record<string, boolean>) => moves.filter((m) => !done[m.id]);
 
@@ -337,7 +337,7 @@ function CalendarButton() {
 export function Plan() {
   const { fam, state, update, nameOf } = useApp();
   const view = planView(fam, state.recommendations);
-  const { open, done, nowDone, nowTotal, laterSaving } = view;
+  const { open, done, nowTotal, laterSaving } = view;
   const gaps = state.isSample ? [] : planGaps(fam, fam.positions, state.brokerSummaries, state.imports);
   const empty = fam.moves.length === 0 && done.length === 0;
 
@@ -349,7 +349,8 @@ export function Plan() {
         <SavingsHeadline v={view} titleOf={(mv) => describe(mv, nameOf, () => 0).title} gaps={gaps} />
         <LastSafeDay />
         <CalendarButton />
-        {nowTotal > 0 && <p className="small" data-testid="now-total">Moves can cut <strong className="fig">{inr(nowTotal)}</strong> from this year&rsquo;s tax, estimated{nowDone > 0 && <span className="muted"> · {inr(nowDone)} done</span>}</p>}
+        {/* With gains to make tax-free, the headline carries this line; without, it stands on its own. */}
+        {nowTotal > 0 && view.gainTotal <= 0 && <NowLine v={view} className="small" />}
         {laterSaving > 0 && (
           <p className="small muted" style={{ maxWidth: '72ch' }}>
             Gains made tax-free stop being taxed later, when you sell. That is worth up to {inr(laterSaving)} after costs, but only in a year your gains would go past the {inr(fam.rules.ltcgExemption)} exemption.

@@ -257,6 +257,9 @@ pre.lines { max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.5
 .savings-figure.glow .hero-figure { animation: figure-glow .6s ease-out 1; }
 @keyframes figure-glow { 35% { text-shadow: 0 0 18px rgba(74, 124, 89, .3); } }
 .savings-sentence { font-size: 16px; font-weight: 600; }
+.savings-head .savings-now { margin-top: 10px; padding: 6px 14px; border-radius: 16px; background: var(--room-soft); color: var(--room-ink); font-size: 15px; font-weight: 600; }
+.savings-now .fig { font-size: 18px; }
+.savings-now .muted { font-weight: 500; }
 .savings-progress { display: block; height: 8px; border-radius: 9px; background: var(--track); overflow: hidden; }
 .savings-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--room); }
 .savings-so-far { margin: -6px 0 0; }
