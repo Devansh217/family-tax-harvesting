@@ -49,7 +49,7 @@ export function buildIcs({ moves, nameOf, lastSafeDay, yearEnd }: IcsInput, stam
     const sell = m.kind === 'harvest_gain' ? `${who}: sell and buy back ${m.name}.`
       : m.kind === 'switch_direct' ? `${who}: sell the regular plan of ${m.name}.`
       : m.kind === 'gift' ? `${who}: gift ${m.name} to ${taker}. ${taker}: sell it once it arrives.`
-      : m.kind === 'harvest_loss' ? `${who}: ${m.closedScheme ? 'sell' : 'sell and buy back'} ${m.name} at a loss.`
+      : m.kind === 'harvest_loss' ? `${who}: ${m.closedScheme || m.needSoon ? 'sell' : 'sell and buy back'} ${m.name} at a loss.`
       : null;
     if (sell === null) continue;
     lines.push(...event(`${m.id}-sell@harvesting`, m.date, `${sell} Open Harvesting for today's units.`, stamp));

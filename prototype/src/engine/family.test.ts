@@ -288,6 +288,30 @@ describe('wait and loss moves', () => {
     }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
     expect(l).toMatchObject({ closedScheme: true, value: rs(50_000), costs: 6_774 });
   });
+
+  it('a holding needed within 12 months is a loss sale only: no buy-back, sale cost only (#146)', () => {
+    const state = {
+      members: [person('a', 'self')],
+      securities: [
+        { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+        { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(500) },
+      ],
+      txns: [
+        buy('a', 'W', '2026-05-01', 1000, 50),
+        { id: 's1', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell' as const, qty: q(1000), amount: rs(1_00_000), source: 't' },
+        buy('a', 'L', '2026-06-01', 100, 1000), // 100 shares at ₹500 = ₹50,000, a ₹50,000 loss
+      ],
+    };
+    const kept = computeFamily(state, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    expect(kept).not.toHaveProperty('needSoon');
+    expect(kept.costs).toBeGreaterThan(6_774);
+    const soon = computeFamily({ ...state, needSoon: { 'a|L': true } }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    expect(soon).toMatchObject({ needSoon: true, value: rs(50_000), costs: 6_774 });
+    const dated = computeFamily({ ...state, needSoon: { 'a|L': true }, datedMoves: [{ moveId: soon.id, date: '2027-02-15' }] }, ASOF, R)
+      .moves.find((x) => x.kind === 'harvest_loss')!;
+    expect(dated.date).toBe('2027-02-15');
+    expect(dated).not.toHaveProperty('buyOn');
+  });
 });
 
 describe('family totals and simulator', () => {
