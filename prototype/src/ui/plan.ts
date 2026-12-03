@@ -97,6 +97,23 @@ export const directPlanLine = (m: Move | Pick<UndatedSwitch, 'name' | 'toIsin' |
 export const exitLoadLine = (m: Move): string | null =>
   m.kind === 'harvest_loss' && m.exitLoadCheck ? 'Check the exit load in your fund statement before selling. Any exit load is not in the figures here.' : null;
 
+/**
+ * Home's "Act before it lapses" moves (#148): the biggest move of each kind first (a tax-free move: harvest, gift or
+ * switch; a loss; a wait), so no kind is hidden behind "All N moves", then free slots by size. Shown in the plan's order.
+ * A move with nothing left to do only fills a slot.
+ */
+export function homeMoves(moves: Move[], n = 3): Move[] {
+  const kindOf = (m: Move) => (m.kind === 'harvest_loss' ? 'loss' : m.kind === 'wait' ? 'wait' : 'taxfree');
+  const bySize = [...moves].sort((a, b) => Number(!!a.noRoom) - Number(!!b.noRoom) || b.saving - a.saving);
+  const picked = new Set<Move>();
+  for (const kind of ['taxfree', 'loss', 'wait']) {
+    const best = bySize.find((m) => !m.noRoom && kindOf(m) === kind);
+    if (best && picked.size < n) picked.add(best);
+  }
+  for (const m of bySize) if (picked.size < n) picked.add(m);
+  return moves.filter((m) => picked.has(m));
+}
+
 /** Import with one member already picked: `#import-<memberId>`. */
 export const importHref = (memberId: string) => `#import-${memberId}`;
 export const importMemberOf = (route: string) => (route.startsWith('import-') ? route.slice(7) || undefined : undefined);
