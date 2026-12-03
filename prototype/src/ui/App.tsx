@@ -12,8 +12,8 @@ import { initialFamily, loadLocal, saveLocal } from '../storage/device';
 import { supabase } from '../cloud';
 import { AppCtx, useApp, type Ctx, type ToastAction } from './app-context';
 import { loadFeatures } from './motion';
-import { ScreenTransition, Toast, useFocusOnRoute, type ToastState } from './shell';
-import { addSnapshot, loadMarket, snapshotOf, withFunds, withPrices, type Market } from './market';
+import { MarketWait, ScreenTransition, Toast, useFocusOnRoute, type ToastState } from './shell';
+import { addSnapshot, loadMarket, snapshotOf, waitsForMarket, withFunds, withPrices, type Market } from './market';
 import { Svg, Icon } from './parts';
 import { Home } from './screens/Home';
 import { MemberScreen } from './screens/Member';
@@ -159,6 +159,9 @@ function Main({ initial }: { initial: AppState }) {
   else if (route === 'about') screen = <About />;
   else if (route === 'account') screen = <Account />;
   else screen = <Home days={days} />;
+  // A real family's figures and moves wait for today's prices: shown before, they would jump a moment later (#142).
+  // The screen mounts only once they settle, so its figures arrive at rest: no changed cue, no reveal.
+  if (waitsForMarket(route, ctx.state, marketSettled)) screen = <MarketWait />;
   // Signed in but not on the beta list: nothing else loads. The Account page stays reachable (sign out, delete).
   if (cloud.status === 'not_invited' && route !== 'account') screen = <InviteOnly />;
 

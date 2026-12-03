@@ -53,6 +53,28 @@ const Screen = forwardRef<HTMLDivElement, { route: string; still: boolean; child
   );
 });
 
+/**
+ * Stands in for a screen while today's prices load (#142): the shape of a headline and a few cards, with no figures,
+ * no moves and no spinner. It never moves, so the real screen simply takes its place.
+ */
+export function MarketWait() {
+  return (
+    <div className="stack market-wait">
+      <p className="muted small" role="status">Getting today&rsquo;s closing prices&hellip;</p>
+      <div className="hero" aria-hidden="true">
+        <span className="wait-bar" style={{ width: '40%' }} />
+        <span className="wait-bar tall" style={{ width: '65%' }} />
+        <span className="wait-bar" style={{ width: '80%' }} />
+      </div>
+      <div className="sheet" aria-hidden="true">
+        {[70, 55, 62].map((w) => (
+          <div key={w} className="li"><span className="wait-bar" style={{ width: `${w}%` }} /></div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** After a route change (never on first load), moves focus to the new screen's h1 once it has rendered. */
 export function useFocusOnRoute(route: string) {
   const first = useRef(true);

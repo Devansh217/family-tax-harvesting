@@ -1,6 +1,7 @@
 import type { FamilyView } from '../engine/family';
 import { withFunds, withPrices } from '../engine/market';
 import type { ISODate, Paise } from '../engine/types';
+import type { AppState } from '../store';
 import type { FundsFile, PriceFile } from '../prices/parse';
 
 // Kept here for the screens that already import them from this file.
@@ -13,22 +14,48 @@ async function getJson(path: string): Promise<PriceFile | null> {
   return j && typeof j.date === 'string' && j.prices ? j : null;
 }
 
+/** How long one price file may take. After this it counts as missing, so a slow network never holds the screens. */
+export const PRICE_TIMEOUT_MS = 4000;
+
 async function fetchJson<T>(path: string): Promise<T | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), PRICE_TIMEOUT_MS);
   try {
-    const r = await fetch(path, { cache: 'no-cache' });
+    const r = await fetch(path, { cache: 'no-cache', signal: ctl.signal });
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-/** Closing prices published with the site by the nightly job. Missing files (local dev, first deploy) are fine. */
+/**
+ * Closing prices published with the site by the nightly job. Missing files (local dev, first deploy) are fine. Never
+ * throws: a file that fails or takes longer than PRICE_TIMEOUT_MS gives null. The three files load side by side.
+ */
 export async function loadMarket(): Promise<Market> {
-  const [latest, previous] = await Promise.all([getJson('./prices/latest.json'), getJson('./prices/previous.json')]);
-  const f = await fetchJson<FundsFile>('./prices/funds.json');
+  const [latest, previous, f] = await Promise.all([
+    getJson('./prices/latest.json'),
+    getJson('./prices/previous.json'),
+    fetchJson<FundsFile>('./prices/funds.json'),
+  ]);
   const funds = f && typeof f.date === 'string' && f.funds && typeof f.funds === 'object' ? f : null;
   return { latest, previous, funds };
+}
+
+/** Screens with no figures worked out from the prices; every other route (Home, Plan, a member, Simulate, Family) has them. */
+const UNPRICED = new Set(['setup', 'admin', 'about', 'account', 'import']);
+
+/**
+ * True while a screen should wait for the price files (#142). Until they settle, a real family's figures use the
+ * prices saved at import and no fund categories, so they and the moves would be wrong for a moment, then jump. The
+ * sample keeps its own prices and never waits; a family with no members has no figures to wait for.
+ */
+export function waitsForMarket(route: string, state: Pick<AppState, 'isSample' | 'members'>, settled: boolean): boolean {
+  if (settled || state.isSample || state.members.length === 0) return false;
+  return !UNPRICED.has(route) && !route.startsWith('import-');
 }
 
 /** One row of the daily history kept in the browser. */

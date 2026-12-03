@@ -523,6 +523,34 @@ for (const size of SIZES) {
         await expectNoSideScroll(page);
       });
 
+      test('a reload shows no rupee figure or move until the price files arrive (#142)', async ({ page }) => {
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        // Hold every price file until the test lets them through.
+        let release = () => {};
+        const arrived = new Promise<void>((r) => { release = r; });
+        await page.route('**/prices/*.json', async (route) => {
+          await arrived;
+          const funds = route.request().url().endsWith('funds.json');
+          await route.fulfill({ json: funds ? { date: '2026-12-02', funds: {} } : { date: '2026-12-02', prices: {} } });
+        });
+        await page.goto('./#plan');
+        await page.reload();
+        await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
+        const waiting = page.getByRole('status').filter({ hasText: /^Getting today.s closing prices/ });
+        await expect(waiting).toBeVisible();
+        await expect(page.locator('main')).not.toContainText('₹');
+        await expect(page.locator('.move')).toHaveCount(0);
+        await page.evaluate(() => { location.hash = 'home'; });
+        await expect(waiting).toBeVisible();
+        await expect(page.locator('main')).not.toContainText('₹');
+        await page.evaluate(() => { location.hash = 'plan'; });
+        release();
+        await expect(waiting).toHaveCount(0);
+        await expect(h1(page, 'Plan')).toBeVisible();
+        await expect(page.locator('main')).toContainText('₹');
+        await expect(page.locator('.move').first()).toBeVisible();
+      });
+
       test('placement on the sample: shares for a share, a fund waits for its harvest, one clubbed name', async ({ page }) => {
         await open(page, 'plan');
         const section = placementSection(page);
