@@ -524,6 +524,90 @@ for (const size of SIZES) {
         await expectNoSideScroll(page);
       });
 
+      test('a reload shows no rupee figure or move until the price files arrive (#142)', async ({ page }) => {
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        // Hold every price file until the test lets them through.
+        let release = () => {};
+        const arrived = new Promise<void>((r) => { release = r; });
+        await page.route('**/prices/*.json', async (route) => {
+          await arrived;
+          const funds = route.request().url().endsWith('funds.json');
+          await route.fulfill({ json: funds ? { date: '2026-12-02', funds: {} } : { date: '2026-12-02', prices: {} } });
+        });
+        await page.goto('./#plan');
+        await page.reload();
+        await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
+        const waiting = page.getByRole('status').filter({ hasText: 'Getting the latest closing prices' });
+        await expect(waiting).toHaveCount(1);
+        await expect(page.getByText('Getting the latest closing prices…')).toBeVisible();
+        await expect(page.locator('main')).not.toContainText('₹');
+        await expect(page.locator('.move')).toHaveCount(0);
+        await page.evaluate(() => { location.hash = 'home'; });
+        await expect(waiting).toHaveCount(1);
+        await expect(page.locator('main')).not.toContainText('₹');
+        await page.evaluate(() => { location.hash = 'plan'; });
+        release();
+        await expect(waiting).toHaveCount(0);
+        await expect(h1(page, 'Plan')).toBeVisible();
+        await expect(page.locator('main')).toContainText('₹');
+        await expect(page.locator('.move').first()).toBeVisible();
+      });
+
+      test('a latest close that lands after the 4 s wait still re-prices, with an old-price line meanwhile (#142)', async ({ page }) => {
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        let release = () => {};
+        const held = new Promise<void>((r) => { release = r; });
+        await page.route('**/prices/*.json', async (route) => {
+          if (!route.request().url().endsWith('latest.json')) return route.fulfill({ json: {} });
+          await held;
+          await route.fulfill({ json: { date: '2026-12-02', source: 'test', prices: {} } });
+        });
+        await page.goto('./#plan');
+        await page.reload();
+        const line = page.getByText(/^Prices are from your statements; the latest close hasn.t loaded\.$/);
+        // The wait ends at about 4 s: the Plan shows, marked as using old prices.
+        await expect(h1(page, 'Plan')).toBeVisible({ timeout: 10_000 });
+        await expect(line).toBeVisible();
+        await expect(page.locator('.move').first()).toBeVisible();
+        await page.evaluate(() => { location.hash = 'simulate'; });
+        await expect(line).toBeVisible();
+        release();
+        await expect(line).toHaveCount(0);
+      });
+
+      test('no move is recorded as shown until a late funds file lands (#142)', async ({ page }) => {
+        let release = () => {};
+        const held = new Promise<void>((r) => { release = r; });
+        await page.route('**/prices/*.json', async (route) => {
+          if (!route.request().url().endsWith('funds.json')) return route.fulfill({ json: {} });
+          await held;
+          await route.fulfill({ json: { date: '2026-12-02', funds: {} } });
+        });
+        const records = async () => {
+          await page.evaluate(() => { location.hash = 'family'; });
+          const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.getByRole('button', { name: /Download a backup/ }).click(),
+          ]);
+          const { readFile } = await import('node:fs/promises');
+          return (JSON.parse(await readFile(await download.path(), 'utf8')).recommendations ?? []) as Array<{ event: string }>;
+        };
+        await restore(page, JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')));
+        // The wait ends at about 4 s and the Plan shows its moves, but funds.json is still on its way.
+        await page.evaluate(() => { location.hash = 'plan'; });
+        await expect(h1(page, 'Plan')).toBeVisible({ timeout: 10_000 });
+        await expect(page.locator('.move').first()).toBeVisible();
+        expect((await records()).filter((r) => r.event === 'shown')).toEqual([]);
+        // Placement records its moves while the Plan is open: stay on it while funds.json lands.
+        await page.evaluate(() => { location.hash = 'plan'; });
+        await expect(h1(page, 'Plan')).toBeVisible();
+        const landed = page.waitForResponse('**/prices/funds.json');
+        release();
+        await landed;
+        await page.waitForTimeout(500);
+        expect((await records()).filter((r) => r.event === 'shown').length).toBeGreaterThan(0);
+      });
+
       test('placement on the sample: shares for a share, a fund waits for its harvest, one clubbed name', async ({ page }) => {
         await open(page, 'plan');
         const section = placementSection(page);

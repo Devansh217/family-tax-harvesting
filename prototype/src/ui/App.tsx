@@ -12,8 +12,8 @@ import { initialFamily, loadLocal, saveLocal } from '../storage/device';
 import { supabase } from '../cloud';
 import { AppCtx, useApp, type Ctx, type ToastAction } from './app-context';
 import { loadFeatures } from './motion';
-import { ScreenTransition, Toast, useFocusOnRoute, type ToastState } from './shell';
-import { addSnapshot, loadMarket, snapshotOf, withFunds, withPrices, type Market } from './market';
+import { MarketWait, ScreenTransition, Toast, useFocusOnRoute, type ToastState } from './shell';
+import { addSnapshot, loadMarket, oldPricesLine, showsOldPrices, snapshotOf, waitsForMarket, withFunds, withPrices, type Market } from './market';
 import { Svg, Icon } from './parts';
 import { Home } from './screens/Home';
 import { MemberScreen } from './screens/Member';
@@ -96,9 +96,14 @@ function Main({ initial }: { initial: AppState }) {
   useFocusOnRoute(route);
   const cloud = useCloud(state, setState, toast);
   const [market, setMarket] = useState<Market>({ latest: null, previous: null, funds: null });
-  // Settled once funds.json has arrived or failed for good (loadMarket never throws; a failure gives nulls).
+  // Two moments (#142). `marketWaitOver`: the price files are in, or the 4 s limit passed; the screens show from then,
+  // and a file that lands later re-prices them. `marketSettled`: every file has arrived or failed for good (loadMarket
+  // never throws; a missing file is null). Until then a fund's category may be unknown, so nothing is recorded.
+  const [marketWaitOver, setMarketWaitOver] = useState(false);
   const [marketSettled, setMarketSettled] = useState(false);
-  useEffect(() => { void loadMarket().then((m) => { setMarket(m); setMarketSettled(true); }); }, []);
+  useEffect(() => {
+    void loadMarket(setMarket, () => setMarketSettled(true)).then((m) => { setMarket(m); setMarketWaitOver(true); });
+  }, []);
 
   // The sample family keeps its own made-up prices; real families are re-priced at the latest close.
   const live = !state.isSample;
@@ -159,6 +164,12 @@ function Main({ initial }: { initial: AppState }) {
   else if (route === 'about') screen = <About />;
   else if (route === 'account') screen = <Account />;
   else screen = <Home days={days} />;
+  // A real family's figures and moves wait for today's prices: shown before, they would jump a moment later (#142).
+  // The screen mounts only once they settle, so its figures arrive at rest: no changed cue, no reveal.
+  const waiting = waitsForMarket(route, ctx.state, marketWaitOver);
+  if (waiting) screen = <MarketWait />;
+  // No latest close (a slow link past the limit, or a failure): Plan, a member and Simulate say their prices are old.
+  const oldPrices = !waiting && showsOldPrices(route) && cloud.status !== 'not_invited' ? oldPricesLine(ctx.state, market) : null;
   // Signed in but not on the beta list: nothing else loads. The Account page stays reachable (sign out, delete).
   if (cloud.status === 'not_invited' && route !== 'account') screen = <InviteOnly />;
 
@@ -194,6 +205,7 @@ function Main({ initial }: { initial: AppState }) {
             </div>
           )}
           <ChooseCopy />
+          {oldPrices && <p className="note">{oldPrices}</p>}
           <ScreenTransition route={route}>{screen}</ScreenTransition>
           <Footer />
         </main>
