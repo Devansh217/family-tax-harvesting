@@ -187,6 +187,8 @@ export type Move =
      * data, and never counted in the season's figures: it is a pointer to a later harvest, not a move.
      */
     harvestRoom?: Paise;
+    /** The units that `harvestRoom` is, at today's price. */
+    harvestQty?: Qty;
   })
   | (MoveBase & { kind: 'gift'; fromId: string; toId: string; gain: Paise })
   | (MoveBase & {
@@ -895,12 +897,23 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
 
     // Once a wait's lot turns long-term it could be harvested inside the room the plan leaves. Earliest first, so the
     // cards never promise more room than is left; the room is sized as for a harvest (an approx lot with the cushion).
+    // A switch to direct waiting to turn long-term (equity, before 31 March) will switch inside the room on its date, so
+    // it claims its gain first when its date is earlier, with the cushion, since its lots may be at average cost.
+    const switchClaims = moves.filter((m): m is Extract<Move, { kind: 'switch_direct' }> => m.kind === 'switch_direct' && m.memberId === v.member.id
+      && m.when === 'wait' && !!m.until && m.until < rules.end && m.gain > 0 && secs.get(m.isin)?.taxType === 'equity');
+    const claims = [
+      ...waits.map((w) => ({ until: w.move.until, w })),
+      ...switchClaims.map((m) => ({ until: m.until!, gain: Math.round(m.gain * (1 + APPROX_MARGIN)) })),
+    ].sort((a, b) => a.until.localeCompare(b.until) || ('w' in a ? 1 : 0) - ('w' in b ? 1 : 0));
     let left = v.roomAfterPlan;
-    for (const { move, front, sec } of waits.sort((a, b) => a.move.until.localeCompare(b.move.until))) {
-      if (left < MIN_GAIN) break;
+    for (const c of claims) {
+      if (!('w' in c)) { left = Math.max(0, left - c.gain); continue; }
+      const { move, front, sec } = c.w;
+      if (left < MIN_GAIN) continue;
       const r = harvestableQty([front], sec, move.until, rules, left, 0);
       if (r.gain < MIN_GAIN) continue;
       move.harvestRoom = r.gain;
+      move.harvestQty = r.qty;
       move.reasons.push(r.gain === move.gain
         ? `After ${plainDate(move.until)} this gain can be made tax-free inside ${v.member.name}'s room before 31 March, by selling and buying back`
         : `After ${plainDate(move.until)}, ${rupees(r.gain)} of this gain can be made tax-free inside ${v.member.name}'s room before 31 March, by selling and buying back`);
@@ -947,7 +960,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (m.noRoom) return m;
     // A wait on old data, or for a member whose room may be smaller, promises no room (#149).
     if (m.kind === 'wait' && m.harvestRoom != null && (oldFor(m.memberId, m.account) || oldestOldOf(m.memberId))) {
-      const { harvestRoom: _, ...rest } = m;
+      const { harvestRoom: _, harvestQty: __, ...rest } = m;
       m = { ...rest, reasons: m.reasons.slice(0, 1) };
     }
     const oldData = oldFor(giverOf(m), m.account);

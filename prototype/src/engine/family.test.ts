@@ -979,7 +979,7 @@ describe('wait cards name the room left for the gain (#149)', () => {
     // No long-term gains to harvest, so the whole ₹1,25,000 room is left; the ₹50,000 gain fits in it.
     const fam = computeFamily({ members: [person('a', 'self')], securities: [sec('H', 1500)], txns: [buy('a', 'H', '2025-12-06', 100, 1000)] }, ASOF, R);
     const w = waitOf(fam, 'H');
-    expect(w).toMatchObject({ until: '2026-12-07', gain: rs(50_000), harvestRoom: rs(50_000) });
+    expect(w).toMatchObject({ until: '2026-12-07', gain: rs(50_000), harvestRoom: rs(50_000), harvestQty: q(100) });
     expect(w.reasons).toContain("After 7 Dec 2026 this gain can be made tax-free inside a's room before 31 March, by selling and buying back");
     expect(w.saving).toBe(rs(3_900)); // unchanged: 50,000 × (20% − 12.5%) × 1.04
   });
@@ -996,7 +996,7 @@ describe('wait cards name the room left for the gain (#149)', () => {
     expect(fam.moves.find((x) => x.kind === 'harvest_gain')).toMatchObject({ isin: 'X', gain: rs(75_000) });
     expect(fam.members[0]!.roomAfterPlan).toBe(rs(50_000));
     expect(waitOf(fam, 'H1')).toMatchObject({ until: '2026-12-07', gain: rs(40_000), harvestRoom: rs(40_000) });
-    expect(waitOf(fam, 'H2')).toMatchObject({ until: '2027-01-11', gain: rs(30_000), harvestRoom: rs(9_900) });
+    expect(waitOf(fam, 'H2')).toMatchObject({ until: '2027-01-11', gain: rs(30_000), harvestRoom: rs(9_900), harvestQty: q(33) });
     expect(waitOf(fam, 'H2').reasons).toContain("After 11 Jan 2027, ₹9,900 of this gain can be made tax-free inside a's room before 31 March, by selling and buying back");
   });
 
@@ -1025,6 +1025,19 @@ describe('wait cards name the room left for the gain (#149)', () => {
     }, ASOF, R);
     expect(fam.members[0]!.roomAfterPlan).toBe(rs(60_000));
     expect(waitOf(fam, 'H')).toMatchObject({ gain: rs(1_00_000), harvestRoom: rs(54_500) });
+  });
+
+  it('a switch to direct that is waiting to turn long-term claims its room first when its date is earlier', () => {
+    // The regular fund F turns long-term on 21 Nov with a ₹1,00,000 gain: it then switches inside the room, claiming its
+    // gain with the 10% cushion (₹1,10,000), since its lots may be at the broker's average cost. ₹15,000 is left for H
+    // (₹500 a share): 30 shares, ₹15,000.
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [sec('F', 200, { listed: false, plan: 'regular', category: 'Equity Scheme - Flexi Cap Fund' }), sec('H', 1500)],
+      txns: [buy('a', 'F', '2025-11-20', 1000, 100), buy('a', 'H', '2025-12-06', 200, 1000)],
+    }, ASOF, R);
+    expect(fam.moves.find((x) => x.kind === 'switch_direct')).toMatchObject({ when: 'wait', until: '2026-11-21', gain: rs(1_00_000) });
+    expect(waitOf(fam, 'H')).toMatchObject({ until: '2026-12-07', gain: rs(1_00_000), harvestRoom: rs(15_000), harvestQty: q(30) });
   });
 
   it('promises no room on old data', () => {
