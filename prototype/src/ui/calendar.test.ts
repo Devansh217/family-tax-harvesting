@@ -65,8 +65,9 @@ describe('buildIcs', () => {
     expect(g).toContain('Asha: gift Nifty 50 Index Fund to Ravi. Ravi: sell it once it arrives. Open');
     expect(g).toContain('Ravi: buy back Nifty 50 Index Fund.');
     const l = mk({ kind: 'harvest_loss' });
-    expect(l).toContain('Asha: sell Nifty 50 Index Fund at a loss. Open');
-    expect(l).toContain('Asha: buy back Nifty 50 Index Fund if you want it.');
+    expect(l).toContain('Asha: sell and buy back Nifty 50 Index Fund at a loss. Open');
+    expect(l).toContain('Asha: buy back Nifty 50 Index Fund.');
+    expect(l).not.toContain('if you want it');
   });
   it('gives a close-ended scheme\'s loss sale no buy-back event (#80)', () => {
     const s = unfold(buildIcs(input([{ ...gain, kind: 'harvest_loss', closedScheme: true, buyOn: undefined } as Move])));
