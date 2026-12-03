@@ -13,7 +13,7 @@ import { rememberOrigin } from '../expand';
 import { useOnboarding } from '../onboarding';
 import { Onboarding } from './Onboarding';
 import { Figure } from '../Figure';
-import { addsUp, approxIn, harvestDone, planView } from '../plan';
+import { homeHeadline, planView } from '../plan';
 import { Basket } from './Savings';
 
 export function SampleBanner() {
@@ -44,13 +44,8 @@ export function Home({ days }: { days: number }) {
   const leftOut = notDone.length - open.length;
   // The same figure as the Plan headline (#108): counted moves only, done or not.
   const view = planView(fam, state.recommendations);
-  const aboutGain = approxIn(addsUp(view), harvestDone(view));
-  const finished = harvestDone(view);
-  const headFigure = finished ? view.gainDone : view.gainTotal;
   const family = state.isSample ? 'Mehta family' : 'Your family';
-  const headSay = `${family} ${finished ? 'made' : 'can make'} ${aboutGain ? 'about ' : ''}${inr(headFigure)} of gains tax-free`;
-  // "31 March": the day the room lapses, from the rules.
-  const yearEndLong = new Date(`${fam.rules.end}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const head = homeHeadline(view, { family, isSample: state.isSample, rules: fam.rules, ended: days < 0 });
   const uncertain = fam.totals.uncertainLots;
   const gaps = setupGaps(state.members, asOf);
   const toCheck = new Set(fam.members.flatMap((v) => v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).map((h) => h.isin))).size;
@@ -73,15 +68,15 @@ export function Home({ days }: { days: number }) {
         </div>
         <div className="home-title">
           <h1>
-            {view.gainTotal <= 0 ? family : (
+            {!head ? family : (
               <>
-                {state.isSample ? `The ${family}` : family} {finished ? 'made' : 'can make'} {aboutGain ? 'about ' : ''}
-                <Figure className="good" value={headFigure} say={headSay}>{inr(headFigure)}</Figure>
-                {finished ? ' of gains tax\u2011free this season.' : ` of gains tax\u2011free before ${yearEndLong}.`}
+                {head.lead}
+                <Figure className="good" value={head.figure} say={head.say}>{inr(head.figure)}</Figure>
+                {head.tail}
               </>
             )}
           </h1>
-          {view.gainTotal > 0 && <Basket v={view} size={64} quiet />}
+          {head && <Basket v={view} size={64} quiet />}
         </div>
         {leftOut > 0 && (
           <p className="small muted">

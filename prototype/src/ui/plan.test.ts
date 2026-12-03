@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft } from './plan';
+import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -384,6 +384,36 @@ describe('the savings moment (#108)', () => {
       ['4', "gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller"],
       ['3', 'it was based on data from 31 Mar 2026'],
     ]);
+  });
+
+  describe("Home's headline (#141)", () => {
+    const o = { family: 'Mehta family', isSample: true, rules: FY_2026_27, ended: false };
+    const text = (h: ReturnType<typeof homeHeadline>) => h && `${h.lead}${h.figure}${h.tail}`;
+
+    it('before done: can make the whole figure before the year ends, estimated', () => {
+      const h = homeHeadline(view([harvest('1', 10_000_00), harvest('2', 5_000_00)]), o)!;
+      expect(text(h)).toBe('The Mehta family can make 1500000 of gains tax\u2011free before 31 March, estimated.');
+      expect(h.say).toMatch(/estimated$/);
+    });
+
+    it('after Harvest done: made the done figure this season, estimated; "Your family" has no "The"', () => {
+      const a = harvest('1', 10_000_00);
+      const h = homeHeadline(view([a], [statusRecord(a, 'done', at)]), { ...o, family: 'Your family', isSample: false })!;
+      expect(text(h)).toBe('Your family made 1000000 of gains tax\u2011free this season, estimated.');
+    });
+
+    it('after the year ends with moves open: only what was done, named by the year, never "before 31 March"', () => {
+      const a = harvest('1', 10_000_00), b = harvest('2', 5_000_00);
+      const h = homeHeadline(view([a, b], [statusRecord(a, 'done', at)]), { ...o, ended: true })!;
+      expect(text(h)).toBe(`The Mehta family made 1000000 of gains tax\u2011free in ${FY_2026_27.label}, estimated.`);
+      expect(homeHeadline(view([a, b]), { ...o, ended: true })).toBeNull();
+    });
+
+    it('says "about" only when a counted approximate move is in the figure, and nothing in the zero state', () => {
+      expect(homeHeadline(view([harvest('1', 10_000_00, { approx: true } as Partial<Move>)]), o)!.about).toBe(true);
+      expect(homeHeadline(view([harvest('1', 10_000_00)]), o)!.about).toBe(false);
+      expect(homeHeadline(view([loss('1')]), o)).toBeNull();
+    });
   });
 
   describe('"What\'s left" after Harvest done (#141)', () => {

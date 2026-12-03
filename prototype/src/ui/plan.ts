@@ -401,3 +401,27 @@ export function whatsLeft(
   out.push({ text: `The tax-free room resets on ${dateLabel(next)}.`, muted: true });
   return out;
 }
+
+/** Home's headline sentence (#141), around the figure. Always "estimated" (GUARDRAILS §6). Null: show the family name alone. */
+export interface HomeHeadline { lead: string; about: boolean; figure: Paise; tail: string; say: string }
+
+export function homeHeadline(v: PlanView, o: { family: string; isSample: boolean; rules: { label: string; end: ISODate }; ended: boolean }): HomeHeadline | null {
+  if (v.gainTotal <= 0) return null;
+  const finished = harvestDone(v);
+  // After the year ends, open moves can't be made any more: only what was done stands.
+  const made = finished || o.ended;
+  const figure = made ? v.gainDone : v.gainTotal;
+  if (figure <= 0) return null;
+  const about = approxIn(addsUp(v), made);
+  const yearEnd = new Date(`${o.rules.end}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const when = finished ? 'this season' : o.ended ? `in ${o.rules.label}` : `before ${yearEnd}`;
+  const verb = made ? 'made' : 'can make';
+  const tail = ` of gains tax‑free ${when}, estimated.`;
+  return {
+    lead: `${o.isSample ? `The ${o.family}` : o.family} ${verb} ${about ? 'about ' : ''}`,
+    about,
+    figure,
+    tail,
+    say: `${o.family} ${verb} ${about ? 'about ' : ''}${inr(figure)} of gains tax-free ${when}, estimated`,
+  };
+}
