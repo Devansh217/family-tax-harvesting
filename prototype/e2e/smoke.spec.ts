@@ -9,8 +9,9 @@ const SIZES = [
   { name: 'phone', use: { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true } },
 ];
 
-const SCREENS: Array<{ route: string; heading: string }> = [
-  { route: 'home', heading: 'Mehta family' },
+const SCREENS: Array<{ route: string; heading: string | RegExp }> = [
+  // Home's h1 is the headline sentence, "The Mehta family can make ₹X …" (#141).
+  { route: 'home', heading: /Mehta family/ },
   { route: 'plan', heading: 'Plan' },
   { route: 'simulate', heading: 'Simulate a sale' },
   { route: 'family', heading: 'Family' },
@@ -43,7 +44,7 @@ async function open(page: Page, route: string) {
 /** The first screen of a real family with no files. */
 const ONBOARDING = 'Start with you, then add your family';
 
-const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name, ...(typeof name === 'string' ? { exact: true } : {}) });
 
 /** Plan's "Done this season" list. */
 const doneSection = (page: Page) => page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Done this season' }) });
@@ -201,7 +202,7 @@ for (const size of SIZES) {
 
       test('Compare is gone: no nav item, and an old #compare link opens Home', async ({ page }) => {
         await open(page, 'compare');
-        await expect(h1(page, 'Mehta family')).toBeVisible();
+        await expect(h1(page, /Mehta family/)).toBeVisible();
         await expect(page.locator('nav a[href="#compare"]')).toHaveCount(0);
         await expect(page.getByRole('link', { name: 'Compare', exact: true })).toHaveCount(0);
       });
@@ -218,7 +219,7 @@ for (const size of SIZES) {
         await expect(card).toHaveCount(0);
         // The choice is saved in this browser.
         await page.reload();
-        await expect(h1(page, 'Mehta family')).toBeVisible();
+        await expect(h1(page, /Mehta family/)).toBeVisible();
         await expect(page.getByRole('region', { name: 'Before you start' })).toHaveCount(0);
       });
 
@@ -263,7 +264,7 @@ for (const size of SIZES) {
         await expect(page).toHaveURL(/#import$/);
         // The skip lasts until a reload, so go back without one.
         await page.evaluate(() => { location.hash = 'home'; });
-        await expect(h1(page, 'Your family')).toBeVisible();
+        await expect(h1(page, /^Your family/)).toBeVisible();
         await expect(page.getByRole('link', { name: /Priya/ }).first()).toBeVisible();
       });
 

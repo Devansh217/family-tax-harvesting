@@ -344,7 +344,7 @@ export function Plan() {
       <SampleBanner />
       <header className="stack">
         <div className="row-between"><h1>Plan</h1><span className="small muted">{fam.rules.label}</span></div>
-        <SavingsHeadline v={view} titleOf={(mv) => describe(mv, nameOf, () => 0).title} />
+        <SavingsHeadline v={view} titleOf={(mv) => describe(mv, nameOf, () => 0).title} gaps={gaps} />
         <LastSafeDay />
         <CalendarButton />
         {nowTotal > 0 && <p className="small" data-testid="now-total">Moves can cut <strong className="fig">{inr(nowTotal)}</strong> from this year&rsquo;s tax, estimated{nowDone > 0 && <span className="muted"> · {inr(nowDone)} done</span>}</p>}

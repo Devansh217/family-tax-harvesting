@@ -6,14 +6,15 @@ import { LastSafeDay, MoveRow, movesNotDone } from './Plan';
 import { setupGapText, setupGaps } from './memberFields';
 import { FirstRunNotice } from './About';
 import { SinceClose } from './SinceClose';
-import { isLaterBenefit, isMarked } from '../../engine/family';
+import { isMarked } from '../../engine/family';
 import { visibleGapCount } from '../warnings';
 import { isBondLike } from '../../engine/isin';
 import { rememberOrigin } from '../expand';
 import { useOnboarding } from '../onboarding';
 import { Onboarding } from './Onboarding';
 import { Figure } from '../Figure';
-import { addsUp, approxIn, planView } from '../plan';
+import { addsUp, approxIn, harvestDone, planView } from '../plan';
+import { Basket } from './Savings';
 
 export function SampleBanner() {
   const { state, update, go, toast } = useApp();
@@ -43,9 +44,13 @@ export function Home({ days }: { days: number }) {
   const leftOut = notDone.length - open.length;
   // The same figure as the Plan headline (#108): counted moves only, done or not.
   const view = planView(fam, state.recommendations);
-  const aboutGain = approxIn(addsUp(view));
-  const openLater = open.filter(isLaterBenefit).reduce((a, m) => a + m.saving, 0);
-  const openNow = open.filter((m) => !isLaterBenefit(m)).reduce((a, m) => a + m.saving, 0);
+  const aboutGain = approxIn(addsUp(view), harvestDone(view));
+  const finished = harvestDone(view);
+  const headFigure = finished ? view.gainDone : view.gainTotal;
+  const family = state.isSample ? 'Mehta family' : 'Your family';
+  const headSay = `${family} ${finished ? 'made' : 'can make'} ${aboutGain ? 'about ' : ''}${inr(headFigure)} of gains tax-free`;
+  // "31 March": the day the room lapses, from the rules.
+  const yearEndLong = new Date(`${fam.rules.end}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
   const uncertain = fam.totals.uncertainLots;
   const gaps = setupGaps(state.members, asOf);
   const toCheck = new Set(fam.members.flatMap((v) => v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).map((h) => h.isin))).size;
@@ -58,13 +63,32 @@ export function Home({ days }: { days: number }) {
   return (
     <>
       <SampleBanner />
-      <div className="row-between" style={{ alignItems: 'center' }}>
-        <h1>{state.isSample ? 'Mehta family' : 'Your family'}</h1>
-        <span className={`chip time ${days <= 30 ? 'urgent' : ''}`}>
-          <Svg size={15}>{Icon.clock}</Svg>
-          {days >= 0 ? `${days} days left in ${fam.rules.label}` : `${fam.rules.label} has ended`}
-        </span>
-      </div>
+      <header className="home-head">
+        <div className="home-kicker">
+          <span className="kicker">{family} · {fam.rules.label}</span>
+          <span className={`chip time ${days <= 30 ? 'urgent' : ''}`}>
+            <Svg size={15}>{Icon.clock}</Svg>
+            {days >= 0 ? `${days} days left` : `${fam.rules.label} has ended`}
+          </span>
+        </div>
+        <div className="home-title">
+          <h1>
+            {view.gainTotal <= 0 ? family : (
+              <>
+                {state.isSample ? `The ${family}` : family} {finished ? 'made' : 'can make'} {aboutGain ? 'about ' : ''}
+                <Figure className="good" value={headFigure} say={headSay}>{inr(headFigure)}</Figure>
+                {finished ? ' of gains tax\u2011free this season.' : ` of gains tax\u2011free before ${yearEndLong}.`}
+              </>
+            )}
+          </h1>
+          {view.gainTotal > 0 && <Basket v={view} size={64} quiet />}
+        </div>
+        {leftOut > 0 && (
+          <p className="small muted">
+            {leftOut === 1 ? 'Leaves out 1 move that rests on old data. See the plan.' : `Leaves out ${leftOut} moves that rest on old data. See the plan.`}
+          </p>
+        )}
+      </header>
       <FirstRunNotice />
 
       {cloud.session && !state.isSample && !state.alerts?.seasonHelp && !state.alerts?.chosen && (
@@ -72,36 +96,22 @@ export function Home({ days }: { days: number }) {
       )}
       <LastSafeDay />
       <div className="grid-2">
-        <section className="hero" aria-labelledby="room-h">
-          <h2 id="room-h" className="hero-line">
-            <Figure className="hero-figure" value={totals.freeRoom} say={`Tax-free room still unused is now ${inr(totals.freeRoom)}`}>{inr(totals.freeRoom)}</Figure>
-            of tax-free room is still unused across {state.members.length} {state.members.length === 1 ? 'member' : 'members'}
-          </h2>
-          <div className="stackbar" role="img" aria-label={`Free room by member, and ${inr(used)} already used`}>
-            {fam.members.map((v, i) => v.plan.room.free > 0 && (
-              <span key={v.member.id} className={i % 2 ? 'alt' : undefined} style={{ flexBasis: `${(v.plan.room.free / totals.limit) * 100}%` }} title={`${v.member.name}: ${inr(v.plan.room.free)}`}>
-                {v.plan.room.free / totals.limit > 0.07 ? v.member.name.charAt(0) : ''}
-              </span>
-            ))}
-            {used > 0 && <span className="used" style={{ flexBasis: `${(used / totals.limit) * 100}%` }}>{used / totals.limit > 0.12 ? 'Used' : ''}</span>}
-          </div>
-          {totals.bonusFree > 0 && (
-            <p className="small muted">Plus <strong className="fig good">{inr(totals.bonusFree)}</strong> of unused basic exemption that low-income members can set against gains.</p>
-          )}
-          <div className="row-between" style={{ alignItems: 'center', paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-            <span className="small muted">Your family can make this much of its gains tax-free this season, estimated</span>
-            <Figure className="chip room" style={{ fontSize: 15, padding: '4px 12px' }} value={view.gainTotal} say={`Your family can make ${aboutGain ? 'about ' : ''}${inr(view.gainTotal)} of gains tax-free this season, estimated`}>{aboutGain ? 'about ' : ''}{inr(view.gainTotal)}</Figure>
-          </div>
-          <p className="tiny muted" style={{ marginTop: -8 }}>
-            Moves still to do avoid up to {inr(openLater)} of tax later, when you sell, in a year your gains would pass {inr(fam.rules.ltcgExemption)}.
-            {openNow > 0 && <> Plus {inr(openNow)} less tax this year from losses and waiting.</>}
-          </p>
-          {leftOut > 0 && (
-            <p className="tiny" style={{ color: 'var(--time)' }}>
-              {leftOut === 1 ? 'Leaves out 1 move that rests on old data. See the plan.' : `Leaves out ${leftOut} moves that rest on old data. See the plan.`}
+        <section className="stack" style={{ gap: 14 }}>
+          <div className="room-card" aria-labelledby="room-h">
+            <span id="room-h" className="room-label">Tax-free room left this year</span>
+            <Figure className="room-num" value={totals.freeRoom} say={`Tax-free room left this year is now ${inr(totals.freeRoom)}`}>{inr(totals.freeRoom)}</Figure>
+            <div className="room-seg" role="img" aria-label={`Free room by member, and ${inr(used)} already used`}>
+              {fam.members.map((v) => v.plan.room.free > 0 && (
+                <span key={v.member.id} style={{ flexGrow: v.plan.room.free }} title={`${v.member.name}: ${inr(v.plan.room.free)}`} />
+              ))}
+              {used > 0 && <span className="used" style={{ flexGrow: used }} title={`${inr(used)} used`} />}
+            </div>
+            <p className="small">
+              {inr(fam.rules.ltcgExemption)} a person each year{used > 0 ? `; ${inr(used)} already used` : ''}.
+              {totals.bonusFree > 0 && <> Plus <strong className="fig">{inr(totals.bonusFree)}</strong> of unused basic exemption that low-income members can set against gains.</>}
             </p>
-          )}
-          <a className="btn primary block" href="#plan">See the plan <Svg size={18}>{Icon.arrow}</Svg></a>
+          </div>
+          <a className="btn cta block" href="#plan">See the plan <Svg size={18}>{Icon.arrow}</Svg></a>
         </section>
 
         <Section title="Room by member" id="mem-h" action={<a href="#family" className="small link-action" style={{ fontWeight: 600, textDecoration: 'none' }}>Manage</a>}>

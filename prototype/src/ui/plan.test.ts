@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt } from './plan';
+import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -384,6 +384,50 @@ describe('the savings moment (#108)', () => {
       ['4', "gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller"],
       ['3', 'it was based on data from 31 Mar 2026'],
     ]);
+  });
+
+  describe('"What\'s left" after Harvest done (#141)', () => {
+    const names: Record<string, string> = { a: 'Meera', b: 'You' };
+    const nameOf = (id: string) => names[id] ?? id;
+    const gap = (memberId: string, key: string) => ({ memberId, key, href: `#import-${memberId}` }) as Parameters<typeof whatsLeft>[1][number];
+
+    it('asks for each missing import in a short line, once per member and file, with the link that fixes it', () => {
+      const v = view([], [statusRecord(harvest('1', 1_000_00), 'detected_done', at)]);
+      const lines = whatsLeft(v, [gap('a', 'old_room'), gap('a', 'pnl_again'), gap('b', 'no_holdings'), gap('a', 'funds_no_dates'), gap('a', 'funds_to_check')], nameOf, FY_2026_27);
+      expect(lines.map((l) => [l.text, l.href])).toEqual([
+        ["Import Meera's tax P&L for this year.", '#import-a'],
+        ['Import your holdings file.', '#import-b'],
+        ["Import Meera's detailed CAS.", '#import-a'],
+        ["Pick a tax type for Meera's funds to check.", '#import-a'],
+        ['The tax-free room resets on 1 Apr 2027.', undefined],
+      ]);
+    });
+
+    it('a flagged done move asks for its import and never promises it will count later', () => {
+      const room = harvest('1', 90_000_00, { roomMayBeSmaller: '2026-04-01' });
+      const lines = whatsLeft(view([], [statusRecord(room, 'done', at)]), [gap('a', 'old_room')], nameOf, FY_2026_27).map((l) => l.text);
+      expect(lines).toContain("Import Meera's tax P&L for this year.");
+      expect(lines.join(' ')).not.toMatch(/counts? once|will count|count it/i);
+    });
+
+    it('moves marked done by hand ask for a settle check and the new statements; detected ones and waits do not', () => {
+      const marked = whatsLeft(view([], [statusRecord(harvest('1', 1_000_00), 'done', at)]), [], nameOf, FY_2026_27).map((l) => l.text);
+      expect(marked).toEqual([
+        "Check each sale in your broker's tax P&L once it settles.",
+        'Import the new statements so next year starts from the new buy prices.',
+        'The tax-free room resets on 1 Apr 2027.',
+      ]);
+      expect(whatsLeft(view([], [statusRecord(harvest('1', 1_000_00), 'detected_done', at)]), [], nameOf, FY_2026_27).map((l) => l.text))
+        .toEqual(['The tax-free room resets on 1 Apr 2027.']);
+      // A wait is a sale on a later day; it buys nothing back, so it asks only for the settle check.
+      expect(whatsLeft(view([], [statusRecord(wait('2'), 'done', at)]), [], nameOf, FY_2026_27).map((l) => l.text))
+        .toEqual(["Check each sale in your broker's tax P&L once it settles.", 'The tax-free room resets on 1 Apr 2027.']);
+    });
+
+    it('the reset line is always last and muted', () => {
+      const lines = whatsLeft(view([]), [], nameOf, FY_2026_27);
+      expect(lines.at(-1)).toEqual({ text: 'The tax-free room resets on 1 Apr 2027.', muted: true });
+    });
   });
 
   describe('share line (C-5)', () => {
