@@ -125,6 +125,7 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
             : <><span className="hero-figure" aria-hidden="true" ref={digits}>{inr(from)}</span><span className="sr-only">{inr(figure)}</span></>}
         </button>
         <p className="savings-sentence">{sentence}</p>
+        {v.nowTotal > 0 && <NowLine v={v} className="savings-now" />}
         {!finished && <p className="small muted">Tap the figure to see how it adds up.</p>}
       </div>
       <span className="savings-progress" aria-hidden="true"><m.span initial={false} animate={{ width: `${basketLevel(v) * 100}%`, transition: still ? fade(0, true) : SPRING.soft }} /></span>
@@ -136,6 +137,15 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
       {finished && <WhatsLeft v={v} gaps={gaps} />}
       <div className="savings-share"><ShareLine v={v} /></div>
     </section>
+  );
+}
+
+/** What the moves cut from this year's tax (losses and waits): in the headline, or on its own when there is no headline. */
+export function NowLine({ v, className }: { v: PlanView; className: string }) {
+  return (
+    <p className={className} data-testid="now-total">
+      Moves can cut <strong className="fig">{inr(v.nowTotal)}</strong> from this year&rsquo;s tax, estimated{v.nowDone > 0 && <span className="muted"> · {inr(v.nowDone)} done</span>}
+    </p>
   );
 }
 
