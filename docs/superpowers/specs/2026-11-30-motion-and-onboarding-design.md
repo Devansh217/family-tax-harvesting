@@ -174,7 +174,7 @@ The Plan headline is what `planView` already returns: `gainTotal` is gains that 
 - **"How it adds up" sheet:** one row per countable move with a tax-free gain (avatar, label, and its `taxFreeGainOf`), summing to `gainTotal`. `wait` and loss moves have none, so they are not rows. Flagged moves are listed struck through with "Not counted", and the reason. This is DESIGN §3's Explain sheet, built for this one figure.
 
 #### The basket
-- **The basket is the Plan's own meter**, not a new illustration: a pale fern "possible" layer and a fern "done" layer. Its fill is `gainDone / gainTotal`.
+- **The basket is a bowl that fills** (founder's decision, 3 Dec 2026: the mockup boards win over the earlier "no new illustration" line). It is the bowl drawn on the Done, PlanAfter and Home boards, with a pale fern "possible" layer and a fern "done" layer. Its fill is `gainDone / gainTotal`. Plan shows it above the headline figure; Home shows a small, still copy beside its headline whenever `gainTotal > 0`. A thin progress bar under the sentence repeats the level for anyone who reads bars faster than bowls.
 - It fills from empty on the house curve over 450 ms on the first view of Plan in each app load (rule 4; nothing is stored, so "first view" is per load). After that it follows `gainDone / gainTotal` on the spring whenever either changes: grains only for a tick here or a detected done.
 - **New gains lower it.** When `gainTotal` rises (a new import), the ratio falls. That is expected and needs no flourish. A done arriving by sync raises it with no grains.
 - **What never fills it:** a loss harvest (`taxFreeGainOf` is 0), a flagged move (open or done), `noRoom`, a `wait` move, and placement.
@@ -342,5 +342,5 @@ Claude's calls. The founder can overrule any of them.
 - Spring stiffness and damping, inside the bounds given (`snappy` about 250 ms, `soft` 300–350 ms).
 - Grain artwork, within 7 fern grains, at most 80°, under 700 ms.
 - Which long-list rows stagger and which enter at once (cap 8).
-- Whether Home also shows a small basket after the first reveal.
+- ~~Whether Home also shows a small basket after the first reveal.~~ Answered 3 Dec 2026: yes, a small still bowl (see The basket).
 - Test approach for motion itself: logic gets unit tests; motion is checked in the running app.

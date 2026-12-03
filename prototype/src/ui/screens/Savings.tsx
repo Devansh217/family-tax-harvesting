@@ -7,7 +7,7 @@ import { inr } from '../format';
 import { announce, Figure } from '../Figure';
 import { buzz, DUR, EASE, fade, SPRING, useInstant } from '../motion';
 import { Avatar } from '../parts';
-import { addsUp, approxIn, basketLevel, harvestDone, shareLine, type PlanView } from '../plan';
+import { addsUp, approxIn, basketLevel, harvestDone, shareLine, whatsLeft, type PlanGap, type PlanView } from '../plan';
 import { reveal } from '../reveal';
 
 // The savings moment on the Plan (spec piece C): the headline sentence with the gains made tax-free, the basket that
@@ -58,8 +58,12 @@ function useCountUp(el: React.RefObject<HTMLSpanElement>, from: Paise, to: Paise
 
 type Phase = 'adding' | 'counting' | 'rest';
 
-/** The Plan's headline, basket, "How it adds up" and share line. `titleOf` names a move as its card does. */
-export function SavingsHeadline({ v, titleOf }: { v: PlanView; titleOf: (mv: Move) => string }) {
+/**
+ * The Plan's headline (#141, the boards `PlanAfter` and `Done`): the bowl, a centred kicker, figure and sentence, the
+ * progress bar, and once the harvest is done the ticked moves and "What's left". `titleOf` names a move as its card
+ * does; `gaps` are the plan's own gaps, which "What's left" turns into short import lines.
+ */
+export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleOf: (mv: Move) => string; gaps?: PlanGap[] }) {
   const { state, viewing } = useApp();
   const still = useInstant();
   const rows = addsUp(v);
@@ -100,7 +104,7 @@ export function SavingsHeadline({ v, titleOf }: { v: PlanView; titleOf: (mv: Mov
   if (v.gainTotal <= 0) return <ZeroState v={v} />;
 
   return (
-    <section className="hero savings" aria-label="Gains made tax-free" onClick={skip}>
+    <section className="savings" aria-label="Gains made tax-free" onClick={skip}>
       {phase === 'adding' && (
         <p className="small muted adding" aria-hidden="true">
           Adding up the family&rsquo;s lots&hellip;
@@ -111,28 +115,71 @@ export function SavingsHeadline({ v, titleOf }: { v: PlanView; titleOf: (mv: Mov
           ))}
         </p>
       )}
-      <p className="hero-line">
-        {kicker}{about ? ' about' : ''}{' '}
-        <button type="button" className={`savings-figure${glow ? ' glow' : ''}`} aria-label={`${inr(figure)}: how it adds up`} aria-expanded={open} aria-controls={sheetId} onClick={() => setOpen((o) => !o)}>
+      <Basket v={v} glow={glow} />
+      <div className="savings-head">
+        <span className="kicker">{kicker}</span>
+        <button type="button" className={`savings-figure${glow ? ' glow' : ''}`} aria-label={`${about ? 'about ' : ''}${inr(figure)}: how it adds up`} aria-expanded={open} aria-controls={sheetId} onClick={() => setOpen((o) => !o)}>
+          {about && <span className="about" aria-hidden="true">about</span>}
           {phase === 'rest'
             ? <Figure className="hero-figure" value={figure} say={say}>{inr(figure)}</Figure>
             : <><span className="hero-figure" aria-hidden="true" ref={digits}>{inr(from)}</span><span className="sr-only">{inr(figure)}</span></>}
         </button>
-        {' '}{sentence}
-      </p>
-      <Basket v={v} />
-      <p className="small muted">
-        {finished ? `${v.doneCount} of ${v.doneCount} moves done.` : <><strong className="fig good">{inr(v.gainDone)}</strong> made tax-free so far · {v.doneCount} of {v.liveCount} moves done</>}
-      </p>
-      {finished && v.done.filter((d) => !d.counted && d.reason).map((d) => (
-        <p key={d.move.id} className="tiny" style={{ color: 'var(--time)' }}>{titleOf(d.move)}: not counted, because {d.reason}.</p>
-      ))}
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="btn ghost sm" aria-expanded={open} aria-controls={sheetId} onClick={() => setOpen((o) => !o)}>How it adds up</button>
-        <ShareLine v={v} />
+        <p className="savings-sentence">{sentence}</p>
+        {!finished && <p className="small muted">Tap the figure to see how it adds up.</p>}
       </div>
+      <span className="savings-progress" aria-hidden="true"><m.span initial={false} animate={{ width: `${basketLevel(v) * 100}%`, transition: still ? fade(0, true) : SPRING.soft }} /></span>
+      {!finished && (
+        <p className="small muted savings-so-far"><strong className="fig good">{inr(v.gainDone)}</strong> made tax-free so far · {v.doneCount} of {v.liveCount} moves done</p>
+      )}
       <AddsUp id={sheetId} open={open} rows={rows} total={v.gainTotal} titleOf={titleOf} />
+      {finished && <DoneList v={v} titleOf={titleOf} />}
+      {finished && <WhatsLeft v={v} gaps={gaps} />}
+      <div className="savings-share"><ShareLine v={v} /></div>
     </section>
+  );
+}
+
+/** The ticked moves under Harvest done: tick, title, who and account, and the gain. A flagged move is struck through. */
+function DoneList({ v, titleOf }: { v: PlanView; titleOf: (mv: Move) => string }) {
+  const { nameOf } = useApp();
+  return (
+    <ul className="done-list" aria-label="Moves done this season">
+      {v.done.map(({ move, counted, reason }) => {
+        const who = 'fromId' in move ? `${nameOf(move.fromId)} to ${nameOf(move.toId)}` : nameOf(move.memberId);
+        const gain = taxFreeGainOf(move);
+        const amount = gain > 0 ? inr(gain) : move.saving > 0 ? `${inr(move.saving)} less tax` : null;
+        return (
+          <li key={move.id} className="done-row">
+            <span className="done-tick" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2"><path d="M5 12l5 5 9-10" /></svg></span>
+            <span className="grow stack" style={{ gap: 0, minWidth: 0 }}>
+              <span className="done-title">{titleOf(move)}</span>
+              <span className="small muted">{who}{move.account ? ` · ${move.account}` : ''}</span>
+              {!counted && reason && <span className="tiny" style={{ color: 'var(--time)' }}>Left out: {reason}.</span>}
+            </span>
+            {amount && (
+              <span className="done-amt">
+                <span className={`fig small ${counted ? 'good' : 'struck'}`}>{amount}</span>
+                {!counted && reason && <span className="tiny" style={{ color: 'var(--time)' }}>not counted</span>}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** "What's left" under Harvest done: lines from the plan's gaps and done records (`whatsLeft`), never placeholder copy. */
+function WhatsLeft({ v, gaps }: { v: PlanView; gaps: PlanGap[] }) {
+  const { fam, nameOf } = useApp();
+  const lines = whatsLeft(v, gaps, nameOf, fam.rules);
+  return (
+    <div className="left-card">
+      <span className="kicker">What&rsquo;s left</span>
+      {lines.map((l) => (
+        <p key={l.text} className={`small${l.muted ? ' muted' : ''}`}>{l.href ? <a href={l.href}>{l.text}</a> : l.text}</p>
+      ))}
+    </div>
   );
 }
 
@@ -143,33 +190,47 @@ function ZeroState({ v }: { v: PlanView }) {
   return <p className="small" style={{ color: 'var(--time)' }}>{flagged === 1 ? '1 move is' : `${flagged} moves are`} left out until their data is fresh: see each move.</p>;
 }
 
+/** The bowl's outline (board `Done.dc.html`), in its 160 × 110 box. */
+const BOWL = 'M14 40h132l-14 58a10 10 0 0 1-10 8H38a10 10 0 0 1-10-8z';
+/** How far down a layer sits for a level 0..1: empty is below the bowl, full stops short of the rim, as on the boards. */
+const layerY = (level: number) => 106 - level * 0.85 * 62;
+
 /**
- * The basket: a pale fern "possible" layer and a fern "done" layer at gainDone / gainTotal. Fills from empty on the
- * house curve on the first Plan view in this load; after that it follows the level on the soft spring. Grains fall
- * into it for a tick here, or once for a done an import found this session.
+ * The basket: a bowl with a pale fern "possible" layer and a fern "done" layer at gainDone / gainTotal. Fills from
+ * empty on the house curve on the first Plan view in this load; after that it follows the level on the soft spring.
+ * Grains fall into it for a tick here, or once for a done an import found this session.
  */
-function Basket({ v }: { v: PlanView }) {
-  const still = useInstant();
+export function Basket({ v, glow = false, size = 170, quiet = false }: { v: Pick<PlanView, 'gainDone' | 'gainTotal' | 'done'>; glow?: boolean; size?: number; quiet?: boolean }) {
+  const still = useInstant() || quiet;
   const level = basketLevel(v);
-  const [first] = useState(() => !basketSeen);
-  useEffect(() => { basketSeen = true; }, []);
+  const clip = useId();
+  const [first] = useState(() => !basketSeen && !quiet);
+  useEffect(() => { if (!quiet) basketSeen = true; }, [quiet]);
   // Bursts: from a tick (after this Plan opened), or once for dones an import found.
   const poured = usePours();
   const [base] = useState(poured);
   const [found, setFound] = useState(0);
   useEffect(() => {
+    if (quiet) return;
     const ids = reveal.takeGrains();
     if (ids.some((id) => v.done.some((d) => d.move.id === id && d.counted && taxFreeGainOf(d.move) > 0))) setFound(1);
     // Once, on open: later records arrive with the next import's own grains.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const burst = poured - base + found;
+  const burst = quiet ? 0 : poured - base + found;
+  const rise = still ? fade(0, true) : first ? { duration: 0.45, ease: EASE } : SPRING.soft;
   return (
-    <div className="basket" role="img" aria-label={`${inr(v.gainDone)} of ${inr(v.gainTotal)} made tax-free so far`}>
-      <m.span
-        className="basket-done"
-        initial={first && !still ? { width: '0%' } : false}
-        animate={{ width: `${level * 100}%`, transition: still ? fade(0, true) : first ? { duration: 0.45, ease: EASE } : SPRING.soft }}
-      />
+    <div className={`savings-bowl${glow ? ' glow' : ''}`} style={{ height: Math.round(size * 0.82) }} role="img" aria-label={`${inr(v.gainDone)} of ${inr(v.gainTotal)} made tax-free so far`}>
+      <svg viewBox="0 0 160 110" width={size} height={Math.round((size * 110) / 160)} aria-hidden="true">
+        <defs><clipPath id={clip}><path d={BOWL} /></clipPath></defs>
+        <g clipPath={`url(#${clip})`}>
+          <rect x="0" y="0" width="160" height="110" fill="var(--sunk)" />
+          <m.rect x="0" y="0" width="160" height="110" fill="#CFE0D3" initial={first && !still ? { y: layerY(0) } : false} animate={{ y: layerY(1), transition: rise }} />
+          <m.rect x="0" y="0" width="160" height="110" fill="var(--room)" initial={first && !still ? { y: layerY(0) } : false} animate={{ y: layerY(level), transition: rise }} />
+          <path d="M0 52h160M0 64h160M0 76h160M0 88h160M0 100h160" stroke="var(--room-ink)" strokeOpacity=".12" strokeWidth="2" />
+        </g>
+        <path d={BOWL} fill="none" stroke="var(--room-ink)" strokeWidth="4" strokeLinejoin="round" />
+        <path d="M8 40h144" stroke="var(--room-ink)" strokeWidth="6" strokeLinecap="round" />
+      </svg>
       {burst > 0 && !still && <Grains key={burst} />}
     </div>
   );
@@ -179,7 +240,7 @@ function Basket({ v }: { v: PlanView }) {
 function Grains() {
   const items: ReactNode[] = [];
   for (let i = 0; i < GRAINS; i++) {
-    const x = 12 + i * 12; // spread across the left of the basket, where the fill is
+    const x = 22 + i * 9; // spread across the bowl's mouth
     const turn = ((i % 2 ? 1 : -1) * (20 + ((i * 23) % 60)));
     items.push(<i key={i} style={{ left: `${x}%`, animationDelay: `${i * 30}ms`, ['--turn' as string]: `${turn}deg` }} />);
   }

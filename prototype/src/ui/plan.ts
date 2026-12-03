@@ -355,3 +355,73 @@ export const doneToast = (m: Move): string => {
 /** The toast when the last move that can be done now is ticked. */
 export const harvestDoneToast = (v: PlanView): string =>
   `${approxIn(addsUp(v), true) ? 'About ' : ''}${inr(v.gainDone)} of gains made tax-free this season, estimated. See you next March.`;
+
+/** One line of the "What's left" card under Harvest done, with the link that fixes it when there is one. */
+export interface LeftLine { text: string; href?: string; muted?: boolean }
+
+/** The short import line for each gap the plan still has, keyed by the file that fixes it. */
+const LEFT_BY_GAP: Partial<Record<PlanGap['key'], (whose: string) => string>> = {
+  old_room: (w) => `Import ${w} tax P&L for this year.`,
+  pnl_again: (w) => `Import ${w} tax P&L for this year.`,
+  pnl_overlap: (w) => `Import ${w} tax P&L for this year.`,
+  buyback_pnl: (w) => `Import ${w} tax P&L for this year.`,
+  no_holdings: (w) => `Import ${w} holdings file.`,
+  old_data: (w) => `Import ${w} holdings file.`,
+  holdings_no_date: (w) => `Import ${w} holdings file.`,
+  shares_no_dates: (w) => `Import ${w} holdings file or older tradebooks.`,
+  funds_no_dates: (w) => `Import ${w} detailed CAS.`,
+  funds_to_check: (w) => `Pick a tax type for ${w} funds to check.`,
+};
+
+/**
+ * "What's left" once the harvest is done (#141), from real state only: an import line for each gap the plan still has
+ * (one per member and file), a settle check and a re-import when any move was marked done by hand (a detected done is
+ * already in a statement), and the day the room resets. A flagged move gets its import line and never a promise that
+ * it will count later (`markedWhenDone`).
+ */
+export function whatsLeft(
+  v: Pick<PlanView, 'done'>, gaps: Array<Pick<PlanGap, 'memberId' | 'key' | 'href'>>, nameOf: (id: string) => string, rules: { end: ISODate },
+): LeftLine[] {
+  const out: LeftLine[] = [];
+  const seen = new Set<string>();
+  for (const g of gaps) {
+    const line = LEFT_BY_GAP[g.key];
+    if (!line) continue;
+    const whose = possessive(nameOf(g.memberId));
+    const text = line(whose === 'Your' ? 'your' : whose);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push({ text, href: g.href });
+  }
+  const byHand = v.done.filter((d) => !d.detected);
+  if (byHand.length > 0) out.push({ text: "Check each sale in your broker's tax P&L once it settles." });
+  if (byHand.some((d) => d.move.kind !== 'wait')) out.push({ text: 'Import the new statements so next year starts from the new buy prices.' });
+  const [y, m, d] = rules.end.split('-').map(Number) as [number, number, number];
+  const next = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  out.push({ text: `The tax-free room resets on ${dateLabel(next)}.`, muted: true });
+  return out;
+}
+
+/** Home's headline sentence (#141), around the figure. Always "estimated" (GUARDRAILS §6). Null: show the family name alone. */
+export interface HomeHeadline { lead: string; about: boolean; figure: Paise; tail: string; say: string }
+
+export function homeHeadline(v: PlanView, o: { family: string; isSample: boolean; rules: { label: string; end: ISODate }; ended: boolean }): HomeHeadline | null {
+  if (v.gainTotal <= 0) return null;
+  const finished = harvestDone(v);
+  // After the year ends, open moves can't be made any more: only what was done stands.
+  const made = finished || o.ended;
+  const figure = made ? v.gainDone : v.gainTotal;
+  if (figure <= 0) return null;
+  const about = approxIn(addsUp(v), made);
+  const yearEnd = new Date(`${o.rules.end}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const when = finished ? 'this season' : o.ended ? `in ${o.rules.label}` : `before ${yearEnd}`;
+  const verb = made ? 'made' : 'can make';
+  const tail = ` of gains tax‑free ${when}, estimated.`;
+  return {
+    lead: `${o.isSample ? `The ${o.family}` : o.family} ${verb} ${about ? 'about ' : ''}`,
+    about,
+    figure,
+    tail,
+    say: `${o.family} ${verb} ${about ? 'about ' : ''}${inr(figure)} of gains tax-free ${when}, estimated`,
+  };
+}
