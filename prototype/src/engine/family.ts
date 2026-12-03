@@ -179,7 +179,17 @@ export type Move =
     /** An unlisted fund: it may charge an exit load, which the app can't work out, so the card says to check it (#115). */
     exitLoadCheck?: true;
   })
-  | (MoveBase & { kind: 'wait'; memberId: string; gain: Paise; until: ISODate; days: number })
+  | (MoveBase & {
+    kind: 'wait'; memberId: string; gain: Paise; until: ISODate; days: number;
+    /**
+     * Gain that could be sold and bought back inside the member's room once the lot turns long-term, before the year ends
+     * (#149). Out of the room left after the plan's own moves, shared across the member's waits by date. Never set on old
+     * data, and never counted in the season's figures: it is a pointer to a later harvest, not a move.
+     */
+    harvestRoom?: Paise;
+    /** The units that `harvestRoom` is, at today's price. */
+    harvestQty?: Qty;
+  })
   | (MoveBase & { kind: 'gift'; fromId: string; toId: string; gain: Paise })
   | (MoveBase & {
     kind: 'switch_direct'; memberId: string;
@@ -820,6 +830,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   // 3. Loss harvesting against tax already due this year, and 4. wait alerts. Known-data lots only.
   for (const v of views) {
     let stDue = v.plan.stTaxable, ltDue = v.plan.ltTaxable;
+    const waits: Array<{ move: Extract<Move, { kind: 'wait' }>; front: Lot; sec: Security }> = [];
     const items = v.holdings
       .filter((h) => h.taxType === 'equity' && h.price != null)
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, ...q })))
@@ -903,7 +914,34 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const taxAvoided = Math.round(gain * (ST - LT));
         push({ kind: 'wait', memberId: v.member.id, isin: h.isin, name: h.name, account, qty: front.qty, value: valueOf(sec, front.qty), gain, until, days, taxAvoided, costs: 0, saving: taxAvoided,
           reasons: [`Turns long-term on ${plainDate(until)}: taxed at 12.5% instead of 20% if sold after that`] });
+        // A sale-and-buy-back needs a fund that can be bought again and money not needed soon, as for a harvest.
+        if (until < rules.end && !isClosedScheme(sec) && !needSoon(v.member.id, h.isin)) waits.push({ move: moves.at(-1) as Extract<Move, { kind: 'wait' }>, front, sec });
       }
+    }
+
+    // Once a wait's lot turns long-term it could be harvested inside the room the plan leaves. Earliest first, so the
+    // cards never promise more room than is left; the room is sized as for a harvest (an approx lot with the cushion).
+    // A switch to direct waiting to turn long-term (equity, before 31 March) will switch inside the room on its date, so
+    // it claims its gain first when its date is earlier, with the cushion, since its lots may be at average cost.
+    const switchClaims = moves.filter((m): m is Extract<Move, { kind: 'switch_direct' }> => m.kind === 'switch_direct' && m.memberId === v.member.id
+      && m.when === 'wait' && !!m.until && m.until < rules.end && m.gain > 0 && secs.get(m.isin)?.taxType === 'equity');
+    const claims = [
+      ...waits.map((w) => ({ until: w.move.until, w })),
+      ...switchClaims.map((m) => ({ until: m.until!, gain: Math.round(m.gain * (1 + APPROX_MARGIN)) })),
+    ].sort((a, b) => a.until.localeCompare(b.until) || ('w' in a ? 1 : 0) - ('w' in b ? 1 : 0));
+    let left = v.roomAfterPlan;
+    for (const c of claims) {
+      if (!('w' in c)) { left = Math.max(0, left - c.gain); continue; }
+      const { move, front, sec } = c.w;
+      if (left < MIN_GAIN) continue;
+      const r = harvestableQty([front], sec, move.until, rules, left, 0);
+      if (r.gain < MIN_GAIN) continue;
+      move.harvestRoom = r.gain;
+      move.harvestQty = r.qty;
+      move.reasons.push(r.gain === move.gain
+        ? `After ${plainDate(move.until)} this gain can be made tax-free inside ${v.member.name}'s room before 31 March, by selling and buying back`
+        : `After ${plainDate(move.until)}, ${rupees(r.gain)} of this gain can be made tax-free inside ${v.member.name}'s room before 31 March, by selling and buying back`);
+      left -= r.used;
     }
   }
 
@@ -944,6 +982,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   };
   const marked: Move[] = moves.map((m) => {
     if (m.noRoom) return m;
+    // A wait on old data, or for a member whose room may be smaller, promises no room (#149).
+    if (m.kind === 'wait' && m.harvestRoom != null && (oldFor(m.memberId, m.account) || oldestOldOf(m.memberId))) {
+      const { harvestRoom: _, harvestQty: __, ...rest } = m;
+      m = { ...rest, reasons: m.reasons.slice(0, 1) };
+    }
     const oldData = oldFor(giverOf(m), m.account);
     const usesRoom = m.kind === 'harvest_gain' || m.kind === 'gift' || (m.kind === 'switch_direct' && m.taxFreeGain > 0);
     const roomMayBeSmaller = usesRoom ? oldestOldOf(receiverOf(m)) : undefined;
