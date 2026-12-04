@@ -8,7 +8,7 @@ import { Avatar, Disclaimer, Svg, Icon } from '../parts';
 import { SampleBanner } from './Home';
 import { Placement, placementTitle } from './Placement';
 import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
-import { buildIcs } from '../calendar';
+import { buildIcs, calendarMoves } from '../calendar';
 import { brokerOf } from '../warnings';
 import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, planGaps, planView, type PlanGap } from '../plan';
 import { buzz, DUR, fade, SPRING, useInstant } from '../motion';
@@ -316,14 +316,15 @@ export function LastSafeDay() {
   return <p className="small">Last safe day to sell this year: <strong>{dateLabel(day)}</strong></p>;
 }
 
-/** Downloads the dated steps as a calendar file. Shown once at least one move has a day. */
+/** Downloads the dated steps not yet done as a calendar file. Shown while at least one such move has a day. */
 function CalendarButton() {
-  const { fam, nameOf } = useApp();
+  const { fam, state, nameOf } = useApp();
   const safe = useLastSafeDay();
-  if (!fam.moves.some((m) => m.date && !m.noRoom)) return null;
+  const moves = calendarMoves(fam.moves, state.done, state.recommendations);
+  if (moves.length === 0) return null;
   const download = () => {
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-    const ics = buildIcs({ moves: fam.moves, nameOf, lastSafeDay: safe, yearEnd: fam.rules.end }, stamp);
+    const ics = buildIcs({ moves, nameOf, lastSafeDay: safe, yearEnd: fam.rules.end }, stamp);
     const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
     const a = document.createElement('a');
     a.href = url; a.download = 'harvesting-2026-27.ics';

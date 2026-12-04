@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Move } from '../engine/family';
-import { buildIcs } from './calendar';
+import type { RecommendationRecord } from '../engine/records';
+import { buildIcs, calendarMoves } from './calendar';
 
 const nameOf = (id: string) => (id === 'a' ? 'Asha' : 'Ravi');
 const base = { isin: 'INF1', name: 'Nifty 50 Index Fund', account: '', qty: 123_450_000, value: 5_000_000, taxAvoided: 0, costs: 0, saving: 0, reasons: [] };
@@ -98,5 +99,30 @@ describe('buildIcs', () => {
   it('a gift event names the receiver\'s sale too (m4)', () => {
     const g = { ...base, id: 'g1', kind: 'gift', fromId: 'a', toId: 'r', gain: 1, date: '2027-02-15' } as unknown as Move;
     expect(unfold(buildIcs(input([g])))).toContain('SUMMARY:Asha: gift Nifty 50 Index Fund to Ravi. Ravi: sell it once it arrives');
+  });
+});
+
+describe('calendarMoves (#156)', () => {
+  const ticked = { ...gain, id: 'm2' } as Move;
+  const seen = { ...gain, id: 'm3' } as Move;
+  const undated = { ...gain, id: 'm4', date: undefined, buyOn: undefined } as Move;
+  const noRoom = { ...gain, id: 'm5', noRoom: true } as Move;
+  const records: RecommendationRecord[] = [{ moveId: 'm3', at: '2027-02-01', event: 'detected_done', move: seen }];
+
+  it('leaves out moves ticked done or seen done in a statement, and moves with no day or no room', () => {
+    const kept = calendarMoves([gain, ticked, seen, undated, noRoom], { m2: true }, records);
+    expect(kept.map((m) => m.id)).toEqual(['m1']);
+    const s = buildIcs(input(kept));
+    expect(s).toContain('UID:m1-sell@harvesting');
+    expect(s).not.toContain('m2-');
+    expect(s).not.toContain('m3-');
+  });
+
+  it('keeps a move un-ticked after being ticked', () => {
+    expect(calendarMoves([gain], { m1: false }, []).map((m) => m.id)).toEqual(['m1']);
+  });
+
+  it('is empty once every dated move is done, so the button hides', () => {
+    expect(calendarMoves([gain, seen, undated], { m1: true }, records)).toEqual([]);
   });
 });
