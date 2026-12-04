@@ -11,7 +11,7 @@ import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
 import { effectiveTxns } from '../../engine/openingLots';
 import { unitMismatches } from '../units';
-import { importHref } from '../plan';
+import { importHref, movesNotDone } from '../plan';
 import { cgSchedule, EXEMPT_NOTE, isSaleRow, SALE_SECTIONS } from '../../engine/cgSchedule';
 import { scheduleCsv, scheduleFileName } from '../csv';
 import { bookedDisplay, currentPnls, hasYearPnl, pnlCheckCopy, holdingsNoteLines, oversellLine, pnlCoverage, visibleOversells } from '../warnings';
@@ -102,8 +102,7 @@ export function MemberScreen({ id }: { id: string }) {
   if (!v) return <div className="sheet empty"><p>This member no longer exists.</p><a className="btn" href="#home">Back to family</a></div>;
 
   const { member, year, holdings, plan, planned: plannedSale } = v;
-  const planned = fam.moves
-    .filter((m) => !state.done[m.id])
+  const planned = movesNotDone(fam.moves, state.done, state.recommendations)
     .reduce((a, m) => a + ((m.kind === 'harvest_gain' && m.memberId === id) || (m.kind === 'gift' && m.toId === id) ? m.gain : 0), 0);
   const roomTotal = plan.room.free + plan.bonus.free;
   const plannedShown = view === 'plan' ? Math.min(planned, roomTotal) : 0;

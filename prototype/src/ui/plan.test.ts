@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves } from './plan';
+import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves, movesNotDone } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -532,5 +532,24 @@ describe("Home's top three moves (#148)", () => {
     const moves = [mv('l0', 'harvest_loss', 0, { noRoom: true }), mv('g1', 'harvest_gain', 16_000_00), mv('l1', 'harvest_loss', 800_00), mv('w1', 'wait', 3_900_00), mv('g2', 'harvest_gain', 9_000_00)];
     expect(ids(homeMoves(moves))).toEqual(['g1', 'l1', 'w1']);
     expect(ids(homeMoves(moves, 4))).toEqual(['g1', 'l1', 'w1', 'g2']);
+  });
+});
+
+describe('moves left to do agree with the Plan screen (#154)', () => {
+  const mv = (id: string) => ({ id, kind: 'harvest_gain', gain: 1_000_00, saving: 100_00, noRoom: false }) as unknown as Move;
+  const [a, b, c] = [mv('a'), mv('b'), mv('c')];
+
+  it('leaves out a move seen as done in a statement, which never sets the tick', () => {
+    const records = [statusRecord(b, 'detected_done', 't1')];
+    expect(movesNotDone([a, b, c], {}, records).map((m) => m.id)).toEqual(['a', 'c']);
+  });
+
+  it('leaves out a move ticked done by hand, and brings back one ticked and then unticked', () => {
+    expect(movesNotDone([a, b, c], { a: true, c: false }, []).map((m) => m.id)).toEqual(['b', 'c']);
+  });
+
+  it('keeps a move whose only record is shown or done-then-undone', () => {
+    const records = [statusRecord(a, 'shown', 't1'), statusRecord(b, 'done', 't1'), statusRecord(b, 'undone', 't2')];
+    expect(movesNotDone([a, b], { b: false }, records).map((m) => m.id)).toEqual(['a', 'b']);
   });
 });

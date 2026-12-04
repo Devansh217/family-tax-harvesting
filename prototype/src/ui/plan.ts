@@ -98,6 +98,15 @@ export const exitLoadLine = (m: Move): string | null =>
   m.kind === 'harvest_loss' && m.exitLoadCheck ? 'Check the exit load in your fund statement before selling. Any exit load is not in the figures here.' : null;
 
 /**
+ * Moves still to do: not ticked done, and not seen as done in a statement (a `detected_done` record, which never sets the
+ * tick). The same rule the move card and the Plan screen use, so Home and the member pages agree with them (#154).
+ */
+export function movesNotDone(moves: Move[], done: Record<string, boolean>, records: RecommendationRecord[]): Move[] {
+  const seen = new Set(records.filter((r) => r.event === 'detected_done').map((r) => r.moveId));
+  return moves.filter((m) => !done[m.id] && !seen.has(m.id));
+}
+
+/**
  * Home's "Act before it lapses" moves (#148): the biggest move of each kind first (a tax-free move: harvest, gift or
  * switch; a loss; a wait), so no kind is hidden behind "All N moves", then free slots by size. Shown in the plan's order.
  * A move with nothing left to do only fills a slot.

@@ -14,7 +14,6 @@ import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, ex
 import { buzz, DUR, fade, SPRING, useInstant } from '../motion';
 import { fillsBasket, NowLine, pourGrains, SavingsHeadline } from './Savings';
 
-export const movesNotDone = (moves: Move[], done: Record<string, boolean>) => moves.filter((m) => !done[m.id]);
 
 const KIND_ORDER: Array<{ kind: Move['kind']; title: string; blurb: string }> = [
   { kind: 'harvest_gain', title: 'Sell and buy back', blurb: 'Books long-term gain inside the member’s tax-free room and resets the cost higher, so that gain is never taxed. Buy back on the next trading day; mutual funds take 1–2 days to pay out. Bought-back units count as short-term for a year, so skip money you need within 12 months.' },

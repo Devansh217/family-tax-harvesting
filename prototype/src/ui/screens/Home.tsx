@@ -2,7 +2,7 @@ import { startOwnFamily } from '../../store';
 import { useApp } from '../app-context';
 import { inr, inrShort, ltLabel } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
-import { LastSafeDay, MoveRow, movesNotDone } from './Plan';
+import { LastSafeDay, MoveRow } from './Plan';
 import { setupGapText, setupGaps } from './memberFields';
 import { FirstRunNotice } from './About';
 import { SinceClose } from './SinceClose';
@@ -13,7 +13,7 @@ import { rememberOrigin } from '../expand';
 import { useOnboarding } from '../onboarding';
 import { Onboarding } from './Onboarding';
 import { Figure } from '../Figure';
-import { homeHeadline, homeMoves, planView } from '../plan';
+import { homeHeadline, homeMoves, movesNotDone, planView } from '../plan';
 import { Basket } from './Savings';
 
 export function SampleBanner() {
@@ -38,7 +38,7 @@ export function Home({ days }: { days: number }) {
 
   const { totals } = fam;
   const used = totals.limit - totals.freeRoom;
-  const notDone = movesNotDone(fam.moves, state.done);
+  const notDone = movesNotDone(fam.moves, state.done, state.recommendations);
   // Moves on old data are left out of the figures, as on the Plan headline.
   const open = notDone.filter((m) => !isMarked(m));
   const leftOut = notDone.length - open.length;
