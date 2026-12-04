@@ -3,7 +3,7 @@ import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { isBondLike } from '../engine/isin';
-import { dateLabel, inr, possessive, twinName } from './format';
+import { dateLabel, inr, possessive, twinName, units, unitWord } from './format';
 import { currentPnls, hasYearPnl, preBuybackPnls, type ImportLike } from './warnings';
 
 /** Days a move can be put on: from today to the last safe day, or to the end of the tax year when that is not known. */
@@ -113,6 +113,19 @@ export function homeMoves(moves: Move[], n = 3): Move[] {
   for (const m of bySize) if (picked.size < n) picked.add(m);
   return moves.filter((m) => picked.has(m));
 }
+
+/**
+ * A wait card's next step (#149): once the lot turns long-term, the gain (or the part the room left holds) can be sold and
+ * bought back inside the member's room before the year ends. The figure is the engine's `harvestRoom`.
+ */
+export const waitRoomLine = (m: Move, nameOf: (id: string) => string): string | null => {
+  if (m.kind !== 'wait' || !m.harvestRoom || !m.harvestQty) return null;
+  const whose = possessive(nameOf(m.memberId));
+  const room = `can be made tax-free inside ${whose === 'Your' ? 'your' : whose} room: sell and buy back before 31 Mar. Check the figures again on the day.`;
+  return m.harvestQty >= m.qty
+    ? `After ${dateLabel(m.until, false)} this gain (${inr(m.harvestRoom)} at today's price) ${room}`
+    : `After ${dateLabel(m.until, false)}, ${units(m.harvestQty)} ${unitWord(m.isin, m.harvestQty)} (${inr(m.harvestRoom)} of gain at today's price) ${room}`;
+};
 
 /** Import with one member already picked: `#import-<memberId>`. */
 export const importHref = (memberId: string) => `#import-${memberId}`;

@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves } from './plan';
+import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -318,6 +318,24 @@ describe('switch and loss card lines (#76, #115)', () => {
     expect(exitLoadLine(loss({ exitLoadCheck: true }))).toBe('Check the exit load in your fund statement before selling. Any exit load is not in the figures here.');
     expect(exitLoadLine(loss())).toBeNull();
     expect(exitLoadLine(sw())).toBeNull();
+  });
+});
+
+describe('wait card room line (#149)', () => {
+  const wait = (o: object = {}) => ({ id: 'w', isin: 'INE000X01011', name: 'H Ltd', account: '', qty: 1_000_000, value: 1, taxAvoided: 0, costs: 0, saving: 0, reasons: [],
+    kind: 'wait', memberId: 'a', gain: 40_000_00, until: '2026-12-07', days: 23, ...o }) as Move;
+  const nameOf = (id: string) => (id === 'a' ? 'Asha' : 'You');
+
+  it('says the gain can be made tax-free inside the member\'s room once it turns long-term', () => {
+    expect(waitRoomLine(wait({ harvestRoom: 40_000_00, harvestQty: 1_000_000 }), nameOf)).toBe("After 7 Dec this gain (₹40,000 at today's price) can be made tax-free inside Asha's room: sell and buy back before 31 Mar. Check the figures again on the day.");
+  });
+  it('names the part that fits when the room left is smaller than the gain', () => {
+    expect(waitRoomLine(wait({ harvestRoom: 9_900_00, harvestQty: 330_000, until: '2027-01-11' }), nameOf)).toBe("After 11 Jan, 33 shares (₹9,900 of gain at today's price) can be made tax-free inside Asha's room: sell and buy back before 31 Mar. Check the figures again on the day.");
+  });
+  it('reads "your room" for You, and has no line without room or on other moves', () => {
+    expect(waitRoomLine(wait({ memberId: 'me', harvestRoom: 40_000_00, harvestQty: 1_000_000 }), nameOf)).toBe("After 7 Dec this gain (₹40,000 at today's price) can be made tax-free inside your room: sell and buy back before 31 Mar. Check the figures again on the day.");
+    expect(waitRoomLine(wait(), nameOf)).toBeNull();
+    expect(waitRoomLine({ ...wait(), kind: 'harvest_gain' } as Move, nameOf)).toBeNull();
   });
 });
 
