@@ -7,7 +7,8 @@ name: Issue status
 #     `status: in review` label, native Status "In review", board card "In review";
 #   merged: status labels removed, native Status "Done", board card "Done". GitHub closes the issue itself;
 #   turned back into a draft, or closed without merging: `status: building`, "In progress" (work not in review).
-# One PR closing two issues moves both; one issue failing doesn't stop the others.
+# One PR closing two issues moves both; one issue failing doesn't stop the others. Issues already closed move only on a
+# merge. Not handled: an issue whose `Closes #N` is edited out of the body keeps its status (move it by hand).
 #
 # Labels and the native Status use the built-in token. The board is a user project, which the built-in token can't
 # reach: that step needs a repo secret PROJECT_TOKEN (a fine-grained token with Projects read and write on the owner's
@@ -50,7 +51,7 @@ jobs:
       - name: Move each issue the PR closes
         shell: bash
         run: |
-          set -uo pipefail
+          set +e -uo pipefail  # Actions starts bash with -e; per-issue failures are handled below, never fatal
           name="${REPO#*/}"
           if [ "$MERGED" = "true" ]; then target="Done"; board="Done"; label=""
           elif [ "$STATE" = "closed" ] || [ "$DRAFT" = "true" ]; then target="In progress"; board="In progress"; label="status: building"
@@ -58,10 +59,13 @@ jobs:
 
           if ! refs=$(gh api graphql -f owner="$OWNER" -f name="$name" -F pr="$PR" -f query='
               query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
-                closingIssuesReferences(first:20){nodes{number id repository{nameWithOwner} labels(first:50){nodes{name}}}}}}}'); then
+                closingIssuesReferences(first:20){nodes{number id state repository{nameWithOwner} labels(first:50){nodes{name}}}}}}}'); then
             echo "::error::Could not read the issues PR #$PR closes."; exit 1
           fi
-          issues=$(jq -c --arg repo "$REPO" '.data.repository.pullRequest.closingIssuesReferences.nodes[] | select(.repository.nameWithOwner == $repo)' <<<"$refs")
+          # GitHub keeps closed issues in the list. Only a merge may touch them (to set Done); otherwise a second PR naming
+          # an issue another PR already closed would pull it back to In review or In progress.
+          issues=$(jq -c --arg repo "$REPO" --arg merged "$MERGED" '.data.repository.pullRequest.closingIssuesReferences.nodes[]
+            | select(.repository.nameWithOwner == $repo) | select($merged == "true" or .state == "OPEN")' <<<"$refs")
           if [ -z "$issues" ]; then echo "PR #$PR closes no issue in this repo; nothing to move."; exit 0; fi
 
           # Native Status id, read by name.
