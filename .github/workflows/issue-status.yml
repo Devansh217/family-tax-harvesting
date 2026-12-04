@@ -1,0 +1,124 @@
+name: Issue status
+
+# Moves the issues a PR closes through the board (#72). "The issues a PR closes" is GitHub's own list
+# (closingIssuesReferences: `Closes #N` / Fixes / Resolves in the body, outside code, plus issues linked in the sidebar),
+# the same list GitHub closes on merge. Only PRs into main, since GitHub closes issues only on a default-branch merge.
+#   opened, reopened, ready for review, or body edited while open and not a draft:
+#     `status: in review` label, native Status "In review", board card "In review";
+#   merged: status labels removed, native Status "Done", board card "Done". GitHub closes the issue itself;
+#   turned back into a draft, or closed without merging: `status: building`, "In progress" (work not in review).
+# One PR closing two issues moves both; one issue failing doesn't stop the others. Issues already closed move only on a
+# merge. Not handled: an issue whose `Closes #N` is edited out of the body keeps its status (move it by hand).
+#
+# Labels and the native Status use the built-in token. The board is a user project, which the built-in token can't
+# reach: that step needs a repo secret PROJECT_TOKEN (a fine-grained token with Projects read and write on the owner's
+# account). Without it the step says so and skips; the other two still move.
+#
+# Only PRs from branches of this repo run it (a fork's PR gets no write token or secrets anyway). No value from the PR
+# body or title is read at all; the PR number reaches the shell as an environment variable.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, converted_to_draft, edited, closed]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: issue-status-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  move:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || (github.event.pull_request.state == 'open' && !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      PROJECT_NUMBER: 1
+      PR: ${{ github.event.pull_request.number }}
+      MERGED: ${{ github.event.pull_request.merged }}
+      STATE: ${{ github.event.pull_request.state }}
+      DRAFT: ${{ github.event.pull_request.draft }}
+    steps:
+      - name: Move each issue the PR closes
+        shell: bash
+        run: |
+          set +e -uo pipefail  # Actions starts bash with -e; per-issue failures are handled below, never fatal
+          name="${REPO#*/}"
+          if [ "$MERGED" = "true" ]; then target="Done"; board="Done"; label=""
+          elif [ "$STATE" = "closed" ] || [ "$DRAFT" = "true" ]; then target="In progress"; board="In progress"; label="status: building"
+          else target="In review"; board="In review"; label="status: in review"; fi
+
+          if ! refs=$(gh api graphql -f owner="$OWNER" -f name="$name" -F pr="$PR" -f query='
+              query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+                closingIssuesReferences(first:20){nodes{number id state repository{nameWithOwner} labels(first:50){nodes{name}}}}}}}'); then
+            echo "::error::Could not read the issues PR #$PR closes."; exit 1
+          fi
+          # GitHub keeps closed issues in the list. Only a merge may touch them (to set Done); otherwise a second PR naming
+          # an issue another PR already closed would pull it back to In review or In progress.
+          issues=$(jq -c --arg repo "$REPO" --arg merged "$MERGED" '.data.repository.pullRequest.closingIssuesReferences.nodes[]
+            | select(.repository.nameWithOwner == $repo) | select($merged == "true" or .state == "OPEN")' <<<"$refs")
+          if [ -z "$issues" ]; then echo "PR #$PR closes no issue in this repo; nothing to move."; exit 0; fi
+
+          # Native Status id, read by name.
+          status_id=$(gh api graphql -f owner="$OWNER" -f name="$name" -f query='
+            query($owner:String!,$name:String!){repository(owner:$owner,name:$name){planningStatuses(first:20){nodes{id name}}}}' \
+            | jq -r --arg t "$target" '.data.repository.planningStatuses.nodes[]? | select(.name == $t) | .id' || true)
+
+          # Board field and option, read by name (only with PROJECT_TOKEN).
+          project_id=""; field_id=""; option_id=""
+          if [ -n "${PROJECT_TOKEN:-}" ]; then
+            b=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f login="$OWNER" -F number="$PROJECT_NUMBER" -f query='
+              query($login:String!,$number:Int!){user(login:$login){projectV2(number:$number){id
+                field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}' || true)
+            project_id=$(jq -r '.data.user.projectV2.id // empty' <<<"$b" 2>/dev/null || true)
+            field_id=$(jq -r '.data.user.projectV2.field.id // empty' <<<"$b" 2>/dev/null || true)
+            option_id=$(jq -r --arg t "$board" '.data.user.projectV2.field.options[]? | select(.name == $t) | .id' <<<"$b" 2>/dev/null || true)
+          else
+            echo "::notice::PROJECT_TOKEN is not set, so board cards are not moved (labels and native Status still are)."
+          fi
+
+          failed=0
+          move() {
+            local n="$1" node_id="$2" labels="$3" old
+            # Labels: drop every other status label, then add the new one.
+            while IFS= read -r old; do
+              [ -z "$old" ] || [ "$old" = "$label" ] || gh issue edit "$n" -R "$REPO" --remove-label "$old" >/dev/null || return 1
+            done <<<"$(jq -r '.[] | select(startswith("status: "))' <<<"$labels")"
+            [ -z "$label" ] || gh issue edit "$n" -R "$REPO" --add-label "$label" >/dev/null || return 1
+            echo "#$n: labels set (${label:-no status label})."
+
+            if [ -n "$status_id" ] && gh api graphql -f issue="$node_id" -f status="$status_id" -f query='
+                mutation($issue:ID!,$status:ID!){setIssueStatus(input:{issueId:$issue,statusId:$status}){clientMutationId}}' >/dev/null; then
+              echo "#$n: native Status $target."
+            else
+              echo "::warning::#$n: could not set the native Status to $target."
+            fi
+
+            if [ -n "$project_id" ] && [ -n "$field_id" ] && [ -n "$option_id" ]; then
+              local item
+              item=$(GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$project_id" -f issue="$node_id" -f query='
+                mutation($project:ID!,$issue:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$issue}){item{id}}}' \
+                --jq .data.addProjectV2ItemById.item.id) || return 1
+              GH_TOKEN="$PROJECT_TOKEN" gh api graphql -f project="$project_id" -f item="$item" -f field="$field_id" -f option="$option_id" -f query='
+                mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{
+                  projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){clientMutationId}}' >/dev/null || return 1
+              echo "#$n: board card $board."
+            elif [ -n "${PROJECT_TOKEN:-}" ]; then
+              echo "::warning::#$n: board or its \"$board\" column not found; card not moved."
+            fi
+          }
+
+          while IFS= read -r issue; do
+            n=$(jq -r .number <<<"$issue"); node_id=$(jq -r .id <<<"$issue"); labels=$(jq -c '[.labels.nodes[].name]' <<<"$issue")
+            if ! move "$n" "$node_id" "$labels"; then echo "::warning::#$n: not fully moved; carrying on."; failed=1; fi
+          done <<<"$issues"
+          exit "$failed"
