@@ -29,8 +29,9 @@ describe('the slab an income lands in (#137)', () => {
     expect(slabRate(m({ income: [{ kind: 'rent', amount: rs(11_00_000), from: 'manual' }] }), R)).toBe(0.05);
     // Old regime: ₹11,00,000 other income less ₹1,50,000 deductions is ₹9,50,000, the 20% band (gross read 30%).
     expect(slabRate(m({ regime: 'old', deductions: rs(1_50_000), income: [{ kind: 'other', amount: rs(11_00_000), from: 'manual' }] }), R)).toBe(0.2);
-    // A slab answer is income already after deductions: same band either way.
+    // A slab answer keeps the slab picked, even in the old regime with deductions (₹5 L less ₹3 L would read nil).
     expect(slabRate(m({ income: [{ kind: 'other', amount: rs(12_00_000), from: 'band', band: '₹8–12 L (10%)' }] }), R)).toBe(0.1);
+    expect(slabRate(m({ regime: 'old', age: 45, deductions: rs(3_00_000), income: [{ kind: 'other', amount: rs(5_00_000), from: 'band', band: '₹2.5–5 L (5%)' }] }), R)).toBe(0.05);
   });
 });
 
