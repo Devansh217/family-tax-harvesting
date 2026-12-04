@@ -25,7 +25,12 @@ const byName = (x: Classification): Classification => ({ ...x, byName: true });
 
 /** Index funds and ETFs that track Indian equity indices, by name; anything foreign, debt or commodity is excluded. */
 const DOMESTIC_EQUITY = /nifty|sensex|bse/i;
-const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|sdl|bond|psu|crisil|nasdaq|s&p|hang seng|\bus\b|global|international|liquid|money market|bharat bond/i;
+/**
+ * Debt words (#130) guard "Nifty 50 Plus G Sec / T-Bill / AAA …" mixes, now that "us" no longer catches "Plus". Only
+ * the spaced "g sec" and "aaa" need a word start ("ESG Sector"); the rest stay unbounded so glued spellings
+ * ("5yrG-Sec", "GSec2034", "AAA2030") still count.
+ */
+const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|\bg sec|sdl|bond|psu|crisil|t-?bills?|treasury|\baaa|nasdaq|s&p|hang seng|\bus\b|global|international|liquid|money market|bharat bond/i;
 const OVERSEAS = /\bus\b|u\.s\.|global|international|overseas|world|nasdaq|nyse|s&p 500|fang|japan|china|asia|europe|emerging|hang seng|taiwan/i;
 const domesticEquity = (name: string) => DOMESTIC_EQUITY.test(name) && !NOT_DOMESTIC_EQUITY.test(name);
 
