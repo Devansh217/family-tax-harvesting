@@ -1,6 +1,8 @@
 import type { Move } from '../engine/family';
+import type { RecommendationRecord } from '../engine/records';
 import type { ISODate } from '../engine/types';
 import { twinName } from './format';
+import { movesNotDone } from './plan';
 
 export interface IcsInput { moves: Move[]; nameOf: (id: string) => string; lastSafeDay: ISODate | null; yearEnd: ISODate }
 
@@ -37,6 +39,14 @@ function event(uid: string, date: ISODate, summary: string, stamp: string): stri
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(summary)}`, 'TRIGGER:PT0M', 'END:VALARM',
     'END:VEVENT',
   ];
+}
+
+/**
+ * The moves the calendar file carries (#156): dated moves with room that are not done yet. A move ticked done, or seen
+ * done in a statement, never becomes a calendar event. Empty means there is nothing left to put in a calendar.
+ */
+export function calendarMoves(moves: Move[], done: Record<string, boolean>, records: RecommendationRecord[]): Move[] {
+  return movesNotDone(moves, done, records).filter((m) => m.date && !m.noRoom);
 }
 
 /** An iCalendar file for the dated steps. Summaries never carry units or amounts: those go stale by the day. */
