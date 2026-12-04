@@ -14,6 +14,12 @@ export function moveId(m: MoveDraft, r: TaxRules): string {
   return `${r.label}|${who}|${m.isin}|${m.account}`;
 }
 
+/** A placement move's id (`place_sip` / `place_holding`), read from the id alone: the kind is its second part (#53). */
+export function isPlacementId(id: string): boolean {
+  const kind = id.split('|')[1];
+  return kind === 'place_sip' || kind === 'place_holding';
+}
+
 export type RecordEvent = 'shown' | 'in_plan' | 'done' | 'dismissed' | 'undone' | 'detected_done';
 
 /** What was suggested, when, and what happened to it. Append-only: the app never edits or removes one. */

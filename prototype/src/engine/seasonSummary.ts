@@ -1,7 +1,7 @@
 import { addDays } from './dates';
 import { summariseYear } from './tax';
 import type { DatedMove, FamilyView, MemberView } from './family';
-import { doneStatus, retiredMoveIds, type RecommendationRecord } from './records';
+import { doneStatus, isPlacementId, retiredMoveIds, type RecommendationRecord } from './records';
 import { seasonStartOf } from './detect';
 import type { ISODate, Paise } from './types';
 
@@ -66,15 +66,17 @@ export function seasonSummary(
   const dates = waiting.map((m) => m.date).filter((d): d is ISODate => !!d && d >= asOf).sort();
 
   const prefix = `${rules.label}|`;
-  const shown = new Set(state.recommendations.filter((r) => r.event === 'shown' && r.moveId.startsWith(prefix)).map((r) => r.moveId));
+  // Season moves only: placement moves (gifts toward later years) live on their own screen, as in the Plan (#53).
+  const records = state.recommendations.filter((r) => !isPlacementId(r.moveId));
+  const shown = new Set(records.filter((r) => r.event === 'shown' && r.moveId.startsWith(prefix)).map((r) => r.moveId));
   const weekFrom = addDays(asOf, -7);
   const recent = new Set(
-    state.recommendations
+    records
       .filter((r) => (r.event === 'done' || r.event === 'detected_done') && r.at.slice(0, 10) > weekFrom && r.at.slice(0, 10) <= asOf)
       .map((r) => r.moveId),
   );
-  const dated = new Set(state.datedMoves.filter((d) => d.moveId.startsWith(prefix) && !retired.has(d.moveId)).map((d) => d.moveId));
-  const thisYear = [...done.values()].filter((x) => x.record.moveId.startsWith(prefix));
+  const dated = new Set(state.datedMoves.filter((d) => d.moveId.startsWith(prefix) && !isPlacementId(d.moveId) && !retired.has(d.moveId)).map((d) => d.moveId));
+  const thisYear = [...done.values()].filter((x) => x.record.moveId.startsWith(prefix) && !isPlacementId(x.record.moveId));
   const imports = state.imports.map((i) => i.date).sort();
 
   return {

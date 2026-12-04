@@ -142,6 +142,21 @@ describe('seasonSummary: counts', () => {
     expect(s.doneSinceWeek).toBe(2); // a (12 Feb) and c (9 Feb)
   });
 
+  it('placement records count nowhere: not shown, done, detected, dated or done since last week (#53)', () => {
+    // Placement moves live on the Placement screen, not the season plan; their ids carry the kind (records.ts moveId).
+    const view = withMoves([mv(`${T}|h|1`), mv(`${T}|place_sip|a>b|S|acct`), mv(`${T}|place_holding|a>b|H|acct`)]);
+    const [a, sip, held] = view.moves as [Move, Move, Move];
+    const recs: RecommendationRecord[] = [
+      statusRecord(a, 'shown', '2027-02-01T00:00:00Z'), statusRecord(sip, 'shown', '2027-02-01T00:00:00Z'), statusRecord(held, 'shown', '2027-02-01T00:00:00Z'),
+      statusRecord(a, 'done', '2027-02-12T00:00:00Z'),
+      statusRecord(sip, 'done', '2027-02-12T00:00:00Z'), // inside the week
+      statusRecord(held, 'detected_done', '2027-02-13T00:00:00Z'), // inside the week
+    ];
+    const dated = [{ moveId: a.id, date: '2027-02-20' }, { moveId: sip.id, date: '2027-02-20' }];
+    const s = seasonSummary(view, { recommendations: recs, datedMoves: dated, imports: [] }, ASOF, START);
+    expect(s).toMatchObject({ shown: 1, done: 1, detected: 0, dated: 1, doneSinceWeek: 1 });
+  });
+
   it('done, detected and dated ignore a previous tax year\'s records', () => {
     const view = withMoves([mv(`${T}|h|1`), mv('FY 2025-26|h|old')]);
     const [a, old] = view.moves as [Move, Move];
