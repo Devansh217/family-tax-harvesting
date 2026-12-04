@@ -28,6 +28,26 @@ describe('fund tax type from the AMFI category', () => {
     expect(classifyFund('Other Scheme - Index Funds', 'X Nifty Index Fund - US').taxType).not.toBe('equity');
   });
 
+  it('#130: an equity index name with a debt part (G Sec, T-Bill, AAA) is never read as domestic equity', () => {
+    // Made-up names of each shape, under the legacy headings where the name decides.
+    for (const heading of ['Other Scheme - Index Funds', 'Exchange Traded Funds (ETFs) - Equity ETF', 'Other Scheme - Other ETFs']) {
+      for (const name of [
+        'X Nifty Midcap150 Plus 8-13 yr G Sec 70:30 Index Fund',
+        'X Nifty 50 Plus G-Sec 50:50 Index Fund',
+        'X Nifty 50 Plus GSec Index Fund',
+        'X Nifty 50 Plus T-Bill 60:40 Index Fund',
+        'X Nifty 50 Plus TBill Index Fund',
+        'X Nifty 50 Plus Treasury Bills Index Fund',
+        'X Nifty 50 Plus AAA PSU Bond Index Fund',
+        'X BSE Sensex Plus AAA Corporate Index Fund',
+      ]) expect(classifyFund(heading, name).taxType, `${heading} / ${name}`).not.toBe('equity');
+    }
+    // Plain equity index names are unchanged, including "ESG Sector", which holds the letters "g sec".
+    expect(classifyFund('Exchange Traded Funds (ETFs) - Equity ETF', 'X Nifty 100 ESG Sector Leaders ETF').taxType).toBe('equity');
+    expect(classifyFund('Other Scheme - Index Funds', 'X Nifty 50 Index Fund').taxType).toBe('equity');
+    expect(classifyFund('Other Scheme - Index Funds', 'X Nifty Midcap 150 Index Fund').taxType).toBe('equity');
+  });
+
   it('debt, overseas and equity headings in both of AMFI’s naming styles', () => {
     expect(classifyFund('Debt Scheme - Liquid Fund', 'X')).toEqual({ taxType: 'slab', listed: false, returnClass: 'debt' });
     expect(classifyFund('Income/Debt Oriented Schemes - Liquid Fund', 'X').taxType).toBe('slab');
