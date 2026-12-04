@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline } from './plan';
+import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves } from './plan';
 
 describe('date picker (m2, m4)', () => {
   it('max is the last safe day, or the end of the tax year when the holiday list is not out; min is today', () => {
@@ -505,5 +505,32 @@ describe('the savings moment (#108)', () => {
     expect(doneToast(harvest('1', 1_000_00, { oldData: '2026-03-31' }))).toBe('Marked done. Not counted: it was based on data from 31 Mar 2026.');
     expect(harvestDoneToast(view([], [statusRecord(harvest('1', 2_38_636_00), 'done', at)]))).toBe('₹2,38,636 of gains made tax-free this season, estimated. See you next March.');
     expect(harvestDoneToast(view([], [statusRecord(harvest('1', 2_38_636_00, { approx: true }), 'done', at)]))).toBe('About ₹2,38,636 of gains made tax-free this season, estimated. See you next March.');
+  });
+});
+
+describe("Home's top three moves (#148)", () => {
+  const mv = (id: string, kind: Move['kind'], saving: number, extra: object = {}) =>
+    ({ id, kind, memberId: 'a', isin: 'INE000X01011', name: id, account: '', qty: 1, value: 1, taxAvoided: saving, costs: 0, saving, reasons: [], ...extra }) as unknown as Move;
+  const ids = (ms: Move[]) => ms.map((m) => m.id);
+
+  it('takes the biggest move of each kind before filling by size, so a loss move is never hidden', () => {
+    const moves = [
+      mv('g1', 'harvest_gain', 16_000_00), mv('g2', 'harvest_gain', 9_000_00), mv('gift', 'gift', 12_000_00),
+      mv('w1', 'wait', 3_900_00), mv('w2', 'wait', 5_000_00), mv('l1', 'harvest_loss', 800_00), mv('l2', 'harvest_loss', 850_00),
+    ];
+    // Biggest tax-free (g1), loss (l2) and wait (w2), shown in the plan's order.
+    expect(ids(homeMoves(moves))).toEqual(['g1', 'w2', 'l2']);
+  });
+
+  it('fills free slots by size when a kind is missing, and keeps the plan order', () => {
+    const moves = [mv('g1', 'harvest_gain', 16_000_00), mv('g2', 'harvest_gain', 9_000_00), mv('s1', 'switch_direct', 12_000_00), mv('w1', 'wait', 3_900_00)];
+    expect(ids(homeMoves(moves))).toEqual(['g1', 's1', 'w1']);
+    expect(ids(homeMoves(moves.slice(0, 2)))).toEqual(['g1', 'g2']);
+  });
+
+  it('a move with nothing left to do is picked only to fill a slot', () => {
+    const moves = [mv('l0', 'harvest_loss', 0, { noRoom: true }), mv('g1', 'harvest_gain', 16_000_00), mv('l1', 'harvest_loss', 800_00), mv('w1', 'wait', 3_900_00), mv('g2', 'harvest_gain', 9_000_00)];
+    expect(ids(homeMoves(moves))).toEqual(['g1', 'l1', 'w1']);
+    expect(ids(homeMoves(moves, 4))).toEqual(['g1', 'l1', 'w1', 'g2']);
   });
 });

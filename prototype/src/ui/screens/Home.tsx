@@ -13,7 +13,7 @@ import { rememberOrigin } from '../expand';
 import { useOnboarding } from '../onboarding';
 import { Onboarding } from './Onboarding';
 import { Figure } from '../Figure';
-import { homeHeadline, planView } from '../plan';
+import { homeHeadline, homeMoves, planView } from '../plan';
 import { Basket } from './Savings';
 
 export function SampleBanner() {
@@ -165,7 +165,7 @@ export function Home({ days }: { days: number }) {
         {notDone.length === 0 ? (
           <div className="sheet empty"><p>No moves left. Every member's room is used or there are no long-term gains to harvest.</p></div>
         ) : (
-          <div className="sheet">{notDone.slice(0, 3).map((m) => <MoveRow key={m.id} move={m} />)}</div>
+          <div className="sheet">{homeMoves(notDone).map((m) => <MoveRow key={m.id} move={m} />)}</div>
         )}
         <Disclaimer />
       </Section>
