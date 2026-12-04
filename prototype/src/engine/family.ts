@@ -7,7 +7,7 @@ import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
 import { giftTransferCost, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
 import { switchDecision } from './switch';
-import { moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
+import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
 import { NSE_HOLIDAYS_2027, buybackDate } from './season';
@@ -823,6 +823,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     }
   }
 
+  // Loss moves done this year, by member: what they saved still counts toward the cutoff for the member's other loss
+  // moves (#147). A move recorded done but still in the plan is counted there instead, not twice.
+  const doneLosses = [...doneStatus(state.recommendations ?? [])].flatMap(([id, { record: { move: m } }]) =>
+    m?.kind === 'harvest_loss' && id.startsWith(`${rules.label}|`) ? [{ id, memberId: m.memberId, saving: Math.max(0, m.saving ?? 0) }] : []);
   // 3. Loss harvesting against tax already due this year, and 4. wait alerts. Known-data lots only.
   for (const v of views) {
     let stDue = v.plan.stTaxable, ltDue = v.plan.ltTaxable;
@@ -831,12 +835,17 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       .filter((h) => h.taxType === 'equity' && h.price != null)
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, ...q })))
       .sort((a, b) => dateCmp(dated.get(idFor('harvest_loss', v.member.id, a.h.isin, a.account)), dated.get(idFor('harvest_loss', v.member.id, b.h.isin, b.account))));
+    // Loss moves are sized holding by holding, sharing the tax due, then kept or dropped together: the cutoff applies to
+    // the member's undated loss moves added up (#147), so two small losses that clear it together both show. Each one
+    // must still save more than it costs; one that doesn't gives its share of the tax due back to the next.
+    const losses: Array<{ draft: MoveDraft; isDated: boolean }> = [];
     for (const { h, account, lots } of items) {
       const sec = secs.get(h.isin)!;
       const isDated = dated.has(idFor('harvest_loss', v.member.id, h.isin, account));
       // Units already used by a harvest, switch or gift are not sold again.
       const rest = remainingLots(lots, usedQty.get(lotKey(v.member.id, h.isin, account)) ?? 0);
       if (stDue + ltDue > 0) {
+        const dueBefore = { st: stDue, lt: ltDue };
         let qty = 0, saved = 0, lossTotal = 0, term: Term = 'st';
         for (const l of rest) {
           if (!isCertain(l, sec, rules) || isLocked(l, sec, asOf)) break;
@@ -856,6 +865,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           lossTotal += used;
           if (used < loss) break;
         }
+        let kept = false;
         if (lossTotal >= MIN_GAIN || (isDated && qty > 0)) {
           const value = valueOf(sec, qty);
           // A close-ended or interval scheme can't be bought back: the move is the sale alone.
@@ -867,16 +877,30 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           const exitLoad = !sec.listed;
           const costs = closed || soon ? saleCost(value, rules) : roundTripCost(sec, value, rules);
           const taxAvoided = Math.round(saved);
-          if (taxAvoided - costs >= MIN_NET_SAVING || isDated) {
-            push({ kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}), ...(soon ? { needSoon: true as const } : {}),
+          if (taxAvoided - costs > 0 || isDated) {
+            kept = true;
+            losses.push({ isDated, draft: { kind: 'harvest_loss', memberId: v.member.id, isin: h.isin, name: h.name, account, qty, value, loss: lossTotal, term, taxAvoided, costs, saving: taxAvoided - costs, ...(closed ? { closedScheme: true as const } : {}), ...(soon ? { needSoon: true as const } : {}),
               ...(exitLoad ? { exitLoadCheck: true as const } : {}),
               reasons: [
                 `Books a ${rupees(lossTotal)} loss against gains ${nameOf(v.member.id)} is already paying tax on this year`,
                 ...(exitLoad ? ['Check the exit load in your fund statement before selling'] : []),
-              ] });
+              ] } });
           }
         }
+        if (!kept) { stDue = dueBefore.st; ltDue = dueBefore.lt; }
       }
+    }
+    // Dated moves always show; the undated ones only when the member's loss moves clear the cutoff together. The group
+    // counts the dated ones and the ones already done this year, so picking a day for one, or doing it, never makes
+    // the rest disappear.
+    const inPlan = new Set(losses.map((l) => moveId(l.draft, rules)));
+    const groupSaving = losses.reduce((a, l) => a + Math.max(0, l.draft.saving), 0)
+      + doneLosses.reduce((a, d) => a + (d.memberId === v.member.id && !inPlan.has(d.id) ? d.saving : 0), 0);
+    for (const l of losses) if (l.isDated || groupSaving >= MIN_NET_SAVING) push(l.draft);
+
+    for (const { h, account, lots } of items) {
+      const sec = secs.get(h.isin)!;
+      const rest = remainingLots(lots, usedQty.get(lotKey(v.member.id, h.isin, account)) ?? 0);
 
       const front = rest[0];
       if (switchWaits.has(`${v.member.id}|${h.isin}|${account}`)) continue;

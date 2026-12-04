@@ -56,7 +56,7 @@ Running notes from the 15 Nov 2026 brainstorm on turning the app from a tax-harv
 - Goal success targets by priority stay 95 / 90 / 75 / 50%.
 - Retired members' spending inflation blends 5% general and 8% health by their spending mix.
 - Retirement defaults: 40% equity, plan to age 95.
-- Cooling-off step for gifts and moves over ₹5 L; moves under ₹1,000 not shown.
+- Cooling-off step for gifts and moves over ₹5 L; moves under ₹1,000 not shown (a member's loss moves count together: they show when their savings, with the dated and done ones, add up to ₹1,000; each must still save more than it costs).
 
 - **The beta starts from holdings (decided 15 Nov 2026, later the same day):** beta users start from their statements; the target split, emergency fund and questionnaire steps 3–7 come with the full planner after beta feedback. The target-first flow below is the full planner's flow, not the beta's.
 - **Secure storage is its own project (Claude's proposal, not objected to):** the table split, field encryption, admin-read logging and backups run right after the foundation and before any beta invites. The foundation keeps today's single saved document with the new shapes.
