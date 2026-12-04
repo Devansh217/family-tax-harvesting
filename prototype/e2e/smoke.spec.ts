@@ -439,16 +439,16 @@ for (const size of SIZES) {
         await slab.selectOption('₹20–24 L (25%)');
         await expect(page.getByText(/We moved the slab/)).toHaveCount(0);
 
-        // Amounts: the slab rate the plan uses (slabRate, on the amounts before deductions; #140).
+        // Amounts: the slab rate the plan uses (slabRate, on income after deductions; #140). ₹12,75,000 less ₹75,000 is ₹12 L: 10%.
         await choice.getByRole('button', { name: 'Amounts' }).click();
         const amount = page.getByRole('textbox', { name: 'Per year (₹)' });
         await amount.fill('1275000');
-        await expect(page.getByText('The plan uses the 15% slab rate for Asha’s income.')).toBeVisible();
+        await expect(page.getByText('The plan uses the 10% slab rate for Asha’s income after the standard deduction.')).toBeVisible();
         await page.screenshot({ path: test.info().outputPath('income-amounts.png'), fullPage: true });
         // Another answer sets the amounts aside; Amounts brings them back.
         await choice.getByRole('button', { name: 'No income' }).click();
         await choice.getByRole('button', { name: 'Amounts' }).click();
-        await expect(page.getByText('The plan uses the 15% slab rate for Asha’s income.')).toBeVisible();
+        await expect(page.getByText('The plan uses the 10% slab rate for Asha’s income after the standard deduction.')).toBeVisible();
         await page.getByRole('button', { name: 'Next' }).click();
         await expect(page.getByText(/Still to add/)).toHaveCount(0);
       });

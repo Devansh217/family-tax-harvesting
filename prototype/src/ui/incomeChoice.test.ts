@@ -21,10 +21,13 @@ describe('the income choice (#137)', () => {
     expect(withRegime(m({ income: slab('₹4–8 L (5%)', 8 * L) }), 'new').income).toEqual(slab('₹4–8 L (5%)', 8 * L));
   });
 
-  it('under Amounts, names the slab rate the plan uses, from slabRate on the amounts before deductions (#140)', () => {
-    // ₹12,75,000 of salary: slabRate gives 15%, so the screen says 15%, as the plan's switch timing uses.
-    expect(planSlabLine(m({ income: [{ kind: 'salary', amount: 12_75_000_00, from: 'manual' }] }))).toBe('The plan uses the 15% slab rate for Asha’s income.');
-    expect(planSlabLine(m({ name: '', regime: 'old', income: [{ kind: 'pension', amount: 4 * L, from: 'manual' }] }))).toBe('The plan uses the 5% slab rate for this income.');
+  it('under Amounts, names the slab rate the plan uses, on income after deductions (#140)', () => {
+    // ₹12,75,000 of salary less the ₹75,000 standard deduction is ₹12,00,000: the 10% band.
+    expect(planSlabLine(m({ income: [{ kind: 'salary', amount: 12_75_000_00, from: 'manual' }] }))).toBe('The plan uses the 10% slab rate for Asha’s income after the standard deduction.');
+    expect(planSlabLine(m({ name: '', regime: 'old', income: [{ kind: 'pension', amount: 4 * L, from: 'manual' }] }))).toBe('The plan uses the 5% slab rate for this income after the standard deduction.');
+    expect(planSlabLine(m({ income: [{ kind: 'interest', amount: 9 * L, from: 'manual' }] }))).toBe('The plan uses the 10% slab rate for Asha’s income.');
+    expect(planSlabLine(m({ income: [{ kind: 'rent', amount: 11 * L, from: 'manual' }] }))).toBe('The plan uses the 5% slab rate for Asha’s income after deductions.');
+    expect(planSlabLine(m({ regime: 'old', deductions: 1_50_000_00, income: [{ kind: 'salary', amount: 11 * L, from: 'manual' }] }))).toBe('The plan uses the 20% slab rate for Asha’s income after deductions.');
   });
 
   it('says in one line what each answer means', () => {
