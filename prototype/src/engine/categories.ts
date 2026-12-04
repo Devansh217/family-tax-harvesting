@@ -27,10 +27,11 @@ const byName = (x: Classification): Classification => ({ ...x, byName: true });
 const DOMESTIC_EQUITY = /nifty|sensex|bse/i;
 /**
  * Debt words (#130) guard "Nifty 50 Plus G Sec / T-Bill / AAA …" mixes, now that "us" no longer catches "Plus". Only
- * the spaced "g sec" and "aaa" need a word start ("ESG Sector"); the rest stay unbounded so glued spellings
- * ("5yrG-Sec", "GSec2034", "AAA2030") still count.
+ * the spaced forms ("G Sec", "G.Sec", "G - Sec", "T Bill") and "govt" need a word start ("ESG Sector"); the rest stay
+ * unbounded so glued spellings ("5yrG-Sec", "GSec2034", "2030AAA") still count. #160 added the dotted, spaced-out and
+ * spelt-out forms ("Government Securities", "Govt", "Corporate Debt").
  */
-const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|\bg sec|sdl|bond|psu|crisil|t-?bills?|treasury|\baaa|nasdaq|s&p|hang seng|\bus\b|global|international|liquid|money market|bharat bond/i;
+const NOT_DOMESTIC_EQUITY = /gold|silver|gilt|g-sec|gsec|\bg\s*[-.]?\s*sec|government sec|\bgovt|debt|sdl|bond|psu|crisil|t-?bills?|\bt bills?|treasury|aaa|nasdaq|s&p|hang seng|\bus\b|global|international|liquid|money market|bharat bond/i;
 const OVERSEAS = /\bus\b|u\.s\.|global|international|overseas|world|nasdaq|nyse|s&p 500|fang|japan|china|asia|europe|emerging|hang seng|taiwan/i;
 const domesticEquity = (name: string) => DOMESTIC_EQUITY.test(name) && !NOT_DOMESTIC_EQUITY.test(name);
 
