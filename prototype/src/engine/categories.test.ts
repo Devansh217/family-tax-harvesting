@@ -44,6 +44,15 @@ describe('fund tax type from the AMFI category', () => {
         'X Nifty 50 Plus 8-13yr GSec2034 Index Fund',
         'X Nifty 50 Plus 5yrG-Sec Index Fund',
         'X Nifty 50 Plus AAA2030 Index Fund',
+        // #160: dotted, spaced-out and spelt-out forms.
+        'X Nifty 50 Plus G.Sec 50:50 Index Fund',
+        'X Nifty 50 Plus G - Sec 50:50 Index Fund',
+        'X Nifty 50 Plus T Bill 60:40 Index Fund',
+        'X Nifty 50 Plus Government Securities Index Fund',
+        'X Nifty 50 Plus Govt Securities Index Fund',
+        'X Nifty 50 Plus 10yr Govt Index Fund',
+        'X Nifty 50 Plus Corporate Debt Index Fund',
+        'X Nifty 50 Plus 2030AAA Index Fund',
       ]) expect(classifyFund(heading, name).taxType, `${heading} / ${name}`).not.toBe('equity');
     }
     // Plain equity index names are unchanged, including "ESG Sector", which holds the letters "g sec".
