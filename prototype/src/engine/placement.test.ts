@@ -258,21 +258,46 @@ describe('solvePlacement', () => {
     for (const x of r.placements) expect(x.fromId).toBe('rahul');
   });
 
-  it('finishes a 4-member, 38-asset family under 500 ms', () => {
+  it('finishes a 4-member, 38-asset family in about 500 ms on a laptop, busy or not', () => {
     const p = bigFamily();
     expect(p.assets).toHaveLength(38);
     solvePlacement(p); // warm-up so the JIT is not timed
-    const t0 = performance.now();
-    const r = solvePlacement(p);
-    const ms = performance.now() - t0;
+    benchmark(); // and the yardstick's
+    // Timed against a fixed yardstick in the same run (#132). A wall-clock limit failed whenever the machine was busy
+    // (other processes holding the CPU, or the OS moving the test to a slower core) with no slower code. A busy machine
+    // slows the yardstick as much as the solve, so their ratio holds; a real slowdown in the solve raises it. Each round
+    // times the two back to back, and the best round counts, so one round caught by a stray GC doesn't fail the test.
+    let ratio = Infinity;
+    let r = solvePlacement(p);
+    for (let i = 0; i < 3; i++) {
+      const y0 = performance.now();
+      benchmark();
+      const y = performance.now() - y0;
+      const t0 = performance.now();
+      r = solvePlacement(p);
+      const ms = performance.now() - t0;
+      ratio = Math.min(ratio, ms / y);
+    }
     expect(r.planTax).toBeLessThanOrEqual(r.baselineTax);
-    // The 500 ms budget is for a laptop or phone (about 200 ms on a recent laptop). Shared CI runners measure about
-    // three times slower on the same code, so CI gets three times the budget: a real slowdown still fails there.
-    expect(ms).toBeLessThan(process.env.CI ? 1_500 : 500);
-  });
+    // On a laptop the solve takes about 1.25 times the yardstick (about 190 ms against 155 ms), and the same on a machine
+    // so busy both took six times as long. The limit is 3: about the old 500 ms budget against 200 ms, wherever it runs.
+    expect(ratio, `solve took ${ratio.toFixed(2)} times the yardstick`).toBeLessThan(3);
+  }, 60_000); // a busy machine can take several times the usual 2 s
 });
 
 // ---------- helpers: made-up families only ----------
+
+/** A fixed amount of plain CPU work (arithmetic and array reads), the yardstick for the solve's speed. */
+function benchmark(): number {
+  const a = new Float64Array(4096);
+  let x = 0;
+  for (let i = 0; i < 160_000_000; i++) {
+    const k = Math.imul(i, 2654435761) & 4095;
+    a[k] = a[k]! * 0.5 + i;
+    x += a[(k + 7) & 4095]!;
+  }
+  return x;
+}
 
 function prng(seed: number) {
   let a = seed >>> 0;
