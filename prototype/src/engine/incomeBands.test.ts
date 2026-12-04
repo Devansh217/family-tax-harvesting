@@ -18,10 +18,19 @@ describe('the slab an income lands in (#137)', () => {
     expect(bandFor(rs(50_00_000), o, R).label).toBe('Above ₹10 L (30%)');
   });
 
-  it('slabRate is unchanged: gross income against the bands', () => {
+  it('slabRate reads income after deductions, as the tax engine does (#140)', () => {
     expect(slabRate(m({ income: [{ kind: 'other', amount: rs(10_00_000), from: 'manual' }] }), R)).toBe(0.1);
     expect(slabRate(m({ income: [{ kind: 'other', amount: rs(30_00_000), from: 'manual' }] }), R)).toBe(0.3);
     expect(slabRate(m({ income: undefined }), R)).toBeNull();
+    // New regime, ₹12,75,000 salary: ₹75,000 standard deduction leaves ₹12,00,000, the top of the 10% band (gross read 15%).
+    expect(slabRate(m({ income: [{ kind: 'salary', amount: rs(12_75_000), from: 'manual' }] }), R)).toBe(0.1);
+    expect(slabRate(m({ income: [{ kind: 'salary', amount: rs(12_75_001), from: 'manual' }] }), R)).toBe(0.15);
+    // Rent less 30%: ₹11,00,000 of rent is ₹7,70,000, the 5% band (gross read 10%).
+    expect(slabRate(m({ income: [{ kind: 'rent', amount: rs(11_00_000), from: 'manual' }] }), R)).toBe(0.05);
+    // Old regime: ₹11,00,000 other income less ₹1,50,000 deductions is ₹9,50,000, the 20% band (gross read 30%).
+    expect(slabRate(m({ regime: 'old', deductions: rs(1_50_000), income: [{ kind: 'other', amount: rs(11_00_000), from: 'manual' }] }), R)).toBe(0.2);
+    // A slab answer is income already after deductions: same band either way.
+    expect(slabRate(m({ income: [{ kind: 'other', amount: rs(12_00_000), from: 'band', band: '₹8–12 L (10%)' }] }), R)).toBe(0.1);
   });
 });
 

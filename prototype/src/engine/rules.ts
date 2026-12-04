@@ -195,9 +195,12 @@ export function normalIncomeOf(m: Member, r: TaxRules, asOf: ISODate): Paise | n
   return Math.max(0, total);
 }
 
-/** Slab rate for a known income, or null when income is unknown. */
+/**
+ * Slab rate for a known income, or null when income is unknown. It reads income after deductions (`normalIncomeOf`,
+ * at the year end), the same figure slab tax is worked out on, so the rate is the member's real marginal slab (#140).
+ */
 export function slabRate(member: Member, r: TaxRules): number | null {
-  const income = incomeTotal(member);
+  const income = normalIncomeOf(member, r, r.end);
   return income == null ? null : bandFor(income, member, r).rate;
 }
 

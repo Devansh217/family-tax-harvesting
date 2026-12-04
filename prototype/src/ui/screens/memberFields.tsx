@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ageOn } from '../../engine/dates';
 import { m as motion } from 'motion/react';
-import { bandInRegime, FY_2026_27, incomeBands, slabRate, type IncomeBand } from '../../engine/rules';
+import { bandInRegime, FY_2026_27, incomeBands, incomeTotal, normalIncomeOf, slabRate, type IncomeBand } from '../../engine/rules';
 import { DUR, fade, Presence, useInstant } from '../motion';
 import type { IncomeKind, IncomeSource, ISODate, Member } from '../../engine/types';
 import { autoLink, linkChoices, linkProblems, linkSummary } from '../../engine/links';
@@ -187,13 +187,19 @@ export function incomeChoiceLine(choice: IncomeChoice, name: string): string {
 }
 
 /**
- * Under Amounts: the slab rate the plan uses for this income, from the same engine function (`slabRate`). It reads
- * the amounts before deductions; #140 asks whether it should read them after.
+ * Under Amounts: the slab rate the plan uses for this income, from the same engine function (`slabRate`), which reads
+ * income after deductions (#140). Says which deductions it took off: only the standard deduction, or more.
  */
 export function planSlabLine(m: Member): string {
-  const rate = slabRate(m, FY_2026_27) ?? 0.3;
+  const r = FY_2026_27;
+  const rate = slabRate(m, r) ?? 0.3;
   const n = m.name.trim();
-  return `The plan uses the ${Math.round(rate * 100)}% slab rate for ${n ? `${n}’s` : 'this'} income.`;
+  const gross = incomeTotal(m) ?? 0;
+  const net = normalIncomeOf(m, r, r.end) ?? gross;
+  const wages = (m.income ?? []).filter((s) => s.kind === 'salary' || s.kind === 'pension').reduce((a, s) => a + s.amount, 0);
+  const afterStandard = gross - Math.min(wages, r.standardDeduction[m.regime]);
+  const after = net === gross ? '' : net === afterStandard ? ' after the standard deduction' : ' after deductions';
+  return `The plan uses the ${Math.round(rate * 100)}% slab rate for ${n ? `${n}’s` : 'this'} income${after}.`;
 }
 
 /** The member on another regime. A slab answer moves to that regime's list, never to a lower rate (`bandInRegime`). */
