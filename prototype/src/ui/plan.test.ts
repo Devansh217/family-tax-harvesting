@@ -538,6 +538,8 @@ describe("Home's top three moves (#148)", () => {
 describe('moves left to do agree with the Plan screen (#154)', () => {
   const mv = (id: string) => ({ id, kind: 'harvest_gain', gain: 1_000_00, saving: 100_00, noRoom: false }) as unknown as Move;
   const [a, b, c] = [mv('a'), mv('b'), mv('c')];
+  // Plan's done list counts only this year's moves, so the agreement test uses this year's ids.
+  const fy = (id: string) => mv(`FY 2026-27|harvest_gain|${id}`);
 
   it('leaves out a move seen as done in a statement, which never sets the tick', () => {
     const records = [statusRecord(b, 'detected_done', 't1')];
@@ -551,5 +553,20 @@ describe('moves left to do agree with the Plan screen (#154)', () => {
   it('keeps a move whose only record is shown or done-then-undone', () => {
     const records = [statusRecord(a, 'shown', 't1'), statusRecord(b, 'done', 't1'), statusRecord(b, 'undone', 't2')];
     expect(movesNotDone([a, b], { b: false }, records).map((m) => m.id)).toEqual(['a', 'b']);
+  });
+
+  it('gives the same open moves as the Plan screen for a mixed history', () => {
+    // a ticked; b seen in a statement; c ticked then unticked; d ticked then seen in a statement; e untouched.
+    const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(fy) as [Move, Move, Move, Move, Move];
+    const records = [
+      statusRecord(a, 'done', 't1'), statusRecord(b, 'detected_done', 't1'),
+      statusRecord(c, 'done', 't1'), statusRecord(c, 'undone', 't2'),
+      statusRecord(d, 'done', 't1'), statusRecord(d, 'detected_done', 't2'),
+    ];
+    const fam = computeFamily({ members: [], securities: [], txns: [] }, '2026-12-04', FY_2026_27);
+    const all = { ...fam, moves: [a, b, c, d, e] };
+    const ids = (ms: Move[]) => ms.map((m) => m.id);
+    expect(ids(movesNotDone(all.moves, { [a.id]: true, [c.id]: false, [d.id]: true }, records))).toEqual([c.id, e.id]);
+    expect(ids(planView(all, records).open)).toEqual([c.id, e.id]);
   });
 });

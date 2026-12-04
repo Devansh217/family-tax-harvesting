@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { computeFamily } from '../src/engine/family';
+import { statusRecord, type RecommendationRecord } from '../src/engine/records';
+import { FY_2026_27 } from '../src/engine/rules';
+import type { Member, Security, Txn } from '../src/engine/types';
+import { todayISO } from '../src/engine/dates';
 
 // Smoke tests on the sample (Mehta) family: every new browser context starts with an empty IndexedDB, signed out,
 // so the app opens the sample. Each screen must show its main heading, log no console errors and not scroll sideways.
@@ -523,6 +528,34 @@ for (const size of SIZES) {
         await expect(card(/^Sell and buy back .* of Test Share B at a loss$/).getByText(/Buy back on the next trading day, not the same day/)).toBeVisible();
         await expect(card(/^Sell and buy back .* of Test Share B at a loss$/).getByText(/exit load/)).toHaveCount(0);
         await expectNoSideScroll(page);
+      });
+
+      test('a move seen done in a statement leaves Home, as it does Plan (#154)', async ({ page }) => {
+        // A made-up family: one member with two shares held since 2023 at a long-term gain, so the plan has two
+        // sell-and-buy-back moves. The statement shows the first one done (a detected_done record, no tick).
+        const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as { members: Member[] };
+        const t = (id: string, isin: string, units: number, rupees: number): Txn =>
+          ({ id, memberId: 'g', isin, date: '2023-01-02', side: 'buy', qty: units * 10_000, amount: rupees * 100, source: 'Tradebook', account: '' });
+        const family = {
+          ...base, members: [base.members[0]!], confirmedSips: [], recommendations: [] as RecommendationRecord[],
+          // An import on file, so Home shows the plan rather than onboarding.
+          imports: [{ id: 'i1', memberId: 'g', fileName: 'tradebook.csv', format: 'Trade history', txns: 2, prices: 0, warnings: [], at: '2026-04-01T10:00:00.000Z' }],
+          securities: [
+            { isin: 'INETSTC01015', name: 'Test Share A', taxType: 'equity', listed: true, price: 100_00 },
+            { isin: 'INETSTD01013', name: 'Test Share B', taxType: 'equity', listed: true, price: 100_00 },
+          ] as Security[],
+          txns: [t('a1', 'INETSTC01015', 500, 25_000), t('b1', 'INETSTD01013', 500, 25_000)],
+        };
+        const moves = computeFamily(family, todayISO(), FY_2026_27).moves.filter((m) => m.kind === 'harvest_gain');
+        const seen = moves.find((m) => m.isin === 'INETSTC01015')!;
+        expect(moves.map((m) => m.isin).sort()).toEqual(['INETSTC01015', 'INETSTD01013']);
+        await restore(page, { ...family, recommendations: [statusRecord(seen, 'detected_done', '2026-12-01T00:00:00.000Z')] });
+        const titles = page.locator('.move-title');
+        await open(page, 'home');
+        await expect(titles.filter({ hasText: 'Test Share B' })).toHaveCount(1);
+        await expect(titles.filter({ hasText: 'Test Share A' })).toHaveCount(0);
+        await open(page, 'plan');
+        await expect(doneSection(page).locator('.move-title').filter({ hasText: 'Test Share A' })).toHaveCount(1);
       });
 
       test('a reload shows no rupee figure or move until the price files arrive (#142)', async ({ page }) => {
