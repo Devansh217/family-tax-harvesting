@@ -1,7 +1,8 @@
 import { addDays, addMonths, isLongTerm } from './dates';
+import { isShareIsin } from './isin';
 import { normAccount, prorate } from './ledger';
 import { rulesFor } from './rules';
-import { QTY_SCALE, type ISODate, type Paise, type Qty, type Txn } from './types';
+import { QTY_SCALE, type ISODate, type Paise, type Qty, type TermAnswer, type Txn } from './types';
 
 /**
  * Units a holdings file says a member holds in one account. `ltQty` is the long-term part and `cost` the total at the
@@ -144,9 +145,27 @@ export interface TrimNote { memberId: string; account: string; asOf: ISODate; is
  */
 export interface CorporateActionNote { memberId: string; isin: string; account: string; kind: 'units' | 'cost' }
 
+/**
+ * Shares a holdings file shows that were bought before the tradebook, still held, with no date the app can use (#180):
+ * the units `fillIn` would guess. `ref` is the file's date, `before` the day before the account's history, and
+ * `fileSaysShort` is set when the file's long-term count says they were short-term on `ref`. `answered` is the date
+ * of the family's answer in use, if any.
+ */
+export interface UndatedShare { memberId: string; isin: string; account: string; qty: Qty; ref: ISODate; before: ISODate; fileSaysShort: boolean; answered?: ISODate }
+
+/** The date an answered lot takes: the day before the asked date, or the day before the history if that is earlier. */
+export const answeredDate = (u: Pick<UndatedShare, 'before'>, buyDate: ISODate): ISODate => [addDays(buyDate, -1), u.before].sort()[0]!;
+
+/**
+ * Whether "bought all of these before `buyDate`" can count: not when the file's long-term count says the units were
+ * still short-term on its date while the answer would make them long-term then. The broker's file wins.
+ */
+export const heldAnswerFits = (u: Pick<UndatedShare, 'before' | 'ref' | 'fileSaysShort'>, buyDate: ISODate): boolean =>
+  !(u.fileSaysShort && isLongTerm(answeredDate(u, buyDate), u.ref, rulesFor(u.ref).longTermMonths));
+
 /** The transactions the ledger should replay. See `effectiveTxnsWithNotes`. */
-export function effectiveTxns(txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = []): Txn[] {
-  return effectiveTxnsWithNotes(txns, positions, asOf, securities).txns;
+export function effectiveTxns(txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = []): Txn[] {
+  return effectiveTxnsWithNotes(txns, positions, asOf, securities, answers).txns;
 }
 
 /** The latest price of a security, for guessed lots from a holdings row with no cost. */
@@ -166,9 +185,10 @@ export type PricedSecurity = { isin: string; price?: Paise };
  *    trade (Tax P&L exits aside); a file older than that is returned in `staleFiles` instead.
  */
 export function effectiveTxnsWithNotes(
-  txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [],
+  txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [],
 ): {
   txns: Txn[]; trimmed: TrimNote[]; staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>; corporateActions: CorporateActionNote[];
+  undatedShares: UndatedShare[];
 } {
   const tradebookAccounts = new Set(txns.filter(isTradebook).map((t) => `${t.memberId}|${normAccount(t.account)}`));
   // A buyback tender never shows in a tradebook: its sale stays and takes the tradebook's lots first in first out
@@ -190,15 +210,17 @@ export function effectiveTxnsWithNotes(
   const prices = new Map(securities.map((x) => [x.isin, x.price]));
   const added: Txn[] = [];
   const corporateActions: CorporateActionNote[] = [];
+  const undatedShares: UndatedShare[] = [];
   for (const p of fills) {
-    const r = fillIn(out, p, p.asOf ?? asOf, prices.get(p.isin));
+    const r = fillIn(out, p, p.asOf ?? asOf, prices.get(p.isin), answers);
+    if (r.undated) undatedShares.push(r.undated);
     if (r.scaled) out = out.map((t) => r.scaled!.get(t) ?? t);
     added.push(...r.lots);
     if (r.corporateAction) corporateActions.push({ memberId: p.memberId, isin: p.isin, account: p.account ?? '', kind: r.corporateAction });
   }
   const filled = added.length ? [...out, ...added] : out;
   const { left, trimmed, staleFiles } = unitsThatLeft(out, filled.filter((t) => !isFundSnapshotGuess(t, positions)), files, positions);
-  return { txns: withSnapshots(left.length ? [...filled, ...left] : filled, positions, asOf, prices), trimmed, staleFiles, corporateActions };
+  return { txns: withSnapshots(left.length ? [...filled, ...left] : filled, positions, asOf, prices), trimmed, staleFiles, corporateActions, undatedShares };
 }
 
 /** A split or consolidation: the file's units are a whole multiple (or fraction) of the history's, at its cost within this. */
@@ -298,7 +320,9 @@ function capHeldCost(lots: HeldPart[], keep: Qty, fileCost: Paise): Map<Txn, Pai
  *
  * Fill-in lots take the account label of the history's trades in that account, so one account is one ledger queue.
  */
-function fillIn(out: Txn[], p: HeldPosition, ref: ISODate, price: Paise | undefined): { lots: Txn[]; scaled?: Map<Txn, Txn>; corporateAction?: CorporateActionNote['kind'] } {
+function fillIn(
+  out: Txn[], p: HeldPosition, ref: ISODate, price: Paise | undefined, answers: TermAnswer[] = [],
+): { lots: Txn[]; scaled?: Map<Txn, Txn>; corporateAction?: CorporateActionNote['kind']; undated?: UndatedShare } {
   const sameHolding = (t: Txn) => t.memberId === p.memberId && t.isin === p.isin && normAccount(t.account) === normAccount(p.account);
   const all = out.filter(sameHolding);
   const history = all.filter((t) => t.date <= ref);
@@ -358,6 +382,18 @@ function fillIn(out: Txn[], p: HeldPosition, ref: ISODate, price: Paise | undefi
   const id = (kind: string) => `${p.memberId}|${p.isin}|${account}|${kind}`;
   const base = { memberId: p.memberId, isin: p.isin, side: 'buy' as const, account, source: 'Holdings file (bought before your trade history)' };
   const guessed = (kind: string, qty: Qty, amount: Paise): Txn => ({ ...base, id: id(kind), date: before, qty, amount, estimated: true });
+  // Held units of a share the file can't date: the family's "bought all before <date>" answer can make them long-term
+  // (#180), as an approx lot. Not after a split no single rescale explains: every lot there stays guessed.
+  let undated: UndatedShare | undefined;
+  const answerFor = (qty: Qty) => {
+    if (guessAll || qty <= 0 || !isShareIsin(p.isin)) return undefined;
+    undated = { memberId: p.memberId, isin: p.isin, account, qty, ref, before, fileSaysShort: p.ltQty != null };
+    const a = answers.find((x) => x.held && x.buyDate && x.memberId === p.memberId && x.isin === p.isin && normAccount(x.account) === normAccount(account));
+    if (!a || !heldAnswerFits(undated, a.buyDate!)) return undefined;
+    undated.answered = a.buyDate!;
+    return answeredDate(undated, a.buyDate!);
+  };
+  const answered = (kind: string, date: ISODate, qty: Qty, amount: Paise): Txn => ({ ...base, id: id(kind), date, qty, amount, approx: true, answered: true });
 
   if (p.cost == null) return { lots: [guessed('opening-est', opening, price != null ? Math.round((price * opening) / QTY_SCALE) : 0)] };
 
@@ -381,8 +417,15 @@ function fillIn(out: Txn[], p: HeldPosition, ref: ISODate, price: Paise | undefi
   }
   const units = sale + held;
   if (units > 0) {
+    const date = answerFor(p.ltQty == null ? held : held - Math.min(held, p.ltQty));
     if (p.ltQty == null) {
-      lots.unshift(guessed('opening-est', units, total));
+      if (!date) lots.unshift(guessed('opening-est', units, total));
+      else {
+        // Sold units stay guessed and come first (same date, so the history's sales take them).
+        const heldAmount = prorate(total, held, units);
+        lots.unshift(answered('opening-answered', date, held, heldAmount));
+        if (sale > 0) lots.unshift({ ...guessed('opening-est', sale, total - heldAmount), date });
+      }
     } else {
       const ltHeld = Math.min(held, p.ltQty);
       const ltQty = sale + ltHeld;
@@ -395,11 +438,12 @@ function fillIn(out: Txn[], p: HeldPosition, ref: ISODate, price: Paise | undefi
       // (`estimated`). First in the queue, so the sales take them and never the held long-term units: dated with the
       // long-term part (the day before the history, or earlier when that is under 13 months before the file).
       if (sale > 0) lots.unshift({ ...guessed('opening-sold', sale, soldAmount), date: ltDate, approx: true });
-      if (stQty > 0) lots.push(guessed('opening-st', stQty, total - ltAmount));
+      // The long-term part is dated earlier (13+ months before the file), so it stays first in the queue.
+      if (stQty > 0) lots.push(date ? answered('opening-st', date, stQty, total - ltAmount) : guessed('opening-st', stQty, total - ltAmount));
     }
   }
   // A share whose units changed in a way no single split explains: every fill-in lot is guessed too (no moves).
-  return { lots: guessAll ? lots.map(({ approx: _a, ...l }) => ({ ...l, estimated: true })) : lots, scaled, corporateAction };
+  return { lots: guessAll ? lots.map(({ approx: _a, ...l }) => ({ ...l, estimated: true })) : lots, scaled, corporateAction, undated };
 }
 
 /** A trade the family made: not a saved guess, not a Tax P&L exit. These date the account's last trade. */

@@ -126,6 +126,8 @@ export interface Txn {
   estimated?: boolean;
   /** Long-term for sure, but the date is before the history and the cost is the broker's average (openingLots.ts). */
   approx?: boolean;
+  /** An `approx` lot that is long-term only because the family answered when it was bought (`TermAnswer.held`). */
+  answered?: true;
   /**
    * On a sell: the units left the account (a transfer, gift or buyback the history doesn't show), found by comparing
    * the newest holdings file with the history (openingLots.ts). Not a sale: no gain, no warning, never intraday.
@@ -145,6 +147,8 @@ export interface Lot {
   estimated?: boolean;
   /** See Txn.approx: moves on it keep a cushion in the room. */
   approx?: boolean;
+  /** See Txn.answered. */
+  answered?: true;
   date: ISODate;
   qty: Qty;
   cost: Paise;
@@ -177,7 +181,15 @@ export interface Realised {
  * itself, or the buy date the term is worked out from. It only sets that past sale's term; a covering broker Tax P&L
  * still wins.
  */
-export interface TermAnswer { memberId: string; account: string; isin: string; sellDate: ISODate; term?: Term; buyDate?: ISODate }
+export interface TermAnswer {
+  memberId: string; account: string; isin: string; sellDate: ISODate; term?: Term; buyDate?: ISODate;
+  /**
+   * Units still held, not a sale (#180): the family said every unit of this share in this account that a holdings
+   * file shows from before the tradebook was bought before `buyDate`. `sellDate` is the day they answered. Never
+   * matched to a sale.
+   */
+  held?: true;
+}
 
 export interface LedgerWarning {
   memberId: string;

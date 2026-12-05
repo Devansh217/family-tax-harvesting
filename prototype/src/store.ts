@@ -99,9 +99,12 @@ function migrateSecurity(x: LegacySecurity): Security {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isDate = (v: unknown) => typeof v === 'string' && ISO_DATE.test(v);
-/** A saved or restored term answer the engine can use: every key present, and a term or a buy date. */
+/**
+ * A saved or restored term answer the engine can use: every key present, and a term or a buy date. An answer for
+ * units still held (`held`, #180) needs the buy date.
+ */
 const validAnswer = (a: TermAnswer) => typeof a.memberId === 'string' && typeof a.account === 'string' && typeof a.isin === 'string'
-  && isDate(a.sellDate) && (a.term === 'lt' || a.term === 'st' || isDate(a.buyDate));
+  && isDate(a.sellDate) && (a.held === undefined ? a.term === 'lt' || a.term === 'st' || isDate(a.buyDate) : a.held === true && isDate(a.buyDate));
 
 /** A saved or restored confirmed SIP: ids as text, a whole-paise amount of zero or more, and a real date. */
 const validSip = (c: ConfirmedSip) => typeof c.memberId === 'string' && typeof c.isin === 'string'
@@ -109,11 +112,13 @@ const validSip = (c: ConfirmedSip) => typeof c.memberId === 'string' && typeof c
 
 /**
  * Saves the family's answer for one sale whose buy date is unknown, replacing any earlier answer for that sale (same
- * member, ISIN, sale date and account, whatever its spaces and case). An answer with no term and no buy date clears it.
+ * member, ISIN, sale date and account, whatever its spaces and case). An answer for units still held (`held`) replaces
+ * the earlier held answer for that share and account, whatever day it was given. An answer with no term and no buy
+ * date clears it.
  */
 export function setTermAnswer(state: AppState, answer: TermAnswer): AppState {
-  const same = (a: TermAnswer) => a.memberId === answer.memberId && a.isin === answer.isin && a.sellDate === answer.sellDate
-    && normAccount(a.account) === normAccount(answer.account);
+  const same = (a: TermAnswer) => a.memberId === answer.memberId && a.isin === answer.isin && !!a.held === !!answer.held
+    && (answer.held || a.sellDate === answer.sellDate) && normAccount(a.account) === normAccount(answer.account);
   const rest = (state.termAnswers ?? []).filter((a) => !same(a));
   return { ...state, termAnswers: answer.term || answer.buyDate ? [...rest, answer] : rest };
 }

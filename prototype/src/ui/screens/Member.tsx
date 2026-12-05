@@ -10,7 +10,7 @@ import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
 import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
 import { effectiveTxns } from '../../engine/openingLots';
-import { unitMismatches } from '../units';
+import { countsLongTerm, unitMismatches } from '../units';
 import { importHref, movesNotDone } from '../plan';
 import { cgSchedule, EXEMPT_NOTE, isSaleRow, SALE_SECTIONS } from '../../engine/cgSchedule';
 import { scheduleCsv, scheduleFileName } from '../csv';
@@ -137,7 +137,7 @@ export function MemberScreen({ id }: { id: string }) {
   const positions = fam.positions.filter((p) => p.memberId === id);
   const mismatches = unitMismatches(
     id,
-    holdings.map((h) => ({ isin: h.isin, qty: h.qty, ltQty: h.lots.filter((l) => l.term === 'lt').reduce((a, l) => a + l.qty, 0), lots: h.lots })),
+    holdings.map((h) => ({ isin: h.isin, qty: h.qty, ltQty: h.lots.filter(countsLongTerm).reduce((a, l) => a + l.qty, 0), lots: h.lots })),
     txns,
     positions,
     myWarnings,

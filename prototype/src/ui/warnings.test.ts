@@ -194,6 +194,7 @@ describe('holdings file notes', () => {
     trimmed: [{ memberId: 'a', account: 'Zerodha', asOf: '2026-11-01', isins: ['X', 'Y'] }],
     staleFiles: [{ memberId: 'a', account: 'Angel One', asOf: '2026-09-30' }],
     corporateActions: [{ memberId: 'a', isin: 'X', account: 'Zerodha', kind: 'units' as const }, { memberId: 'a', isin: 'Y', account: 'Zerodha', kind: 'cost' as const }],
+    undatedShares: [],
   };
   const name = (isin: string) => `${isin} Ltd`;
 

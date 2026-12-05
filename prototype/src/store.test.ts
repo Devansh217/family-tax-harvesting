@@ -341,6 +341,20 @@ describe('migrating saved families', () => {
     expect(setTermAnswer(s1, { memberId: 'm1', account: 'ZERODHA', isin: 'INE1', sellDate: '2026-04-10' }).termAnswers).toEqual([other]);
   });
 
+  it('held answers (#180): kept with a buy date, dropped without one; one per share and account, separate from sale answers', () => {
+    const held = { memberId: 'm1', account: 'Zerodha', isin: 'INE1', sellDate: '2026-12-05', buyDate: '2025-12-05', held: true as const };
+    const noDate = { memberId: 'm1', account: 'Zerodha', isin: 'INE1', sellDate: '2026-12-05', term: 'lt', held: true };
+    const notTrue = { ...held, held: 'yes' };
+    expect(normalizeState(oldState({}, { termAnswers: [held, noDate, notTrue] }))!.termAnswers).toEqual([held]);
+    const sale = { memberId: 'm1', account: 'Zerodha', isin: 'INE1', sellDate: '2026-12-05', term: 'st' as const };
+    const s1 = setTermAnswer(setTermAnswer(withMember(), sale), held);
+    expect(s1.termAnswers).toEqual([sale, held]);
+    // Answered again on another day: replaces the held answer only.
+    const later = { ...held, account: 'ZERODHA ', sellDate: '2026-12-09' };
+    expect(setTermAnswer(s1, later).termAnswers).toEqual([sale, later]);
+    expect(setTermAnswer(s1, { ...held, buyDate: undefined }).termAnswers).toEqual([sale]);
+  });
+
   it('migrates saved security kinds to tax types', () => {
     const s = normalizeState(oldState({}, { securities: [
       { isin: 'INE1', name: 'S', kind: 'equity' }, { isin: 'INF1', name: 'F', kind: 'equity_mf' }, { isin: 'INF2', name: 'D', kind: 'other' },

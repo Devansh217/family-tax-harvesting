@@ -1,16 +1,19 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { m, useDragControls, type PanInfo } from 'motion/react';
 import { isLaterBenefit, isPlacement, taxFreeGainOf, type Move, type UndatedSwitch } from '../../engine/family';
 import { useApp } from '../app-context';
 import { datedRecord, statusRecord } from '../../engine/records';
-import { dateLabel, inr, inrShort, units, unitWord } from '../format';
+import { dateLabel, inr, inrShort, possessive, units, unitWord } from '../format';
 import { Avatar, Disclaimer, Svg, Icon } from '../parts';
 import { SampleBanner } from './Home';
 import { Placement, placementTitle } from './Placement';
 import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
 import { buildIcs, calendarMoves } from '../calendar';
 import { brokerOf } from '../warnings';
-import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, planGaps, planView, type PlanGap } from '../plan';
+import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, answerGain, checkGaps, gapBenefit, gapMemory, heldAnswers, importHref, nameList, planGaps, planView, shareQuestion, taxFreeTotal, type PlanGap } from '../plan';
+import { APPROX_MARGIN } from '../../engine/openingLots';
+import type { ISODate } from '../../engine/types';
+import { setTermAnswer } from '../../store';
 import { buzz, DUR, fade, SPRING, useInstant } from '../motion';
 import { fillsBasket, NowLine, pourGrains, SavingsHeadline } from './Savings';
 
@@ -154,6 +157,7 @@ export function MoveRow({ move, index, layout = false }: { move: Move; index?: n
         {!move.noRoom && move.oldData && <p className="tiny" style={{ color: 'var(--time)' }}>{`Based on data from ${dateLabel(move.oldData)}. Check you still hold these before acting.`}</p>}
         {!move.noRoom && move.roomMayBeSmaller && <p className="tiny" style={{ color: 'var(--time)' }}>{`Gains booked since ${dateLabel(move.roomMayBeSmaller)} aren't counted, so the tax-free room may be smaller. Import this year's tax P&L before acting.`}</p>}
         {move.approx && !move.noRoom && <p className="tiny muted">Some units were bought before your trade history, so this uses their average cost and leaves 10% of the room spare. After selling, check the gain in your broker&rsquo;s tax P&amp;L.</p>}
+        {move.answered && !move.noRoom && <p className="tiny" style={{ color: 'var(--time)' }}>Long-term because of your answer about when these were bought. If any were bought later, their gain is taxed as short-term.</p>}
         {nudge && <p className="tiny muted">{nudge.fy ? `Import the ${nudge.fy} tradebook` : 'Import older tradebooks'} from {brokerOf(move.account)} to use the {inr(nudge.rupees)} of room left spare.</p>}
         {move.date && !move.noRoom && <p className="tiny">{`${move.kind === 'gift' ? 'Gift and sell' : 'Sell'} on ${dateLabel(move.date)}`}{move.buyOn && ` · ${move.kind === 'switch_direct' ? 'Buy the direct plan' : 'Buy back'} on ${dateLabel(move.buyOn)}`}</p>}
         {move.date && !move.noRoom && <p className="tiny muted">Units for today&rsquo;s prices; check again on the day</p>}
@@ -292,18 +296,179 @@ function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
   );
 }
 
-/** What keeps the plan from being complete, each with the file or step that fixes it. */
+/** Card titles for gaps that keep their sentence and Import button (#180). */
+const GAP_TITLES: Record<PlanGap['key'], string> = {
+  no_holdings: 'Nothing imported yet', shares_no_dates: 'Shares with no buy dates', funds_no_dates: 'Funds with no buy dates',
+  funds_to_check: 'Funds that need a tax type', holdings_no_date: 'Holdings file to import again', buyback_pnl: 'Buybacks this year',
+  pnl_again: 'Tax P&L to import again', pnl_overlap: 'Tax P&L files overlap', old_data: 'Old data', old_room: 'Tax-free room may be smaller',
+};
+
+/** Why a gap can still be there after a file was imported for its member (`checkGaps`). */
+const STILL_MISSING: Partial<Record<PlanGap['key'], string>> = {
+  shares_no_dates: 'The file you imported didn’t date these shares. The tradebook has to go back to when they were bought.',
+  funds_no_dates: 'The statement you imported has no purchase dates. Pick the detailed CAS, not the summary.',
+};
+
+/** "You" reads as "you" mid-sentence; any other name stays as it is. */
+const who = (name: string) => (name.trim().toLowerCase() === 'you' ? 'you' : name);
+const whose = (name: string) => (who(name) === 'you' ? 'your' : possessive(name));
+
+/** Gap cards seen, cleared and still missing, kept for this visit: across screens, until a reload. */
+const memory = gapMemory();
+
+/**
+ * The gaps as a deck of cards, biggest money first (#180): one card at a time, or all of them. Each says what it
+ * could unlock and offers what the family can do now. A card that clears shows what it added; one still there after
+ * an import says so.
+ */
 function PlanGaps({ gaps, empty }: { gaps: PlanGap[]; empty: boolean }) {
-  if (gaps.length === 0) return null;
+  const { fam, state, update, nameOf, asOf } = useApp();
+  // Skipped for this visit only: a reload shows every card again.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [showAll, setShowAll] = useState(false);
+  const [said, setSaid] = useState('');
+  const head = useRef<HTMLHeadingElement>(null);
+
+  const seen = new Map<string, number>();
+  const cards = gaps.map((g) => {
+    const base = `${g.memberId}|${g.key}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const name = nameOf(g.memberId);
+    const q = g.key === 'shares_no_dates' ? shareQuestion(fam, g.memberId) : null;
+    const title = q ? `When did ${who(name)} buy these shares?` : g.key === 'funds_no_dates' ? `Buy dates for ${whose(name)} funds`
+      : g.key === 'no_holdings' ? `Nothing imported for ${who(name)} yet` : GAP_TITLES[g.key];
+    // What a cleared card calls it.
+    const label = q || g.key === 'shares_no_dates' ? `${whose(name)} shares from before the tradebook` : g.key === 'funds_no_dates' ? `${whose(name)} fund buy dates`
+      : g.key === 'no_holdings' ? `${whose(name)} first files` : `${whose(name)} ${GAP_TITLES[g.key].toLowerCase()}`;
+    return { g, k: `${base}|${n}`, q, name, title, label };
+  });
+  // What a yes to each share question adds, worked out both ways (two plan runs per question, only when the family changes).
+  const input = { ...state, securities: [...fam.securities.values()] };
+  const exact = useMemo(
+    () => new Map(cards.filter((c) => c.q).map((c) => [c.k, answerGain(input, fam, c.g.memberId, c.q!)])),
+    [state, fam],
+  );
+  const money = (c: (typeof cards)[number]) => (c.q ? { amount: exact.get(c.k) ?? 0, upTo: false } : gapBenefit(fam, c.g));
+  const ordered = [...cards].sort((a, b) => (money(b)?.amount ?? -1) - (money(a)?.amount ?? -1));
+  // Imports for the card's member of a kind that could fix it: a fund statement for fund dates, a broker file for shares.
+  const fixes = (key: PlanGap['key'], format: string) => (key === 'funds_no_dates' ? /CAS/i.test(format) : key === 'shares_no_dates' ? !/CAS/i.test(format) : true);
+  const family = `${state.isSample}|${state.members.map((m) => `${m.id}:${m.name}`).join(',')}`;
+  const check = checkGaps(memory, family, cards.map((c) => ({
+    k: c.k, memberId: c.g.memberId, label: c.label,
+    imports: state.imports.filter((i) => i.memberId === c.g.memberId && fixes(c.g.key, i.format)).length,
+  })), taxFreeTotal(fam.moves));
+  const answeredBy = [...new Set(fam.holdingsNotes.undatedShares.filter((u) => u.answered).map((u) => u.memberId))];
+  if (gaps.length === 0 && answeredBy.length === 0 && check.cleared.length === 0) return null;
+
+  const open = ordered.filter((c) => !skipped.has(c.k));
+  const hidden = ordered.length - open.length;
+  // A card that goes away takes focus with it: move it to the box heading, and say what happened.
+  const after = (msg: string) => { setSaid(msg); head.current?.focus(); };
+  const skip = (k: string) => { setSkipped(new Set(skipped).add(k)); after('Skipped for now. Show it again from the end of this box.'); };
+  const setAnswers = (memberId: string, list: Array<{ account: string; isin: string }>, buyDate?: ISODate) =>
+    update((s) => list.reduce((st, u) => setTermAnswer(st, { memberId, account: u.account, isin: u.isin, sellDate: asOf, held: true, ...(buyDate ? { buyDate } : {}) }), s));
+
+  const card = (c: (typeof cards)[number], place?: string) => {
+    const { g, k, q, name, title } = c;
+    const id = `gap-${k.replace(/[^a-zA-Z0-9-]/g, '-')}`;
+    const m = money(c);
+    const worth = m == null ? null
+      : m.amount === 0 ? (q ? 'A yes adds no new move this year.' : null)
+      : g.key === 'no_holdings' ? `Up to ${inr(m.amount)} of gains a year can be tax-free in ${whose(name)} name.`
+      : m.upTo ? `Up to ${inr(m.amount)} of gains could become tax-free this year.`
+      : `A yes could make ${inr(m.amount)} of gains tax-free this year.`;
+    // Only a card an import fixes can be "still missing after your import".
+    const missing = check.stillMissing.includes(k) && g.href.startsWith('#import');
+    const skipBtn = !skipped.has(k) && <button className="btn ghost quiet sm" type="button" onClick={() => skip(k)}>Skip for now</button>;
+    const shell = (body: ReactNode, actions: ReactNode) => (
+      <li key={k}>
+        <article className="gap-card" aria-labelledby={id}>
+          {place && <p className="tiny muted">{place}</p>}
+          <h3 id={id}>{title}</h3>
+          {worth && <p className="small gap-worth">{worth}</p>}
+          {missing && <p className="note amber tight small">Still missing after your import. {STILL_MISSING[g.key] ?? 'That file didn’t fix this. Check it is the one this card names.'}</p>}
+          {body}
+          <div className="gap-actions">{actions}{skipBtn}</div>
+        </article>
+      </li>
+    );
+    if (q) {
+      const asked = dateLabel(q.asked);
+      const names = nameList(q.shares.map((x) => x.name));
+      return shell((
+        <>
+          <p className="small">{names} (worth {inr(q.value)} today) {q.shares.length === 1 ? 'was' : 'were'} bought before {whose(name)} tradebook starts, so the app can’t tell if {q.shares.length === 1 ? 'it is' : 'they are'} long-term yet.</p>
+          <p className="small" id={`${id}-q`}><strong>Did {who(name)} buy all of these before {asked}?</strong></p>
+          <p className="tiny muted">A yes counts them as long-term. Moves on them keep {Math.round(APPROX_MARGIN * 100)}% of the room spare and say they rest on your answer. Not sure? Skip, and they stay out of the plan. Or import {q.account || 'the broker'}’s tradebook from {dateLabel(q.from)} to {dateLabel(q.to)}: it dates them exactly.</p>
+        </>
+      ), (
+        <div className="gap-actions" role="group" aria-labelledby={`${id}-q`}>
+          <button className="btn primary sm" type="button" onClick={() => { setAnswers(g.memberId, q.shares, q.asked); after(`Saved. ${names} now count${q.shares.length === 1 ? 's' : ''} as long-term from your answer.`); }}>Yes, all before {asked}</button>
+          <a className="btn sm" href={g.href}>Import last year’s tradebook</a>
+        </div>
+      ));
+    }
+    if (g.key === 'funds_no_dates') {
+      return shell((
+        <>
+          <p className="small">{g.value != null ? `${inr(g.value)} in mutual funds has` : 'Some mutual funds have'} no buy dates, so {g.value != null ? 'it gets' : 'they get'} no moves. One free statement fixes it:</p>
+          <ol className="small gap-steps">
+            <li>On MF Central, CAMS or KFintech, ask for a consolidated account statement (CAS).</li>
+            <li>Pick <strong>detailed</strong>, not summary: only the detailed one lists every purchase.</li>
+            <li>Use {whose(name)} PAN and the email {who(name) === 'you' ? 'your' : 'their'} funds are registered with.</li>
+            <li>It arrives by email in a few minutes as a PDF with a password. Import it here.</li>
+          </ol>
+        </>
+      ), <a className="btn primary sm" href={g.href}>Import the CAS</a>);
+    }
+    if (g.key === 'no_holdings') {
+      return shell(<p className="small">{who(name) === 'you' ? 'Your' : 'Their'} holdings file is enough for a first plan.</p>,
+        <a className="btn primary sm" href={g.href}>Import {whose(name)} files</a>);
+    }
+    return shell(<p className="small">{g.text}</p>, <a className="btn primary sm" href={g.href}>{g.key === 'funds_to_check' ? 'Pick tax types' : g.action}</a>);
+  };
+
+  const n = gaps.length;
+  const list = showAll ? [...open, ...ordered.filter((c) => skipped.has(c.k))] : open.slice(0, 1);
   return (
-    <section className="sheet pad stack" aria-labelledby="gaps-h" style={{ borderColor: 'var(--time)' }}>
-      <h2 id="gaps-h">{empty ? 'Why there are no moves yet' : 'Make this plan complete'}</h2>
-      <p className="small muted" style={{ maxWidth: '72ch' }}>Moves need long-term holdings with known buy dates. These holdings are left out until the files below are imported.</p>
-      <ul className="stack" style={{ gap: 8, margin: 0, paddingLeft: 18 }}>
-        {gaps.map((g, i) => (
-          <li key={`${g.memberId}|${g.key}|${i}`} className="small">{g.text} <a href={g.href}>{g.action}</a></li>
-        ))}
-      </ul>
+    <section className="sheet pad stack" aria-labelledby="gaps-h" style={{ borderColor: n ? 'var(--time)' : undefined }}>
+      <div className="row-between">
+        <h2 id="gaps-h" ref={head} tabIndex={-1}>{n ? `${n} ${n === 1 ? 'thing' : 'things'} to clear up` : answeredBy.length ? 'Your answers about buy dates' : 'All cleared up'}</h2>
+        {n > 1 && <button className="btn ghost sm" type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'One at a time' : 'Show all'}</button>}
+      </div>
+      {n > 0 && <p className="small muted" style={{ maxWidth: '72ch' }}>{empty ? 'There are no moves yet. ' : ''}Moves need long-term holdings with known buy dates. Each card says what it could add to the plan, biggest first.</p>}
+      <p role="status" className="small">{said}</p>
+      {check.cleared.length > 0 && (
+        <ul className="gap-cleared small">
+          {check.cleared.map((c) => (
+            <li key={c.k}><span aria-hidden="true">✓ </span>Cleared: {c.label}.{c.gained > 0 ? ` The plan now makes ${inr(c.gained)} more of gains tax-free.` : ''}</li>
+          ))}
+        </ul>
+      )}
+      {list.length > 0 && (
+        <div className={showAll ? undefined : 'gap-deck'}>
+          <ul className="gap-list">{list.map((c, i) => card(c, showAll ? undefined : `${i + 1} of ${open.length}`))}</ul>
+          {!showAll && open.length > 1 && <div className="gap-peek" aria-hidden="true">{open.slice(1, 3).map((c) => <i key={c.k} />)}</div>}
+        </div>
+      )}
+      {hidden > 0 && !showAll && (
+        <p className="small muted">
+          Skipped for now: {hidden}.{' '}
+          <button className="btn ghost sm" type="button" onClick={() => setShowAll(true)}>Show them</button>
+        </p>
+      )}
+      {answeredBy.map((memberId) => {
+        const answered = heldAnswers(fam, memberId);
+        const name = nameOf(memberId);
+        const names = nameList(answered.map((x) => x.name));
+        return (
+          <p key={memberId} className="small">
+            You said {who(name)} bought {names} before {dateLabel(answered[0]!.answered!)}.{' '}
+            <button className="btn ghost sm" type="button" onClick={() => { setAnswers(memberId, answered); after(`Answer removed. ${names} ${answered.length === 1 ? 'is' : 'are'} left out of the plan again.`); }}>Change answer</button>
+          </p>
+        );
+      })}
     </section>
   );
 }

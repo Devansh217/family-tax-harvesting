@@ -358,6 +358,9 @@ for (const size of SIZES) {
         await open(page, 'plan');
         await expect(page.getByText('Based on data from 31 Mar 2026. Check you still hold these before acting.').first()).toBeVisible();
         await expect(page.getByText(/the tax-free room may be smaller/).first()).toBeVisible();
+        // The gaps are a deck, one card at a time (#180): lay them all out.
+        await expect(page.getByRole('heading', { name: '2 things to clear up' })).toBeVisible();
+        await page.getByRole('button', { name: 'Show all' }).click();
         await expect(page.getByText(/Olga's Zerodha: newest data from 31 Mar 2026/)).toBeVisible();
         await expect(page.getByText("Olga's tax-free room: gains booked since 31 Mar 2026 aren't counted. Import this year's tax P&L.")).toBeVisible();
         await open(page, 'home');
