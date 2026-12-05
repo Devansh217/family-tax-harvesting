@@ -113,6 +113,13 @@ describe('surcharge (#187)', () => {
     expect(tax(person({ income: [interest(1_50_00_000)] }), { equitySt: rs(1_00_00_000) })).toBe(rs(72_71_680));
   });
 
+  it('relief at ₹50 L takes the higher edge tax of cutting gains or slab income first (review of PR #192)', () => {
+    // 8 L income + 43 L STCG = 51 L. Slab tax 20,000 + gains 8,60,000 = 8,80,000; +10% = 9,68,000.
+    // Cut 1 L of gains: 20,000 + 8,40,000 + 1 L over = 9,60,000 (would give relief). Cut 1 L of income: 15,000 + 8,60,000
+    // + 1 L = 9,75,000. The higher edge tax wins, so no relief: 9,68,000 × 1.04.
+    expect(tax(person({ income: [interest(8_00_000)] }), { equitySt: rs(43_00_000) })).toBe(rs(10_06_720));
+  });
+
   it('marginal relief at ₹1 Cr and ₹2 Cr', () => {
     // 1.01 Cr: slab tax 3,00,000 + 77 L at 30% = 26,10,000; +15% = 30,01,500. On 1 Cr: 25,80,000 + 10% = 28,38,000;
     // + 1 L over = 29,38,000 caps it; ×1.04.

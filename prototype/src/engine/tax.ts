@@ -177,19 +177,27 @@ function beforeCess(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf:
     const bandRate = m.regime === 'new' ? Math.min(band.rate, sc.newRegimeMax) : band.rate;
     if ((band.onOther ? slabIncome : total) > band.over && bandRate > rate) { rate = bandRate; edge = band; }
   }
-  let over = edge ? (edge.onOther ? slabIncome : total) - edge.over : 0;
+  const excess = edge ? (edge.onOther ? slabIncome : total) - edge.over : 0;
   const surcharge = slabNet * rate + special * Math.min(rate, sc.gainsMax);
   due += surcharge;
   // Tax before surcharge rises at most 30% of income, so relief can only bite when the surcharge passes half the
   // income over the edge; skipping the check otherwise keeps the placement solver fast.
-  if (edge && surcharge > over / 2) {
-    // Marginal relief: the same income cut back to the band's edge. The law doesn't say which part is cut; an
-    // `onOther` edge cuts slab income, a total-income edge cuts the lowest-taxed gains first, so relief is never overstated.
-    const excess = over;
-    const at = { ...g };
-    for (const k of edge.onOther ? [] : (['equityLt', 'otherLt', 'equitySt'] as const)) { const u = Math.min(over, at[k]); at[k] -= u; over -= u; }
-    const fromNormal = Math.min(over, normal); over -= fromNormal; at.slab -= over;
-    due = Math.min(due, beforeCess(m, normal - fromNormal, at, r, asOf).due + excess);
+  if (edge && surcharge > excess / 2) {
+    // Marginal relief: the same income cut back to the band's edge. The law doesn't say which part is cut. An `onOther`
+    // edge cuts slab income (open CA question). A total-income edge tries cutting gains first and slab income first and
+    // keeps the higher tax at the edge, so relief is never more than either reading gives.
+    const cutTo = (order: ReadonlyArray<keyof GainBuckets | 'normal'>) => {
+      const at = { ...g };
+      let n = normal, left = excess;
+      for (const k of order) {
+        const u = Math.min(left, k === 'normal' ? n : at[k]); left -= u;
+        if (k === 'normal') n -= u; else at[k] -= u;
+      }
+      return beforeCess(m, n, at, r, asOf).due;
+    };
+    const atEdge = edge.onOther ? cutTo(['normal', 'slab'])
+      : Math.max(cutTo(['equityLt', 'otherLt', 'equitySt', 'normal', 'slab']), cutTo(['normal', 'slab', 'equitySt', 'otherLt', 'equityLt']));
+    due = Math.min(due, atEdge + excess);
   }
   return { total, exemptionUsed, basicGapUsed: gapStart - gap, rebate, marginalRelief, due };
 }

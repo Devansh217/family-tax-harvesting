@@ -202,7 +202,7 @@ describe('tax year summary', () => {
   it('assumes no bonus room when other income is not entered', () => {
     const s = summariseYear(member({ income: undefined }), sell('2024-01-01', '2026-06-01', 1_00_000, 3_25_000), R);
     expect(s.bonus.total).toBe(0);
-    expect(s.tax).toBe(rs(14_950)); // ₹2 L over the exemption at 12.5% + 15% top surcharge + cess (#187)
+    expect(s.tax).toBe(rs(14_950)); // ₹1 L over the exemption at 12.5% + 15% top surcharge + cess (#187)
   });
 
   it('applies carried-forward losses', () => {
