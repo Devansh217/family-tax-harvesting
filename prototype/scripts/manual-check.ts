@@ -115,7 +115,8 @@ function loadFamily(): Promise<Loaded> {
       st = { ...st, members: [...st.members, { id, name: `Member ${i + 1}`, relation: 'self', age: 40, regime: 'new', income: [] }] };
       for (const f of readdirSync(join(PRIVATE_DIR, d)).filter((x) => !x.startsWith('.') && statSync(join(PRIVATE_DIR, d, x)).isFile()).sort()) {
         if (/^manual-check-/.test(f)) continue;
-        const r = await readStatement(join(PRIVATE_DIR, d, f), shares);
+        // An unexpected reader error could carry the file path (a member's folder name): count it, never print it.
+        const r = await readStatement(join(PRIVATE_DIR, d, f), shares).catch(() => null);
         if (!r) { unreadable.push(`member ${i + 1}: 1 file unreadable or locked (${extOf(f)})`); continue; }
         st = applyImport(st, id, f, r, { account: guessAccount(f, r.format) || undefined, openingDate: addMonths(ASOF, -13) });
       }
