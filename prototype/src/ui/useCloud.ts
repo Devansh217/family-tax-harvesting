@@ -65,6 +65,7 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
     const s = normalizeState(raw);
     if (!s) return;
     lastSaved.current = JSON.stringify(s);
+    stateRef.current = s; // at once, so a save queued behind this one sees the family was replaced
     setState(s);
   }, [setState]);
 
@@ -139,6 +140,8 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
     if (!shouldSave({ uid, status, isSample: state.isSample, loaded: loaded.current, json, lastSaved: lastSaved.current, failedJson: failedJson.current })) return;
     setStatus('saving');
     const t = window.setTimeout(() => { inFlight.current = inFlight.current.then(async () => {
+      // The save before may have loaded the account copy or opened the choice: then this family is stale, never sent.
+      if (!loaded.current || stateRef.current !== state) return;
       try {
         const r = await familyStore.save(uid!, state, version.current);
         if (r === 'conflict') {
@@ -146,6 +149,7 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
           if (cloud) {
             if (afterConflict(version.current, stateRef.current, cloud.state) === 'choose') {
               version.current = cloud.version;
+              loaded.current = false; // nothing saves until the person picks a copy
               setPending(cloud);
               setStatus('choose');
               return;
