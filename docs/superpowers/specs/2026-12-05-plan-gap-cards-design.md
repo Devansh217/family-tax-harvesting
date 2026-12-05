@@ -47,3 +47,9 @@ Keyboard and screen reader: buttons and links are native; each card is an `artic
 - **Per-ISIN answers** (chosen): one `TermAnswer` per share and account the card lists. A share that joins the gap later is not covered by an old Yes.
 - **One answer per member**: fewer records, but a Yes would quietly cover shares imported after it.
 - **A new answers list**: ruled out by the founder (reuse `termAnswers`).
+
+## Founder changes (6 Dec 2026)
+
+- **A deck, not a list.** The box is headed "{n} things to clear up". One card shows at a time, with the next ones peeking behind; Skip brings the next up. **Show all** lays them out as a list (and shows skipped ones).
+- **Money on each card, biggest first.** The share card says what a yes adds: the plan worked out with and without the answer (`answerGain`), net of any move it squeezes out of the shared room; zero says so ("A yes adds no move this year"). Funds with no dates give "up to" their unsold equity-fund gain within the room left; a member with nothing imported, "up to" their room (`gapBenefit`). Other cards change how sure the plan is, not how much, so they carry no figure.
+- **The card checks it worked** (`checkGaps`, kept for the visit until a reload). A gap that goes away shows "Cleared: …" with the tax-free gain the plan gained. A gap still there after a file was imported for its member (and fixed by an import) says "Still missing after your import" and why.
