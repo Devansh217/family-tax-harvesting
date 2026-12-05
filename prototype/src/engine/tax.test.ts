@@ -40,6 +40,18 @@ describe('one tax function', () => {
     expect(tax(person({ income: [interest(12_10_000)] }), {})).toBe(rs(10_400));
   });
 
+  // #49: s.156(3) caps the relief at the slab-rate tax, so it never cuts tax on special-rate gains.
+  // Taxmann, "Rebate under Section 156" (4 Dec 2026), Singhania Students' Guide 75th ed. problem 228-P2.
+  it('marginal relief never cuts tax on gains (#49)', () => {
+    // Slab tax on 6.4 L is 12,000; 6.7 L STCG at 20% is 1,34,000; excess 1.1 L. Relief 36,000 uncapped, 12,000 capped.
+    expect(tax(person({ income: [interest(6_40_000)] }), { equitySt: rs(6_70_000) })).toBe(rs(1_39_360));
+    // Issue example: 2 L interest + 10.1 L LTCG. 10.1 L - 1.25 L exemption - 2 L basic gap = 6.85 L at 12.5% + cess.
+    const p = person({ income: [interest(2_00_000)] });
+    expect(tax(p, { equityLt: rs(10_10_000) })).toBe(rs(89_050));
+    // Just under the line, 9.9 L: 6.65 L at 12.5% + cess. Tax no longer falls as income crosses ₹12 L.
+    expect(tax(p, { equityLt: rs(9_90_000) })).toBe(rs(86_450));
+  });
+
   it('senior with ₹9 L FD interest: nil new regime, ₹83,200 old', () => {
     expect(tax(person({ age: 65, income: [interest(9_00_000)] }), {})).toBe(0);
     expect(tax(person({ age: 65, regime: 'old', income: [interest(9_00_000)] }), {})).toBe(rs(83_200));

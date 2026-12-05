@@ -8,7 +8,7 @@ All tax questions are for **FY 2026-27 under the Income-tax Act 2025, as amended
 
 ## Sheet A: for a chartered accountant
 
-**Ask first:** question 39 (marginal relief above ₹12 L). The app may show too little tax today for a new-regime member just over ₹12 L who has capital gains, and the fix (#49) waits on the answer. Then questions 1 to 3.
+**Ask first:** question 3 (questions 1 and 2 now only need a one-line confirmation). Question 39 (marginal relief above ₹12 L) was answered from Taxmann on 5 Dec 2026 and fixed in #49; ask the CA for a one-line confirmation only (see "Answered or narrowed" below).
 
 ### Blocks the beta (the engine's tax maths depends on it)
 
@@ -70,7 +70,7 @@ Question 5 above is partly answered there from the Act's text: unlisted non-equi
 
 ### The ₹12 L line (C1d #49)
 
-39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today:* the relief caps **all** tax, including on gains. So a member with ₹2 L of other income and about ₹10 L of long-term gains pays about ₹10,000 at ₹12.1 L total, but about ₹86,000 at ₹11.9 L (12.5% plus cess on the gains above the ₹1.25 L exemption and the unused ₹2 L of basic exemption). If the answer is no, the app's tax for that band is too low.
+39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today (since #49):* the relief is capped at the slab-rate tax (s.156(3)), so tax on gains is always paid in full. A member with ₹2 L of other income and ₹10.1 L of long-term gains pays ₹89,050. Please confirm this reading.
 
 ---
 
@@ -109,6 +109,41 @@ Not for a CA. Ready to send from the founder's own account; no client data needs
 > In the holdings report, how are "LTCG Quantity" and "STCG Quantity" worked out? For shares transferred in from another demat, are they dated on the credit date or the original purchase date? Can a customer update the purchase date and price for transferred-in shares, and where?
 
 ---
+
+## Answered or narrowed from public sources (re-check of 5 Dec 2026)
+
+Still worth a one-line "yes" from the CA or lawyer, but these no longer need a full answer. For questions not listed, nothing useful was found online.
+
+**Answered (a textbook, the regulator or broad agreement among practitioners):**
+
+| Q | Answer | Source |
+|---|---|---|
+| A39 | **No.** s.156(3) caps any rebate under s.156(2), marginal relief included, at the tax on normal-rate income under s.202(1). Marginal relief never reduces tax on s.196, s.197 or s.198 gains. **The app used to show too little tax here; fixed in #49.** Worked example: salary ₹6.4 L + s.196 gain ₹6.5 L + lottery ₹20k, net income ₹13.1 L; s.156(2)(b) gives ₹38,000 but s.156(3) cuts it to ₹12,000. | Taxmann, "Rebate under Section 156", updated 4 Dec 2026, citing Singhania *Students' Guide* 75th ed. para 228, problems 228-P1 to P3 |
+| A1 | **Yes, as the app does.** Special-rate gains count toward the ₹12 L net income test. The rebate only absorbs tax on slab-rate income. | Same, problem 228-P1 (net income ₹12 L includes ₹6.9 L of gains, rebate only ₹5,500) |
+| A2 | **No, as the app does.** Under the new regime no rebate is allowed against any special-rate tax, s.197 long-term gains included. Old regime: the rebate covers s.196 tax but not s.198 tax. | Same, para 228.3 |
+| A6 | **Yes.** Budget 2026 amended s.70: from 1 Apr 2026 the exemption on redemption is only for original subscribers who hold to maturity. Secondary-market buyers pay 12.5% LTCG. | NISM; Kotak Neo; GoldenPi (Feb to Aug 2026) |
+| A8 | **Yes.** SoA (non-demat) units can be gifted or transferred to anyone through the CAMS, KFintech or MF Central portals, after SEBI's 2025 change (AMFI phase I from 14 Aug 2024). | CAMS "Transfer of units" page; KFintech FAQ; Mint, 17 Jun 2025 |
+| A16 | **s.394.** Self-funded education: nil up to ₹10 L a year, 2% above it. Loan-funded: nil. From 1 Apr 2026 (Finance Act 2026 cut it from 5%). | TDSMAN; Tax Garden; Bajaj Finserv |
+| A17 | **s.58** (old 44AD and 44ADA merged). 8% of turnover, 6% of digital receipts; ₹2 Cr limit, ₹3 Cr if cash receipts are 5% or less. | Income Tax Dept FAQ on presumptive taxation; Taxmann |
+| A4 | **Yes.** Units bought before 1 Apr 2023 are outside the specified-fund rule: long-term after 24 months at 12.5%. (Section text not re-read here.) | AMFI tax page; Mint, Jun 2026; Value Research |
+| B5 | **Notified 8 Oct 2026** (Intermediaries Second Amendment Regulations, Chapter IIID, regs 16G to 16Q; Gazette 9 Oct). In force 180 days after publication, about 6 to 7 Apr 2027. It covers investment advisers, websites, social media and podcasts. Push notifications, SMS and pop-ups may link to the registration details instead of showing them (16I). Dark patterns (16M), testimonials and indicative returns (16O) are banned. | taxguru (practitioner) citing SEBI/LAD-NRO/GN/2026/323 |
+
+**Narrowed (part answered; the rest still goes to the professional):**
+
+- **A5 / A21:** a listed gold or silver ETF is long-term after 12 months; a gold FoF after 24. This is the AMC reading (HDFC AMC leaflet, Aug 2024). A21 still needs a CA to confirm it against s.2(101).
+- **A7:** a gift is not a transfer under s.70. The receiver keeps the giver's cost and adds their holding period (practitioner sites). Still to confirm: the exact clause for cost and for holding period.
+- **A9:** income on clubbed income (the accretion) is taxed in the spouse's own hands (Tax Garden, Apr 2026; long-standing case law). A one-line confirmation under s.99 is enough.
+- **A12:** a loan is not a "transfer", so a genuine loan to a spouse is not clubbed (practitioner view). Still to ask: does an interest-free loan get challenged as a disguised gift?
+- **A13:** 60% of the NPS corpus is exempt. The extra 20% allowed by PFRDA's 80% lump-sum option is taxed at slab rates. Still to ask: the section or Schedule number under the new Act.
+- **A14:** interest credited after employment ends is taxable, even after 5 years of service (KPMG flash, Nov 2017, on an ITAT ruling). Still to ask: how the new Act treats it.
+- **A33:** from 1 Apr 2026 a buyback is a capital gain under **s.69** of the 2025 Act, on payout less cost. Promoters pay extra tax to reach 30% (22% for a promoter company). Still open: a buyback accepted in March and paid in April.
+- **A34:** sites say the holding period runs from the allotment date (practitioners only; CBDT Circular 704 covers broker-note dates for market purchases, not IPOs).
+- **B2:** the CCPA guidelines apply to "any person, including any platform", with no transaction test. The Common Advertisement Code (16M) bans dark patterns for advisers anyway.
+- **B3:** the DPDP Rules were notified 14 Nov 2025. Rule 10 (verifiable parental consent) starts **13 May 2027**. Still open: whether one manager's record of each adult's consent is enough.
+- **B4:** the Common Advertisement Code bans indicative returns in **advertisements** (16O). Still open: in-app messages to existing clients.
+- **B9:** IRDAI's 2024 regulations set up Bima Sugam and did **not** repeal the 2017 Web Aggregator Regulations (practitioner, Dec 2026; IRDAI amended the intermediary rules in Sep 2026). Still open: whether showing a cover gap needs a licence.
+
+Also noticed: practitioners now cite a **SEBI Master Circular for Investment Advisers dated 6 Feb 2026** (para 10 covers advertising). It may replace the 27 Jun 2025 one named below.
 
 ## Already settled without a professional
 

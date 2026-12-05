@@ -14,6 +14,8 @@ export interface TaxRules {
   grandfatherDate: ISODate;
   basicExemptionNew: Paise;
   basicExemptionOld: { below60: Paise; from60: Paise; from80: Paise };
+  /** Rebate (s.156): full slab tax up to `max` when total income is at most `limit`. New regime has marginal relief above `limit`. */
+  rebate: { new: { limit: Paise; max: Paise }; old: { limit: Paise; max: Paise } };
   /** Holding period for unlisted `other_lt` assets (e.g. international and gold fund of funds). */
   otherLongTermMonths: number;
   /** Debt-fund units bought before this date are outside the specified-fund rule (s.76) and can be long-term. */
@@ -60,6 +62,7 @@ export const FY_2026_27: TaxRules = {
   grandfatherDate: '2018-01-31',
   basicExemptionNew: 4_00_000_00,
   basicExemptionOld: { below60: 2_50_000_00, from60: 3_00_000_00, from80: 5_00_000_00 },
+  rebate: { new: { limit: 12_00_000_00, max: 60_000_00 }, old: { limit: 5_00_000_00, max: 12_500_00 } },
   otherLongTermMonths: 24,
   specifiedFundCutoff: '2023-04-01',
   buybackIsCapitalGain: true,
@@ -250,7 +253,7 @@ export function slabTax(normalIncome: Paise, totalIncome: Paise, member: Pick<Me
     if (upper == null || normalIncome <= upper) break;
     lower = upper;
   }
-  const [limit, maxRebate] = member.regime === 'new' ? [12 * L, 60_000_00] : [5 * L, 12_500_00];
+  const { limit, max: maxRebate } = r.rebate[member.regime];
   // The rebate (s.156, old s.87A) is for resident individuals only: not HUFs, not non-residents.
   if (totalIncome <= limit && rebateEligible(member)) tax -= Math.min(tax, maxRebate);
   return Math.round(tax);

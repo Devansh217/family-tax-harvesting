@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bucketCheck, MIN_SAVING_PER_YEAR, solvePlacement, type PlaceAsset, type PlacementProblem, type PlacementResult } from './placement';
-import { inReliefBand, tenYearTax, type ProjectionStart, type Slice } from './placementTax';
+import { tenYearTax, type ProjectionStart, type Slice } from './placementTax';
 import { canGift } from './relations';
 import type { Member, Paise } from './types';
 
@@ -60,13 +60,11 @@ describe('solvePlacement', () => {
     expect(bucketCheck(p).placements).toEqual([]);
   });
 
-  // Issue #49 band guard. Earner at 30 L owns an other-long-term fund, 10 L with a 9 L gain, at 0% return; the parent
-  // has 4 L income (no basic-exemption gap left). Baseline: 9 L * 12.5% * 1.04 = 1,17,000.
-  // Unguarded, 90% to the parent would park her at 12.1 L, where marginal relief caps her tax at the 0.1 L over the
-  // line: 0.1 L * 1.04 = 10,400, plus the earner's 0.9 L * 12.5% * 1.04 = 11,700, so 22,100 in all.
-  // Guarded, the parent may hold at most 8 L of gain (income 12 L, out of the band) and pays the same 12.5% on it as
-  // the earner, so nothing is worth moving: no placement and no member newly in the band.
-  it('keeps members out of the marginal-relief band (#49)', () => {
+  // #49: marginal relief no longer cuts gains tax. Earner at 30 L owns an other-long-term fund, 10 L with a 9 L gain,
+  // at 0% return; the parent has 4 L income (no basic-exemption gap left). Baseline: 9 L * 12.5% * 1.04 = 1,17,000.
+  // 90% to the parent puts her at 12.1 L. Her slab tax on 4 L is nil, so relief is nil (s.156(3)) and she pays
+  // 8.1 L * 12.5% * 1.04 = 1,05,300; the earner pays 0.9 L * 12.5% * 1.04 = 11,700. Same 1,17,000: nothing to move.
+  it('gains just over ₹12 L get no marginal relief (#49)', () => {
     const p: PlacementProblem = {
       members: [earner, parent],
       starts: { earner: start(30 * L), parent: start(4 * L) },
@@ -75,18 +73,11 @@ describe('solvePlacement', () => {
     };
     const a = p.assets[0]!;
     expect(tenYearTax(earner, p.starts.earner!, [sliceOf(a, 1)], ASOF)).toBe(1_17_000_00);
-    const trap = tenYearTax(parent, p.starts.parent!, [sliceOf(a, 0.9)], ASOF) + tenYearTax(earner, p.starts.earner!, [sliceOf(a, 0.1)], ASOF);
-    expect(trap).toBe(22_100_00);
-    expect(inReliefBand(parent, p.starts.parent!, [sliceOf(a, 0.9)], ASOF)).toBe(true);
+    expect(tenYearTax(parent, p.starts.parent!, [sliceOf(a, 0.9)], ASOF)).toBe(1_05_300_00);
     const r = solvePlacement(p);
     expect(r.baselineTax).toBe(1_17_000_00);
     expect(r.planTax).toBe(1_17_000_00);
     expect(r.placements).toEqual([]);
-    for (const m of p.members) {
-      const held = r.placements.filter((x) => x.toId === m.id).map((x) => sliceOf(a, x.share));
-      const own = m.id === 'earner' ? [sliceOf(a, 1 - r.placements.reduce((t, x) => t + x.share, 0))] : held;
-      expect(inReliefBand(m, p.starts[m.id]!, own, ASOF)).toBe(false);
-    }
   });
 
   it('rejects an asset whose owner is not a member', () => {
@@ -381,8 +372,6 @@ function bruteForce(p: PlacementProblem, rawOracle = false): { best: Paise; choi
     p.assets.forEach((a, j) => { const q = ch[j]![m.id] ?? 0; if (q > 0) parts.push([a, q]); });
     return parts;
   };
-  const baseChoice: Choice = p.assets.map((a) => ({ [a.ownerId]: 4 }));
-  const baseBand = new Map(p.members.map((m) => [m.id, inBand(p, m, baseChoice)]));
   const familyTax = (ch: Choice) => {
     let total = 0;
     for (const m of p.members) {
@@ -391,8 +380,6 @@ function bruteForce(p: PlacementProblem, rawOracle = false): { best: Paise; choi
     }
     return total;
   };
-  // The solver's band guard (#49), so the oracle compares like with like: nobody newly in the marginal-relief band.
-  const guardOk = (ch: Choice) => p.members.every((m) => baseBand.get(m.id) || !inBand(p, m, ch));
   let best = Infinity, bestChoice: Choice = [];
   const choice: Choice = [];
   const walk = (i: number) => {
@@ -400,7 +387,6 @@ function bruteForce(p: PlacementProblem, rawOracle = false): { best: Paise; choi
       const gave = new Set<string>(), got = new Set<string>();
       p.assets.forEach((a, j) => { for (const [h, q] of Object.entries(choice[j]!)) if (q > 0 && h !== a.ownerId) { gave.add(a.ownerId); got.add(h); } });
       for (const g of gave) if (got.has(g)) return;
-      if (!guardOk(choice)) return;
       const total = familyTax(choice);
       // The plan drops any placement saving under MIN_SAVING_PER_YEAR on its own, so the oracle keeps the same rule.
       if (!rawOracle) {
@@ -421,14 +407,6 @@ function bruteForce(p: PlacementProblem, rawOracle = false): { best: Paise; choi
 }
 
 type Choice = Array<Record<string, number>>;
-
-/** Is member m in the marginal-relief band (#49) under this choice? Uses the engine's own helper. */
-function inBand(p: PlacementProblem, m: Member, choice: Choice): boolean {
-  const s = p.starts[m.id];
-  if (s == null) return false;
-  const slices = p.assets.flatMap((a, j) => { const q = choice[j]?.[m.id] ?? 0; return q > 0 ? [sliceOf(a, q / 4)] : []; });
-  return inReliefBand(m, s, slices, p.asOf, p.years);
-}
 
 function checkInvariants(p: PlacementProblem, r: PlacementResult) {
   const from = new Set(r.placements.map((x) => x.fromId)), to = new Set(r.placements.map((x) => x.toId));
