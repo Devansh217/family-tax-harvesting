@@ -46,6 +46,8 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
   const loaded = useRef(false);
   // The family whose save just failed: not retried until it changes (no retry loop).
   const failedJson = useRef<string | null>(null);
+  // The save under way: the next one waits for it, so it sends the version that save got back (else a false conflict drops the edit).
+  const inFlight = useRef<Promise<void>>(Promise.resolve());
   const stateRef = useRef(state);
   stateRef.current = state;
   const uid = session?.user.id ?? null;
@@ -136,7 +138,7 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
     const json = JSON.stringify(state);
     if (!shouldSave({ uid, status, isSample: state.isSample, loaded: loaded.current, json, lastSaved: lastSaved.current, failedJson: failedJson.current })) return;
     setStatus('saving');
-    const t = window.setTimeout(async () => {
+    const t = window.setTimeout(() => { inFlight.current = inFlight.current.then(async () => {
       try {
         const r = await familyStore.save(uid!, state, version.current);
         if (r === 'conflict') {
@@ -162,7 +164,7 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
         failedJson.current = json;
         await onFailure(e);
       }
-    }, 1200);
+    }); }, 1200);
     return () => window.clearTimeout(t);
   }, [state, uid, status, applyAccountCopy, toast, onFailure]);
 

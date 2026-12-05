@@ -203,21 +203,23 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
   const known = normalIncomeOf(member, rules, asOf);
   const normal = known ?? UNKNOWN_INCOME;
   const carried = { st: member.carriedLoss?.st ?? 0, lt: member.carriedLoss?.lt ?? 0 };
-  const best = bestSetOff(mine, carried, member, normal, rules, asOf);
-  const g = { ...best.net };
-
   let spec = biz.speculative, ns = biz.nonSpeculative, u = 0;
   if (ns < 0 && spec > 0) { u = Math.min(-ns, spec); ns += u; spec -= u; }
+  // Known before the gains set-off: an F&O loss set against gains never turns into profit.
+  const businessProfit = Math.max(0, spec) + Math.max(0, ns);
+  const withBiz = normal + businessProfit;
+
+  const best = bestSetOff(mine, carried, member, withBiz, rules, asOf);
+  const g = { ...best.net };
   let setOffAgainstGains = 0;
   for (const k of ['equitySt', 'slab', 'otherLt', 'equityLt'] as const) {
     if (ns >= 0) break;
     u = Math.min(-ns, g[k]); g[k] -= u; ns += u; setOffAgainstGains += u;
   }
-  const businessProfit = Math.max(0, spec) + Math.max(0, ns);
-  const withBiz = normal + businessProfit;
 
   const full = taxForYear(member, withBiz, g, rules, asOf);
-  const tax = full.tax - taxForYear(member, normal, NONE, rules, asOf).tax;
+  // Tax on gains only: trading tax is reported apart, in `business.tax`.
+  const tax = full.tax - taxForYear(member, withBiz, NONE, rules, asOf).tax;
   const bizTax = taxForYear(member, withBiz, NONE, rules, asOf).tax - taxForYear(member, normal, NONE, rules, asOf).tax;
 
   const basic = basicExemption({ ...member, age: ageOn(member, asOf) }, rules);

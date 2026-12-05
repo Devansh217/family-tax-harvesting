@@ -132,6 +132,19 @@ describe('set-off', () => {
     expect(s.business).toMatchObject({ tax: rs(31_200), assumedTopSlab: true });
   });
 
+  it('trading profit: its tax stays out of tax on gains, and the set-off order is chosen with it counted', () => {
+    const bizOnly = summariseYear(person({ income: undefined }), [], R, { speculative: rs(1_00_000), nonSpeculative: 0 });
+    expect(bizOnly.tax).toBe(0);
+    // At ₹0 income the loss would best go against equity; with ₹20 L intraday profit it must go against the 30% slab gain.
+    const s = summariseYear(person({ income: [] }), [
+      real({ term: 'st', taxType: 'slab', gain: rs(5_00_000) }),
+      real({ term: 'st', gain: rs(5_00_000) }),
+      real({ term: 'st', gain: rs(-5_00_000) }),
+    ], R, { speculative: rs(20_00_000), nonSpeculative: 0 });
+    expect(s.buckets).toEqual(b({ equitySt: rs(5_00_000) }));
+    expect(s.tax).toBe(rs(1_04_000)); // 20% on ₹5 L, plus cess
+  });
+
   it('the year summary caps free room at the ₹12 L line', () => {
     const s = summariseYear(person({ id: 'p', income: [salary(12_00_000)] }), [], R);
     expect(s.room.free + s.bonus.free).toBe(rs(75_000));
