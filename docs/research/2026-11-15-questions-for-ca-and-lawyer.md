@@ -8,7 +8,7 @@ All tax questions are for **FY 2026-27 under the Income-tax Act 2025, as amended
 
 ## Sheet A: for a chartered accountant
 
-**Ask first:** questions 1 to 3. Question 39 (marginal relief above ₹12 L) was answered from Taxmann on 5 Dec 2026 and fixed in #49; ask the CA for a one-line confirmation only (see "Answered or narrowed" below).
+**Ask first:** question 3 (questions 1 and 2 now only need a one-line confirmation). Question 39 (marginal relief above ₹12 L) was answered from Taxmann on 5 Dec 2026 and fixed in #49; ask the CA for a one-line confirmation only (see "Answered or narrowed" below).
 
 ### Blocks the beta (the engine's tax maths depends on it)
 
@@ -70,7 +70,7 @@ Question 5 above is partly answered there from the Act's text: unlisted non-equi
 
 ### The ₹12 L line (C1d #49)
 
-39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today:* the relief caps **all** tax, including on gains. So a member with ₹2 L of other income and about ₹10 L of long-term gains pays about ₹10,000 at ₹12.1 L total, but about ₹86,000 at ₹11.9 L (12.5% plus cess on the gains above the ₹1.25 L exemption and the unused ₹2 L of basic exemption). If the answer is no, the app's tax for that band is too low.
+39. **Marginal relief and special-rate gains.** Under the new regime, marginal relief limits tax to the income above ₹12 L. Does that relief reduce tax on s.196 short-term and s.198 long-term equity gains (and other 12.5% long-term gains), given the Finance Act 2025 bars the s.156 rebate against that tax? *App today (since #49):* the relief is capped at the slab-rate tax (s.156(3)), so tax on gains is always paid in full. A member with ₹2 L of other income and ₹10.1 L of long-term gains pays ₹89,050. Please confirm this reading.
 
 ---
 
@@ -112,13 +112,13 @@ Not for a CA. Ready to send from the founder's own account; no client data needs
 
 ## Answered or narrowed from public sources (re-check of 5 Dec 2026)
 
-Still worth a one-line "yes" from the CA or lawyer, but these no longer need a full answer. Questions not listed found nothing useful online.
+Still worth a one-line "yes" from the CA or lawyer, but these no longer need a full answer. For questions not listed, nothing useful was found online.
 
 **Answered (a textbook, the regulator or broad agreement among practitioners):**
 
 | Q | Answer | Source |
 |---|---|---|
-| A39 | **No.** s.156(3) caps any rebate under s.156(2), marginal relief included, at the tax on normal-rate income under s.202(1). Marginal relief never reduces tax on s.196, s.197 or s.198 gains. **The app's tax for this band is too low; #49 is unblocked.** Worked example: salary ₹6.4 L + s.196 gain ₹6.5 L + lottery ₹20k, net income ₹13.1 L; s.156(2)(b) gives ₹38,000 but s.156(3) cuts it to ₹12,000. | Taxmann, "Rebate under Section 156", updated 4 Dec 2026, citing Singhania *Students' Guide* 75th ed. para 228, problems 228-P1 to P3 |
+| A39 | **No.** s.156(3) caps any rebate under s.156(2), marginal relief included, at the tax on normal-rate income under s.202(1). Marginal relief never reduces tax on s.196, s.197 or s.198 gains. **The app used to show too little tax here; fixed in #49.** Worked example: salary ₹6.4 L + s.196 gain ₹6.5 L + lottery ₹20k, net income ₹13.1 L; s.156(2)(b) gives ₹38,000 but s.156(3) cuts it to ₹12,000. | Taxmann, "Rebate under Section 156", updated 4 Dec 2026, citing Singhania *Students' Guide* 75th ed. para 228, problems 228-P1 to P3 |
 | A1 | **Yes, as the app does.** Special-rate gains count toward the ₹12 L net income test. The rebate only absorbs tax on slab-rate income. | Same, problem 228-P1 (net income ₹12 L includes ₹6.9 L of gains, rebate only ₹5,500) |
 | A2 | **No, as the app does.** Under the new regime no rebate is allowed against any special-rate tax, s.197 long-term gains included. Old regime: the rebate covers s.196 tax but not s.198 tax. | Same, para 228.3 |
 | A6 | **Yes.** Budget 2026 amended s.70: from 1 Apr 2026 the exemption on redemption is only for original subscribers who hold to maturity. Secondary-market buyers pay 12.5% LTCG. | NISM; Kotak Neo; GoldenPi (Feb to Aug 2026) |
