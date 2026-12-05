@@ -79,6 +79,8 @@ describe('opening lots from the holdings file', () => {
     const pnlBuy = trade('buy', '2021-12-06', 10, 500, { source: 'Zerodha Tax P&L · 2026-04-01 to 2026-11-14' });
     const pnlSell = trade('sell', '2026-06-01', 10, 900, { source: 'Zerodha Tax P&L · 2026-04-01 to 2026-11-14' });
     expect(effectiveTxns([tb, pnlBuy, pnlSell], [], ASOF)).toEqual([tb]);
+    // The same account typed with other case or spaces is still that account.
+    expect(effectiveTxns([{ ...tb, account: ' zerodha ' }, pnlBuy, pnlSell], [], ASOF)).toEqual([{ ...tb, account: ' zerodha ' }]);
     // Without tradebooks for that account the exits are the only record and stay.
     const other = { ...pnlSell, account: 'Groww' };
     expect(effectiveTxns([tb, other], [], ASOF)).toEqual([tb, other]);
@@ -489,6 +491,18 @@ describe('fill-in on every compute: cost never stacks', () => {
     expect(openings(txns)).toEqual([expect.objectContaining({ id: 'a|X|Zerodha|opening-ca', qty: q(10), amount: 0, estimated: true })]);
     expect(lotsOf(txns).filter((l) => !l.estimated)).toMatchObject([{ date: '2026-03-01', qty: q(10), cost: rs(10_000) }]);
     expect(corporateActions).toEqual([{ memberId: 'a', isin: 'X', account: 'Zerodha', kind: 'units' }]);
+  });
+
+  it('a same-day sell and buy-back squares off: the older lots stay held and no cost is lowered', () => {
+    // 4 bought at \u20b96,000; on 9 Nov 4 sold at \u20b914,050 and 4 bought back at \u20b914,225. The broker counts that day as
+    // intraday, so the file still shows the 4 at \u20b924,000. Matching the sale to the old lots would leave the \u20b956,900
+    // buy-back held and lower its cost to fit the file, as if a corporate action had happened.
+    const txns = [trade('buy', '2024-01-10', 4, 6000), trade('sell', '2026-11-09', 4, 14_050), trade('buy', '2026-11-09', 4, 14_225)];
+    const out = effectiveTxnsWithNotes(txns, [file(4, 4, 24_000)], ASOF);
+    expect(out.corporateActions).toEqual([]);
+    expect(out.txns.filter((t) => t.side === 'buy').map((t) => t.amount)).toEqual([rs(24_000), rs(56_900)]);
+    expect(splitIntraday(out.txns).intraday).toMatchObject([{ qty: q(4), pnl: rs(4 * 14_050 - 4 * 14_225) }]);
+    expect(lotsOf(out.txns)).toMatchObject([{ date: '2024-01-10', qty: q(4), cost: rs(24_000) }]);
   });
 
   it('a demerger where the broker splits the cost: the parent\u2019s held cost is capped at the file\u2019s', () => {

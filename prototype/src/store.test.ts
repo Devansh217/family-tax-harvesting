@@ -140,6 +140,29 @@ describe('importing', () => {
     });
   });
 
+  it('a tradebook sale that a Tax P&L also lists is kept, whichever file comes first', () => {
+    // 8 bought in an older year's tradebook; 2 sold this year, listed by both the Tax P&L and this year's tradebook.
+    const older = { format: 'Trade history · tb 24-25.xlsx', warnings: [], skipped: 0, prices: [],
+      txns: [{ isin: 'INE372A01015', name: 'APARINDS', date: '2025-03-07', side: 'buy' as const, qty: 8 * QTY_SCALE, amount: 47_624_00 }] };
+    const sale = { isin: 'INE372A01015', name: 'APARINDS', date: '2026-05-08', side: 'sell' as const, qty: 1 * QTY_SCALE, amount: 12_836_00 };
+    const thisYear = { format: 'Trade history · tb CFY.xlsx', warnings: [], skipped: 0, prices: [], txns: [sale, { ...sale, amount: 12_837_00 }] };
+    const pnl = { format: 'Zerodha Tax P&L · 2026-04-01 to 2026-11-22', warnings: [], skipped: 0, prices: [],
+      txns: [{ ...sale, date: '2025-03-07', side: 'buy' as const, amount: 5_953_00 }, sale,
+        { ...sale, date: '2025-03-07', side: 'buy' as const, amount: 5_953_00 }, { ...sale, amount: 12_837_00 }] };
+    const opts = { account: 'Zerodha' };
+    const held = (s: AppState) => computeFamily(s, '2026-12-04', FY_2026_27).members[0]!.holdings[0]!.qty / QTY_SCALE;
+    const pnlFirst = [older, pnl, thisYear].reduce((s, f, i) => applyImport(s, 'a', `f${i}`, f, opts), withMember());
+    const tradebookFirst = [older, thisYear, pnl].reduce((s, f, i) => applyImport(s, 'a', `f${i}`, f, opts), withMember());
+    expect(held(pnlFirst)).toBe(6);
+    expect(held(tradebookFirst)).toBe(6);
+    // The same tradebook again still merges.
+    expect(applyImport(pnlFirst, 'a', 'again', thisYear, opts).txns.length).toBe(pnlFirst.txns.length);
+    // Removing the other file and importing this one again adds nothing: the sale is not saved twice.
+    const drop = (s: AppState, name: string) => removeImport(s, s.imports.find((i) => i.fileName === name)!.id);
+    expect(applyImport(drop(tradebookFirst, 'f1'), 'a', 'again', pnl, opts).txns.length).toBe(drop(tradebookFirst, 'f1').txns.length);
+    expect(applyImport(drop(pnlFirst, 'f1'), 'a', 'again', thisYear, opts).txns.length).toBe(drop(pnlFirst, 'f1').txns.length);
+  });
+
   it('a combined CAS keeps its demat rows as a snapshot, so broker shares are not counted twice', () => {
     const tb = { format: 'Trade history · tb.xlsx', warnings: [], skipped: 0, prices: [],
       txns: [{ isin: 'INE009A01021', name: 'INFY', date: '2024-06-01', side: 'buy' as const, qty: 63_0000, amount: 63_000_00 }] };

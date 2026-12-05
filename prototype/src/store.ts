@@ -4,7 +4,7 @@ import type { DatedMove, PlannedSale } from './engine/family';
 import type { ConfirmedSip } from './engine/sips';
 import type { Snapshot } from './ui/market';
 import type { RecommendationRecord } from './engine/records';
-import { isHoldingsFileFund, isHoldingsFileRow, normAccount } from './engine/openingLots';
+import { isHoldingsFileFund, isHoldingsFileRow, isTaxPnlSource, normAccount } from './engine/openingLots';
 import { accountKey, newestEvidence } from './engine/freshness';
 import { todayISO } from './engine/dates';
 import { FY_2026_27 } from './engine/rules';
@@ -238,15 +238,23 @@ export interface ImportOptions {
  * Each of a file's transactions with its resolved ISIN and the id it is saved under: its content plus its occurrence
  * count within the file, so identical fills stay separate but repeats merge. `securities` must already hold the file's
  * securities. A check-only import saves no transactions.
+ *
+ * A Tax P&L and a tradebook list the same sale with the same content, but they are not the same row: the engine drops
+ * an account's Tax P&L trades when it has a tradebook, so merging them would lose the sale from both. A row whose
+ * plain id a file of the other kind already saved gets the id with its kind added (`saved` are the stored trades).
  */
-function keyedTxns(securities: Security[], memberId: string, r: ParseResult, opts: ImportOptions) {
+function keyedTxns(securities: Security[], memberId: string, r: ParseResult, opts: ImportOptions, saved: Map<string, Txn>) {
   const seen = new Map<string, number>();
+  const pnl = isTaxPnlSource(r.format);
   return (opts.checkOnly ? [] : r.txns).map((t) => {
     const isin = resolveIsin(t.isin, t.name, securities);
     const base = `${memberId}|${t.ref ?? isin}|${t.date}|${t.side}|${t.qty}|${t.amount}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    return { t, isin, id: `${base}|${n}` };
+    const plain = `${base}|${n}`;
+    const prior = saved.get(plain), tagged = `${plain}|${pnl ? 'pnl' : 'trade'}`;
+    // Once saved with its kind, a row keeps that id, even after the other file is removed.
+    return { t, isin, id: saved.has(tagged) || (prior && isTaxPnlSource(prior.source) !== pnl) ? tagged : plain };
   });
 }
 
@@ -254,7 +262,7 @@ function keyedTxns(securities: Security[], memberId: string, r: ParseResult, opt
 export function importTxnIds(state: Pick<AppState, 'securities' | 'txns'>, memberId: string, r: ParseResult, opts: ImportOptions = {}): string[] {
   const securities = structuredClone(state.securities);
   for (const t of r.txns) upsertSecurity(securities, t);
-  return keyedTxns(securities, memberId, r, opts).map((k) => k.id);
+  return keyedTxns(securities, memberId, r, opts, new Map(state.txns.map((t) => [t.id, t]))).map((k) => k.id);
 }
 
 /**
@@ -270,7 +278,7 @@ export function applyImport(state: AppState, memberId: string, fileName: string,
   let added = 0;
 
   for (const t of r.txns) upsertSecurity(s.securities, t);
-  for (const { t, isin, id } of keyedTxns(s.securities, memberId, r, opts)) {
+  for (const { t, isin, id } of keyedTxns(s.securities, memberId, r, opts, existing)) {
     // A name matched now also matches this member's trades saved earlier by that name, from any file.
     if (t.ref && !isin.startsWith('SYM:')) for (const x of s.txns) if (x.memberId === memberId && x.isin === t.ref) x.isin = isin;
     const prior = existing.get(id);

@@ -752,13 +752,12 @@ describe('wrong files', () => {
       .toEqual(['Same as both.csv you added on 11 Nov 2026. Nothing new was added.']);
   });
 
-  it('trades already in from a file of another format name that file', () => {
-    // A Tax P&L whose exits were saved as trades, then a tradebook with the same sale. The only earlier file of the
-    // tradebook's own format (tb26) doesn't hold it.
+  it("a tradebook's sale that a Tax P&L already listed is added, not called a repeat of it", () => {
+    // A Tax P&L whose exits were saved as trades, then a tradebook with the same sale. The engine drops the Tax P&L's
+    // trades beside a tradebook, so the tradebook's sale must be kept or it is lost from both.
     const sale: Array<[string, string, 'buy' | 'sell', number, number]> = [['INE3', '2026-08-01', 'sell', 2, 300]];
     const pnlTrades = add('a', 'pnl.xlsx', { ...zPnl('2026-04-01', '2026-11-20'), txns: tradebook(sale).txns }, 'Zerodha');
-    expect(exact(family(tb26, pnlTrades), 'a', 'tb-aug.csv', tradebook(sale), 'Zerodha'))
-      .toEqual(['Same as pnl.xlsx you added on 11 Nov 2026. Nothing new was added.']);
+    expect(exact(family(tb26, pnlTrades), 'a', 'tb-aug.csv', tradebook(sale), 'Zerodha')).toEqual([]);
   });
 
   it("another account's file of the same format is not named for trades it doesn't hold", () => {

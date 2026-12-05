@@ -75,8 +75,10 @@ export const isTradebook = (t: Txn) => t.source.startsWith('Trade history');
  * so a reworded label can't stop exits being dropped beside a tradebook. Saved families hold it: don't change it.
  */
 export const TAX_PNL_PREFIX = 'Tax P&L · ';
-/** A broker Tax P&L's sold lots: Zerodha's own reader, or the generic one for any broker. */
-const isTaxPnl = (t: Txn) => t.source.startsWith('Zerodha Tax P&L') || t.source.startsWith(TAX_PNL_PREFIX);
+/** A broker Tax P&L's format name: Zerodha's own reader, or the generic one for any broker. */
+export const isTaxPnlSource = (source: string) => source.startsWith('Zerodha Tax P&L') || source.startsWith(TAX_PNL_PREFIX);
+/** A broker Tax P&L's sold lots. */
+const isTaxPnl = (t: Txn) => isTaxPnlSource(t.source);
 const key = (memberId: string, isin: string, account = '') => `${memberId}|${isin}|${account}`;
 
 /** Account labels are free text: one account matches whatever the spaces and case (defined in ledger.ts). */
@@ -168,10 +170,10 @@ export function effectiveTxnsWithNotes(
 ): {
   txns: Txn[]; trimmed: TrimNote[]; staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>; corporateActions: CorporateActionNote[];
 } {
-  const tradebookAccounts = new Set(txns.filter(isTradebook).map((t) => `${t.memberId}|${t.account ?? ''}`));
+  const tradebookAccounts = new Set(txns.filter(isTradebook).map((t) => `${t.memberId}|${normAccount(t.account)}`));
   // A buyback tender never shows in a tradebook: its sale stays and takes the tradebook's lots first in first out
   // (its buy leg would count the units twice).
-  let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${t.account ?? ''}`) && !(t.buyback && t.side === 'sell')));
+  let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${normAccount(t.account)}`) && !(t.buyback && t.side === 'sell')));
 
   const files = decidingFiles(positions);
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
@@ -203,15 +205,39 @@ export function effectiveTxnsWithNotes(
 const SPLIT_COST_TOLERANCE = 0.01;
 
 /**
+ * One holding's trades with same-day buys and sells squared off, as the ledger does (`splitIntraday`): the matched
+ * quantity is intraday and never takes or leaves a lot, so a same-day sell-and-buy-back keeps the older lots held, as
+ * the broker's holdings file counts them. A shrunk buy keeps its original trade in `txn`, so a cost cap can change it.
+ */
+function deliveryParts(history: Txn[]): Array<{ side: Txn['side']; qty: Qty; amount: Paise; date: ISODate; txn: Txn }> {
+  const byDate = new Map<ISODate, Txn[]>();
+  for (const t of history) byDate.set(t.date, [...(byDate.get(t.date) ?? []), t]);
+  const out: Array<{ side: Txn['side']; qty: Qty; amount: Paise; date: ISODate; txn: Txn }> = [];
+  for (const day of byDate.values()) {
+    const trades = day.filter((t) => !t.left);
+    const buys = trades.filter((t) => t.side === 'buy'), sells = trades.filter((t) => t.side === 'sell');
+    const bq = buys.reduce((a, t) => a + t.qty, 0), sq = sells.reduce((a, t) => a + t.qty, 0);
+    const matched = buys.some((t) => t.estimated) ? 0 : Math.min(bq, sq);
+    for (const t of day) {
+      if (t.left || matched === 0) { out.push({ side: t.side, qty: t.qty, amount: t.amount, date: t.date, txn: t }); continue; }
+      const total = t.side === 'buy' ? bq : sq;
+      const qty = Math.round((t.qty * (total - matched)) / total);
+      if (qty > 0) out.push({ side: t.side, qty, amount: prorate(t.amount, qty, t.qty), date: t.date, txn: t });
+    }
+  }
+  return out;
+}
+
+/**
  * What the history still holds on the file's date, first in first out, after `older` units bought before it took the
- * first sales. `unmatched` counts units sold that nothing held.
+ * first sales. Same-day buys and sells square off first (`deliveryParts`). `unmatched` counts units sold that nothing held.
  */
 function replayHeld(history: Txn[], older: Qty, ref: ISODate): { qty: Qty; cost: Paise; ltQty: Qty; unmatched: Qty; lots: HeldPart[] } {
   const queue: Array<HeldPart & { older?: true }> = older > 0 ? [{ qty: older, cost: 0, date: '', older: true }] : [];
   let unmatched = 0;
-  const ordered = [...history].sort((a, b) => a.date.localeCompare(b.date) || (a.side === 'sell' ? 0 : 1) - (b.side === 'sell' ? 0 : 1));
+  const ordered = deliveryParts(history).sort((a, b) => a.date.localeCompare(b.date) || (a.side === 'sell' ? 0 : 1) - (b.side === 'sell' ? 0 : 1));
   for (const t of ordered) {
-    if (t.side === 'buy') { queue.push({ qty: t.qty, cost: t.amount, date: t.date, txn: t }); continue; }
+    if (t.side === 'buy') { queue.push({ qty: t.qty, cost: t.amount, date: t.date, txn: t.txn }); continue; }
     let remaining = t.qty;
     while (remaining > 0 && queue.length) {
       const lot = queue[0]!;
