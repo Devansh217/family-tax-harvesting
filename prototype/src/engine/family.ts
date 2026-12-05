@@ -2,7 +2,7 @@ import { isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
 import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
-import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote } from './openingLots';
+import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
 import { giftTransferCost, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
@@ -128,6 +128,8 @@ export interface HoldingLot {
   lockedUntil?: ISODate;
   /** Bought before the trade history: long-term, at the broker's average cost. */
   approx?: boolean;
+  /** Long-term only because the family answered when it was bought (#180). */
+  answered?: true;
 }
 
 export interface Holding {
@@ -163,6 +165,8 @@ interface MoveBase {
   noRoom?: boolean;
   /** Sized from lots at the broker's average cost (bought before the trade history), with a cushion left in the room. */
   approx?: boolean;
+  /** Some of its units are long-term only because the family said when they were bought (#180). */
+  answered?: true;
   /** The newest date of this move's account (the giver's, for a gift), set when that is 30+ days old: the units may have changed since. */
   oldData?: ISODate;
   /** Set on a harvest, gift or in-room switch when the member whose room it uses has an old account, dated by its trades, fund statements and Tax P&Ls (its holdings file only when it has none of those); the oldest such date. */
@@ -241,6 +245,8 @@ export interface HoldingsNotes {
   trimmed: TrimNote[];
   staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>;
   corporateActions: CorporateActionNote[];
+  /** Shares from before the tradebook with no usable date, answered or not (#180). */
+  undatedShares: UndatedShare[];
 }
 
 export interface MemberView {
@@ -423,7 +429,7 @@ export function previewSale(lots: Lot[], qty: Qty, sec: Security, saleDate: ISOD
  */
 function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRules, room: Paise, skip: Qty) {
   // `used` is the room the gain takes: an approx lot's gain counts (1 + margin) times, a loss on one (1 − margin) times.
-  let qty = 0, gain = 0, used = 0, approx = false, toSkip = skip;
+  let qty = 0, gain = 0, used = 0, approx = false, answered = false, toSkip = skip;
   const weight = (lot: Lot, g: Paise) => (lot.approx ? (g > 0 ? 1 + APPROX_MARGIN : 1 - APPROX_MARGIN) : 1);
   const unit = unitStep(sec);
   for (const lot of lots) {
@@ -443,6 +449,7 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
       gain += whole;
       used += whole * w;
       approx ||= !!lot.approx;
+      answered ||= !!lot.answered;
       continue;
     }
     const perUnit = (whole * w) / avail;
@@ -454,14 +461,15 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
       gain += g;
       used += g * w;
       approx ||= !!lot.approx;
+      answered ||= !!lot.answered;
     }
     break;
   }
-  return { qty, gain, used: Math.round(used), approx };
+  return { qty, gain, used: Math.round(used), approx, answered };
 }
 
 export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules): FamilyView {
-  const { txns: effective, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities);
+  const { txns: effective, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers);
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
   const tradebookFrom: Record<string, ISODate> = {};
   for (const t of state.txns) {
@@ -497,10 +505,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const nameOf = (memberId: string) => views.find((v) => v.member.id === memberId)?.member.name ?? 'This member';
   const rupees = (p: Paise) => `₹${Math.round(p / 100).toLocaleString('en-IN')}`;
   const LT = ltRate(rules), ST = stRate(rules);
-  const approxOf = (r: { approx: boolean }) => (r.approx ? { approx: true as const } : {});
-  const approxWhy = (r: { approx: boolean }) => (r.approx
-    ? [`Some units were bought before your trade history, so their cost is the broker's average cost: this leaves ${Math.round(APPROX_MARGIN * 100)}% of the room spare in case the real gain is higher. After selling, check the gain in your broker's tax P&L; import the full tradebook or a CAS for exact figures`]
-    : []);
+  const approxOf = (r: { approx: boolean; answered?: boolean }) => ({ ...(r.approx ? { approx: true as const } : {}), ...(r.answered ? { answered: true as const } : {}) });
+  const approxWhy = (r: { approx: boolean; answered?: boolean }) => [
+    ...(r.approx ? [`Some units were bought before your trade history, so their cost is the broker's average cost: this leaves ${Math.round(APPROX_MARGIN * 100)}% of the room spare in case the real gain is higher. After selling, check the gain in your broker's tax P&L; import the full tradebook or a CAS for exact figures`] : []),
+    ...(r.answered ? ['Counted as long-term from your answer about when these units were bought. If any were bought later, their gain is taxed as short-term: import last year\'s tradebook to be sure'] : []),
+  ];
 
   // Where history is incomplete, trust the broker's booked totals so room and tax are right.
   const brokerAdjustments: BrokerAdjustment[] = [];
@@ -569,6 +578,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           longTermOn: longTermFrom(l.date, shownLongTermMonths(lotTaxType(sec, l.date, rules), sec.listed, rules) ?? rules.longTermMonths),
           certain: isCertain(l, sec, rules),
           ...(l.approx ? { approx: true } : {}),
+          ...(l.answered ? { answered: true as const } : {}),
           ...(locked ? { lockedUntil: locked } : {}),
         } satisfies HoldingLot;
       }));
@@ -753,7 +763,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         // Equity: the leading long-term run decides (newer short-term lots wait their turn); only with none is it a wait.
         let ltRun = false;
         for (const lot of lots) {
-          if (!isCertain(lot, sec, rules)) break;
+          // Answered lots (#180) feed gain harvests and gifts only.
+          if (!isCertain(lot, sec, rules) || lot.answered) break;
           if (skip >= lot.qty) { skip -= lot.qty; continue; }
           ltRun = isLongTerm(lot.date, asOf, rules.longTermMonths);
           break;
@@ -762,7 +773,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         for (const lot of lots) {
           let avail = lot.qty;
           if (skip > 0) { const t = Math.min(avail, skip); avail -= t; skip -= t; if (avail === 0) continue; }
-          if (!isCertain(lot, sec, rules)) break;
+          // Answered lots (#180) feed gain harvests and gifts only.
+          if (!isCertain(lot, sec, rules) || lot.answered) break;
           if (sec.taxType === 'equity' && ltRun && !isLongTerm(lot.date, asOf, rules.longTermMonths)) break;
           const view = { date: lot.date, qty: avail, cost: avail === lot.qty ? lot.cost : prorate(lot.cost, avail, lot.qty) };
           const row = previewSale([{ ...lot, qty: avail, cost: view.cost }], avail, sec, saleDay, rules);
@@ -848,7 +860,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const dueBefore = { st: stDue, lt: ltDue };
         let qty = 0, saved = 0, lossTotal = 0, term: Term = 'st';
         for (const l of rest) {
-          if (!isCertain(l, sec, rules) || isLocked(l, sec, asOf)) break;
+          if (!isCertain(l, sec, rules) || l.answered || isLocked(l, sec, asOf)) break;
           const g = lotGain(l, l.qty, sec, rules);
           if (g >= 0) break;
           term = isLongTerm(l.date, asOf, rules.longTermMonths) ? 'lt' : 'st';

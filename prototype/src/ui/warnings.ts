@@ -186,7 +186,7 @@ export function unknownTermSales(realised: Realised[], memberId: string, fy: Tax
 export function answeredSales(realised: Realised[], answers: TermAnswer[], memberId: string, fy: TaxRules, covered: Covered): Array<{ answer: TermAnswer; label: string }> {
   const sold = new Set(realised.filter((r) => r.memberId === memberId).map((r) => saleKey(memberId, r.account ?? '', r.isin, r.sellDate)));
   return answers
-    .filter((a) => a.memberId === memberId && inYear(a.sellDate, fy) && !covered(memberId, a.account, a.sellDate) && sold.has(saleKey(memberId, a.account, a.isin, a.sellDate)))
+    .filter((a) => !a.held && a.memberId === memberId && inYear(a.sellDate, fy) && !covered(memberId, a.account, a.sellDate) && sold.has(saleKey(memberId, a.account, a.isin, a.sellDate)))
     .map((answer) => ({ answer, label: answer.buyDate ? 'Buy date entered by you' : 'Term set by you' }));
 }
 
