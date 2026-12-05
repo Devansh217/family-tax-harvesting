@@ -126,7 +126,7 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
         </button>
         <p className="savings-sentence">{sentence}</p>
         {v.nowTotal > 0 && <NowLine v={v} className="savings-now" />}
-        {!finished && <p className="small muted">Tap the figure to see how it adds up.</p>}
+        {!finished && <p className="small muted">Tap the figure to see how it adds up</p>}
       </div>
       <span className="savings-progress" aria-hidden="true"><m.span initial={false} animate={{ width: `${basketLevel(v) * 100}%`, transition: still ? fade(0, true) : SPRING.soft }} /></span>
       {!finished && (
