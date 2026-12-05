@@ -60,7 +60,7 @@ export function Simulate() {
             </select>
           </label>
           <label className="field">Amount to sell (₹)
-            <input inputMode="numeric" value={mine.text ?? String(Math.round(amount / 100))} onChange={(e) => setPick({ isin: opt.isin, text: e.target.value })} style={{ fontFamily: 'var(--f-display)', fontSize: 28, fontWeight: 700, padding: '8px 12px' }} />
+            <input inputMode="numeric" value={mine.text ?? String(Math.round(amount / 100))} onChange={(e) => setPick({ isin: opt.isin, text: e.target.value })} style={{ fontFamily: 'var(--f-display)', fontSize: 28, fontWeight: 500, padding: '8px 12px' }} />
           </label>
           <div className="seg-ctl" role="group" aria-label="Share of the largest holding">
             {picks.map((p) => (
@@ -69,8 +69,8 @@ export function Simulate() {
               </button>
             ))}
           </div>
-          {holders.length > 1 && <p className="tiny muted" style={{ margin: 0 }}>Shares of the largest holding one member has ({inr(valueOf(maxQty))}).</p>}
-          <p className="small muted">At {inr(price)} per unit, that is about {(qtyWanted / QTY_SCALE).toLocaleString('en-IN')} units, sold oldest first.</p>
+          {holders.length > 1 && <p className="tiny muted" style={{ margin: 0 }}>Shares of the largest holding one member has ({inr(valueOf(maxQty))})</p>}
+          <p className="small muted">At {inr(price)} per unit, that is about {(qtyWanted / QTY_SCALE).toLocaleString('en-IN')} units, sold oldest first</p>
         </section>
 
         <section className="stack" aria-live="polite">
@@ -92,10 +92,10 @@ export function Simulate() {
             const equity = own.some((h) => h.taxType === 'equity' && longTermMonthsFor(h.taxType, h.listed, fam.rules) != null);
             const turns = equity ? nextLongTerm(own.flatMap((h) => h.lots), asOf) : null;
             return (
-              <div key={v.member.id} className="sheet li" style={{ border: isBest ? '2px solid var(--ink)' : undefined, opacity: ok ? 1 : 0.6 }}>
+              <div key={v.member.id} className="sheet li" style={{ borderColor: isBest ? 'var(--ink)' : undefined }}>
                 <Avatar member={v.member} index={indexOf(v.member.id)} />
                 <span className="grow stack" style={{ gap: 0 }}>
-                  <span className="row" style={{ gap: 8 }}><strong>{v.member.name}</strong>{isBest && <span className="chip ink">Lowest tax</span>}</span>
+                  <span className="row" style={{ gap: 8 }}><strong className={ok ? undefined : 'muted'}>{v.member.name}</strong>{isBest && <span className="chip room">Lowest tax</span>}</span>
                   <span className="tiny muted">
                     {ok ? `${inr(r.gain)} gain (${inr(r.ltGain)} long, ${inr(r.stGain)} short) · uses ${inr(r.roomUsed)} of room` : `Holds only ${inr(valueOf(r.available))}`}
                   </span>
@@ -117,7 +117,7 @@ export function Simulate() {
                   )}
                 </span>
                 <span className="stack" style={{ gap: 2, alignItems: 'flex-end' }}>
-                  <Figure className={`fig ${!ok ? 'muted' : r.extraTax === 0 ? 'good' : 'bad'}`} style={{ fontSize: 18 }} value={ok ? r.extraTax : -1} say={ok ? `${v.member.name}: ${inr(r.extraTax)} tax` : `${v.member.name} holds too few units`}>{ok ? inr(r.extraTax) : '—'}</Figure>
+                  <Figure className={`fig ${!ok ? 'muted' : r.extraTax === 0 ? 'good' : ''}`} style={{ fontSize: 18 }} value={ok ? r.extraTax : -1} say={ok ? `${v.member.name}: ${inr(r.extraTax)} tax` : `${v.member.name} holds too few units`}>{ok ? inr(r.extraTax) : '—'}</Figure>
                   {ok && (
                     <button className="btn sm ghost" type="button" style={{ minHeight: 28, padding: 0 }} onClick={() => {
                       update((s) => ({ ...s, plannedSales: [...s.plannedSales, { id: uid('ps'), memberId: v.member.id, isin: opt.isin, qty: qtyWanted }] }));
@@ -137,7 +137,7 @@ export function Simulate() {
             {state.plannedSales.map((p) => (
               <div className="li" key={p.id}>
                 <span className="grow">{nameOf(p.memberId)}: {units(p.qty)} units of {fam.securities.get(p.isin)?.name ?? p.isin}</span>
-                <button className="btn sm ghost" type="button" style={{ color: 'var(--tax)' }} onClick={() => update((s) => ({ ...s, plannedSales: s.plannedSales.filter((x) => x.id !== p.id) }))}>Remove</button>
+                <button className="btn sm ghost quiet" type="button" onClick={() => update((s) => ({ ...s, plannedSales: s.plannedSales.filter((x) => x.id !== p.id) }))}>Remove</button>
               </div>
             ))}
           </div>
