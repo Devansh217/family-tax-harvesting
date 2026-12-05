@@ -240,7 +240,7 @@ pre.lines { max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.5
 .step.quiet { font-size: 13px; }
 .drop.compact { padding: 14px 16px; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 4px; }
 
-/* The savings moment (#108, #141): the Plan headline on the boards' phone-width column, the bowl, grains and swipe */
+/* The savings moment (#108, #141): the Plan headline in a centred 560px column, the bowl, grains and swipe */
 .savings { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 560px; margin: 4px auto 0; }
 .kicker { font-size: 13px; font-weight: 500; color: var(--room-ink); }
 .savings-bowl { position: relative; display: grid; place-items: end center; }
