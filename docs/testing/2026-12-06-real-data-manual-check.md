@@ -41,8 +41,8 @@ tests for edge cases.
 
 | Profile | Checks | Match | Mismatch |
 |---|---|---|---|
-| ₹20 L other income | 68 | 67 | 1 (app under-claims a loss saving: the safe side) |
-| No other income | 62 | 62 | 0 |
+| ₹20 L other income | 86 | 85 | 1 (app under-claims a loss saving: the safe side, #189) |
+| No other income | 78 | 78 | 0 |
 
 Each of these matched the hand calculation to the rupee, for all 4 members:
 
