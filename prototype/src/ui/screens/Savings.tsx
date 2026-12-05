@@ -14,7 +14,7 @@ import { reveal } from '../reveal';
 // fills as moves are done, the one-time reveal after an import, "How it adds up" and the share line.
 
 /** Reveal timings, in ms (spec "The reveal sequence"): about 2.5 s at most, and nothing waits on it. */
-const REVEAL = { perMember: 150, adding: 1200, count: 1100, glow: 600 } as const;
+const REVEAL = { perMember: 150, adding: 1200, count: 1100 } as const;
 const GRAINS = 7;
 
 // Grains: one burst each time a countable gain move is ticked done on this device. The Plan's basket listens; a tick on
@@ -80,9 +80,8 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
   useEffect(() => { if (pending != null) reveal.clear(state.isSample); }, [pending, state.isSample]);
   const from = pending === 'sample' ? 0 : pending == null ? figure : Math.max(0, figure - pending);
   const [phase, setPhase] = useState<Phase>(() => (pending == null || still || from === figure ? 'rest' : state.members.length > 1 ? 'adding' : 'counting'));
-  const [glow, setGlow] = useState(false);
   const digits = useRef<HTMLSpanElement>(null);
-  const land = () => { setPhase('rest'); setGlow(true); buzz(); announce(say); };
+  const land = () => { setPhase('rest'); buzz(); announce(say); };
   useCountUp(digits, from, figure, phase === 'counting', land);
   const adding = Math.min(REVEAL.adding, state.members.length * REVEAL.perMember);
   useEffect(() => {
@@ -90,11 +89,6 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
     const t = window.setTimeout(() => setPhase('counting'), adding + REVEAL.perMember);
     return () => window.clearTimeout(t);
   }, [phase, adding]);
-  useEffect(() => {
-    if (!glow) return;
-    const t = window.setTimeout(() => setGlow(false), REVEAL.glow);
-    return () => window.clearTimeout(t);
-  }, [glow]);
   // Tap to skip: straight to the figure at rest.
   const skip = () => { if (phase !== 'rest') { setPhase('rest'); announce(say); } };
 
@@ -115,10 +109,10 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
           ))}
         </p>
       )}
-      <Basket v={v} glow={glow} />
+      <Basket v={v} />
       <div className="savings-head">
         <span className="kicker">{kicker}</span>
-        <button type="button" className={`savings-figure${glow ? ' glow' : ''}`} aria-label={`${about ? 'about ' : ''}${inr(figure)}: how it adds up`} aria-expanded={open} aria-controls={sheetId} onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="savings-figure" aria-label={`${about ? 'about ' : ''}${inr(figure)}: how it adds up`} aria-expanded={open} aria-controls={sheetId} onClick={() => setOpen((o) => !o)}>
           {about && <span className="about" aria-hidden="true">about</span>}
           {phase === 'rest'
             ? <Figure className="hero-figure" value={figure} say={say}>{inr(figure)}</Figure>
@@ -126,7 +120,7 @@ export function SavingsHeadline({ v, titleOf, gaps = [] }: { v: PlanView; titleO
         </button>
         <p className="savings-sentence">{sentence}</p>
         {v.nowTotal > 0 && <NowLine v={v} className="savings-now" />}
-        {!finished && <p className="small muted">Tap the figure to see how it adds up.</p>}
+        {!finished && <p className="small muted">Tap the figure to see how it adds up</p>}
       </div>
       <span className="savings-progress" aria-hidden="true"><m.span initial={false} animate={{ width: `${basketLevel(v) * 100}%`, transition: still ? fade(0, true) : SPRING.soft }} /></span>
       {!finished && (
@@ -210,7 +204,7 @@ const layerY = (level: number) => 106 - level * 0.85 * 62;
  * empty on the house curve on the first Plan view in this load; after that it follows the level on the soft spring.
  * Grains fall into it for a tick here, or once for a done an import found this session.
  */
-export function Basket({ v, glow = false, size = 170, quiet = false }: { v: Pick<PlanView, 'gainDone' | 'gainTotal' | 'done'>; glow?: boolean; size?: number; quiet?: boolean }) {
+export function Basket({ v, size = 170, quiet = false }: { v: Pick<PlanView, 'gainDone' | 'gainTotal' | 'done'>; size?: number; quiet?: boolean }) {
   const still = useInstant() || quiet;
   const level = basketLevel(v);
   const clip = useId();
@@ -229,7 +223,7 @@ export function Basket({ v, glow = false, size = 170, quiet = false }: { v: Pick
   const burst = quiet ? 0 : poured - base + found;
   const rise = still ? fade(0, true) : first ? { duration: 0.45, ease: EASE } : SPRING.soft;
   return (
-    <div className={`savings-bowl${glow ? ' glow' : ''}`} style={{ height: Math.round(size * 0.82) }} role="img" aria-label={`${inr(v.gainDone)} of ${inr(v.gainTotal)} made tax-free so far`}>
+    <div className="savings-bowl" style={{ height: Math.round(size * 0.82) }} role="img" aria-label={`${inr(v.gainDone)} of ${inr(v.gainTotal)} made tax-free so far`}>
       <svg viewBox="0 0 160 110" width={size} height={Math.round((size * 110) / 160)} aria-hidden="true">
         <defs><clipPath id={clip}><path d={BOWL} /></clipPath></defs>
         <g clipPath={`url(#${clip})`}>

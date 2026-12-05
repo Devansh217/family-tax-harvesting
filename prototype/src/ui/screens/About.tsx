@@ -88,10 +88,10 @@ export function FirstRunNotice() {
   const { state, update } = useApp();
   if (state.ackGuidance) return null;
   return (
-    <section className="sheet pad stack" aria-labelledby="first-h" style={{ borderColor: 'var(--room)', boxShadow: 'var(--shadow)' }}>
+    <section className="sheet pad stack" aria-labelledby="first-h">
       <h2 id="first-h">Before you start</h2>
       <ul className="small" style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {FIRST_RUN_POINTS.map((p) => <li key={p.title}><strong>{p.title}.</strong></li>)}
+        {FIRST_RUN_POINTS.map((p) => <li key={p.title}>{p.title}</li>)}
       </ul>
       <details className="small">
         <summary>Show details</summary>
