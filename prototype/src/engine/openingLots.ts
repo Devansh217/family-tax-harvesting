@@ -170,10 +170,10 @@ export function effectiveTxnsWithNotes(
 ): {
   txns: Txn[]; trimmed: TrimNote[]; staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>; corporateActions: CorporateActionNote[];
 } {
-  const tradebookAccounts = new Set(txns.filter(isTradebook).map((t) => `${t.memberId}|${t.account ?? ''}`));
+  const tradebookAccounts = new Set(txns.filter(isTradebook).map((t) => `${t.memberId}|${normAccount(t.account)}`));
   // A buyback tender never shows in a tradebook: its sale stays and takes the tradebook's lots first in first out
   // (its buy leg would count the units twice).
-  let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${t.account ?? ''}`) && !(t.buyback && t.side === 'sell')));
+  let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${normAccount(t.account)}`) && !(t.buyback && t.side === 'sell')));
 
   const files = decidingFiles(positions);
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);

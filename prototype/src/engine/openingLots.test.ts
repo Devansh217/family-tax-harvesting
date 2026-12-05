@@ -79,6 +79,8 @@ describe('opening lots from the holdings file', () => {
     const pnlBuy = trade('buy', '2021-12-06', 10, 500, { source: 'Zerodha Tax P&L · 2026-04-01 to 2026-11-14' });
     const pnlSell = trade('sell', '2026-06-01', 10, 900, { source: 'Zerodha Tax P&L · 2026-04-01 to 2026-11-14' });
     expect(effectiveTxns([tb, pnlBuy, pnlSell], [], ASOF)).toEqual([tb]);
+    // The same account typed with other case or spaces is still that account.
+    expect(effectiveTxns([{ ...tb, account: ' zerodha ' }, pnlBuy, pnlSell], [], ASOF)).toEqual([{ ...tb, account: ' zerodha ' }]);
     // Without tradebooks for that account the exits are the only record and stay.
     const other = { ...pnlSell, account: 'Groww' };
     expect(effectiveTxns([tb, other], [], ASOF)).toEqual([tb, other]);
