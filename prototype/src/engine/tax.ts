@@ -138,7 +138,8 @@ export function bestSetOff(realised: Realised[], carried: { st: Paise; lt: Paise
  * 3. Residents: unused basic exemption against short-term equity, then long-term equity, then other long-term gains.
  * 4. Slab tax with the rebate (s.156), which covers slab tax only, tested on total income.
  * 5. Special-rate tax: 20% short-term equity (s.196), 12.5% long-term (s.198 and other long-term assets).
- * 6. New regime above ₹12 L: marginal relief, so tax never exceeds the income above ₹12 L.
+ * 6. New regime above ₹12 L: marginal relief, so tax never exceeds the income above ₹12 L, but only out of the
+ *    slab tax (s.156(3)): tax on special-rate gains is always paid in full.
  * 7. Cess, rounded to the rupee.
  */
 export function taxForYear(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf: ISODate): TaxBreakdown {
@@ -157,7 +158,9 @@ export function taxForYear(m: Member, normal: Paise, g: GainBuckets, r: TaxRules
   const slabPart = slabTax(slabIncome, total, who, r);
   const rebate = slabTax(slabIncome, Infinity, who, r) - slabPart;
   const special = st * r.stcgRate + lt * r.ltcgRate + other * r.ltcgRate;
-  const marginalRelief = m.regime === 'new' && rebateEligible(m) && total > 12 * L ? Math.max(0, slabPart + special - (total - 12 * L)) : 0;
+  // s.156(2)(b) caps tax at the income over the line; s.156(3) caps that relief at the slab tax, so gains tax is never cut (#49).
+  const line = r.rebate.new.limit;
+  const marginalRelief = m.regime === 'new' && rebateEligible(m) && total > line ? Math.min(slabPart, Math.max(0, slabPart + special - (total - line))) : 0;
   const tax = roundRupee((slabPart + special - marginalRelief) * (1 + r.cess));
   return { total, exemptionUsed, basicGapUsed: gapStart - gap, rebate, marginalRelief, tax };
 }
