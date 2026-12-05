@@ -69,6 +69,71 @@ describe('one tax function', () => {
   });
 });
 
+// #187: surcharge on income over ₹50 L (Finance Act 2025, First Schedule Part I): 10% over ₹50 L, 15% over ₹1 Cr,
+// 25% over ₹2 Cr and 37% over ₹5 Cr of income other than special-rate gains (new regime capped at 25%), never more than
+// 15% on tax from special-rate gains, with marginal relief at each edge. Figures worked by hand below.
+describe('surcharge (#187)', () => {
+  it('issue example: ₹60 L other income, ₹2 L short-term gain costs ₹45,760, not ₹41,600', () => {
+    const p = person({ income: [interest(60_00_000)] });
+    // 20% = 40,000; +10% surcharge = 44,000; +4% cess = 45,760.
+    expect(delta(p, { equitySt: rs(2_00_000) })).toBe(rs(45_760));
+    // Slab tax on 60 L: 3,00,000 to ₹24 L + 36 L at 30% = 13,80,000; +10% = 15,18,000; + gains 44,000; ×1.04.
+    expect(tax(p, { equitySt: rs(2_00_000) })).toBe(rs(16_24_480));
+  });
+
+  it('marginal relief just over ₹50 L: ₹1 over never costs more than that ₹1', () => {
+    // 50.1 L: slab tax 10,83,000 + 10% = 11,91,300. Tax on 50 L (10,80,000) + 10,000 over = 10,90,000 caps it; ×1.04.
+    expect(tax(person({ income: [interest(50_10_000)] }), {})).toBe(rs(11_33_600));
+    expect(tax(person({ income: [interest(50_00_000)] }), {})).toBe(rs(11_23_200)); // no surcharge at exactly ₹50 L
+  });
+
+  it('exempt long-term gains still count toward ₹50 L, so harvest room stops at the edge', () => {
+    // 49 L income: slab tax 10,50,000. A ₹1.25 L exempt gain makes total 50.25 L: 10% surcharge capped by relief at
+    // 25,000 (the income over ₹50 L), so 26,000 with cess. Room is only the ₹1 L that keeps total at ₹50 L.
+    const p = person({ income: [interest(49_00_000)] });
+    expect(delta(p, { equityLt: rs(1_25_000) })).toBe(rs(26_000));
+    expect(freeEquityLtRoom(p, normalIncomeOf(p, R, D)!, b({}), R, D)).toBe(rs(1_00_000));
+    const s = summariseYear(p, [], R);
+    expect(s.room.free).toBe(rs(1_00_000));
+  });
+
+  it('over ₹2 Cr: 25% on slab tax, capped at 15% on tax from equity gains', () => {
+    const p = person({ income: [interest(2_50_00_000)] });
+    // ₹10 L short-term gain: 2,00,000 + 15% = 2,30,000 (not 25%: 2,50,000); ×1.04.
+    expect(delta(p, { equitySt: rs(10_00_000) })).toBe(rs(2_39_200));
+    // ₹11.25 L long-term: 10 L over the exemption at 12.5% = 1,25,000 + 15% = 1,43,750; ×1.04.
+    expect(delta(p, { equityLt: rs(11_25_000) })).toBe(rs(1_49_500));
+    // Slab tax on 2.5 Cr: 3,00,000 + 2.26 Cr at 30% = 70,80,000; +25% = 88,50,000; ×1.04.
+    expect(tax(p, {})).toBe(rs(92_04_000));
+  });
+
+  it('gains alone never lift the rate past 15%: ₹1.5 Cr income + ₹1 Cr gains', () => {
+    // Income other than gains is under ₹2 Cr, so the whole surcharge is 15%. Slab tax on 1.5 Cr: 3,00,000 + 1.26 Cr
+    // at 30% = 40,80,000. STCG 1 Cr at 20% = 20,00,000. (60,80,000) × 1.15 × 1.04.
+    expect(tax(person({ income: [interest(1_50_00_000)] }), { equitySt: rs(1_00_00_000) })).toBe(rs(72_71_680));
+  });
+
+  it('marginal relief at ₹1 Cr and ₹2 Cr', () => {
+    // 1.01 Cr: slab tax 3,00,000 + 77 L at 30% = 26,10,000; +15% = 30,01,500. On 1 Cr: 25,80,000 + 10% = 28,38,000;
+    // + 1 L over = 29,38,000 caps it; ×1.04.
+    expect(tax(person({ income: [interest(1_01_00_000)] }), {})).toBe(rs(30_55_520));
+    // 2.01 Cr: slab tax 56,10,000; +25% = 70,12,500. On 2 Cr: 55,80,000 + 15% = 64,17,000; + 1 L = 65,17,000; ×1.04.
+    expect(tax(person({ income: [interest(2_01_00_000)] }), {})).toBe(rs(67_77_680));
+  });
+
+  it('old regime over ₹5 Cr pays 37%; the new regime stops at 25%', () => {
+    // Old, 6 Cr: 12,500 + 1,00,000 + 5.9 Cr at 30% = 1,78,12,500; +37% = 2,44,03,125; ×1.04.
+    expect(tax(person({ regime: 'old', income: [interest(6_00_00_000)] }), {})).toBe(rs(2_53_79_250));
+    // New, 6 Cr: 3,00,000 + 5.76 Cr at 30% = 1,75,80,000; +25% = 2,19,75,000; ×1.04.
+    expect(tax(person({ income: [interest(6_00_00_000)] }), {})).toBe(rs(2_28_54_000));
+  });
+
+  it('unknown income assumes the top surcharge, so tax on gains is never shown too low', () => {
+    const s = summariseYear(person({ income: undefined }), [real({ term: 'st', gain: rs(1_00_000) })], R);
+    expect(s.tax).toBe(rs(23_920)); // 20% + 15% surcharge + 4% cess
+  });
+});
+
 describe('review: who gets the rebate', () => {
   it('only resident individuals get the ₹12 L rebate', () => {
     const ten = [interest(10_00_000)];
@@ -138,10 +203,10 @@ describe('set-off', () => {
     expect(r.unchecked).toBe(rs(20_000));
   });
 
-  it('unknown income keeps today’s meaning: no bonus room, trading profit at 30%', () => {
+  it('unknown income: no bonus room, trading profit at the top rate (30% + 25% surcharge)', () => {
     const s = summariseYear(person({ income: undefined }), [], R, { speculative: rs(1_00_000), nonSpeculative: 0 });
     expect(s.bonus.total).toBe(0);
-    expect(s.business).toMatchObject({ tax: rs(31_200), assumedTopSlab: true });
+    expect(s.business).toMatchObject({ tax: rs(39_000), assumedTopSlab: true });
   });
 
   it('the set-off order is chosen with trading profit counted', () => {

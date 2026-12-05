@@ -16,6 +16,12 @@ export interface TaxRules {
   basicExemptionOld: { below60: Paise; from60: Paise; from80: Paise };
   /** Rebate (s.156): full slab tax up to `max` when total income is at most `limit`. New regime has marginal relief above `limit`. */
   rebate: { new: { limit: Paise; max: Paise }; old: { limit: Paise; max: Paise } };
+  /**
+   * Surcharge on tax (Finance Act, First Schedule Part I): the rate of the highest band whose edge the income is over.
+   * `onOther` bands test income other than special-rate gains (s.196, s.198 and other long-term gains); the rest test
+   * total income. The new regime stops at `newRegimeMax`; tax on special-rate gains never carries more than `gainsMax`.
+   */
+  surcharge: { bands: Array<{ over: Paise; rate: number; onOther?: boolean }>; newRegimeMax: number; gainsMax: number };
   /** Holding period for unlisted `other_lt` assets (e.g. international and gold fund of funds). */
   otherLongTermMonths: number;
   /** Debt-fund units bought before this date are outside the specified-fund rule (s.76) and can be long-term. */
@@ -63,6 +69,16 @@ export const FY_2026_27: TaxRules = {
   basicExemptionNew: 4_00_000_00,
   basicExemptionOld: { below60: 2_50_000_00, from60: 3_00_000_00, from80: 5_00_000_00 },
   rebate: { new: { limit: 12_00_000_00, max: 60_000_00 }, old: { limit: 5_00_000_00, max: 12_500_00 } },
+  surcharge: {
+    bands: [
+      { over: 50_00_000_00, rate: 0.1 },
+      { over: 1_00_00_000_00, rate: 0.15 },
+      { over: 2_00_00_000_00, rate: 0.25, onOther: true },
+      { over: 5_00_00_000_00, rate: 0.37, onOther: true },
+    ],
+    newRegimeMax: 0.25,
+    gainsMax: 0.15,
+  },
   otherLongTermMonths: 24,
   specifiedFundCutoff: '2023-04-01',
   buybackIsCapitalGain: true,

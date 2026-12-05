@@ -202,7 +202,7 @@ describe('tax year summary', () => {
   it('assumes no bonus room when other income is not entered', () => {
     const s = summariseYear(member({ income: undefined }), sell('2024-01-01', '2026-06-01', 1_00_000, 3_25_000), R);
     expect(s.bonus.total).toBe(0);
-    expect(s.tax).toBe(rs(13_000));
+    expect(s.tax).toBe(rs(14_950)); // ₹2 L over the exemption at 12.5% + 15% top surcharge + cess (#187)
   });
 
   it('applies carried-forward losses', () => {
@@ -272,7 +272,7 @@ describe('intraday and F&O', () => {
     const high = summariseYear(member({ income: [{ kind: 'other' as const, amount: rs(20_00_000) , from: 'manual' as const }]}), [], R, { speculative: 0, nonSpeculative: rs(2_00_000) });
     expect(high.business.tax).toBe(rs(52_000)); // ₹2 L in the 25% slab, plus cess
     const unknown = summariseYear(member({ income: undefined }), [], R, { speculative: rs(1_00_000), nonSpeculative: 0 });
-    expect(unknown.business).toMatchObject({ tax: rs(31_200), assumedTopSlab: true });
+    expect(unknown.business).toMatchObject({ tax: rs(39_000), assumedTopSlab: true }); // 30% + 25% surcharge + cess (#187)
   });
 
   it('trading profit is not counted as tax on capital gains', () => {
