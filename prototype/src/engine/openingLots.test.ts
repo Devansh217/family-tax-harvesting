@@ -3,7 +3,7 @@ import { computeFamily } from './family';
 import { buildLedger, splitIntraday } from './ledger';
 import { APPROX_MARGIN, decidingFiles, effectiveTxns, effectiveTxnsWithNotes, normAccount, type HeldPosition } from './openingLots';
 import { FY_2026_27 as R } from './rules';
-import { QTY_SCALE, type Member, type Txn } from './types';
+import { QTY_SCALE, type Member, type TermAnswer, type Txn } from './types';
 
 const q = (n: number) => Math.round(n * QTY_SCALE);
 const rs = (n: number) => Math.round(n * 100);
@@ -675,10 +675,13 @@ describe('shares bought before the tradebook, answered "yes, all before <date>" 
     expect(fam.ledger.lots.get('a|X|Zerodha')![0]).toMatchObject({ estimated: true });
   });
 
-  it('a held answer never sets the term of a sale', () => {
+  it('a held answer never sets the term of a sale: the sale keeps its own answer, or stays term unknown', () => {
+    // 5 units sold today take the older units first. The yes fits, so the answered lot is in use.
     const sold = [...txns, trade('sell', ASOF, 5, 2000)];
-    const one = computeFamily({ members: [me], securities: [sec], txns: sold, positions: file('2026-03-31') }, ASOF, R);
-    const other = computeFamily({ members: [me], securities: [sec], txns: sold, positions: file('2026-03-31'), termAnswers: [{ ...yes, buyDate: '2020-01-01' }] }, ASOF, R);
-    expect(other.ledger.realised.map((r) => r.termUnknown)).toEqual(one.ledger.realised.map((r) => r.termUnknown));
+    const run = (termAnswers: TermAnswer[]) => computeFamily({ members: [me], securities: [sec], txns: sold, positions: file('2026-03-31'), termAnswers }, ASOF, R);
+    expect(run([yes]).ledger.lots.get('a|X|Zerodha')![0]).toMatchObject({ answered: true });
+    const saleSaid = { memberId: 'a', account: 'Zerodha', isin: 'X', sellDate: ASOF, term: 'st' as const };
+    expect(run([yes, saleSaid]).ledger.realised).toMatchObject([{ qty: q(5), term: 'st' }]);
+    expect(run([yes]).ledger.realised).toMatchObject([{ qty: q(5), term: 'lt', termUnknown: true }]);
   });
 });

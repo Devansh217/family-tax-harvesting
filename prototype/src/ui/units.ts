@@ -7,6 +7,9 @@ export interface UnitMismatch {
   lt?: { statement: Qty; history: Qty };
 }
 
+/** Long-term as a statement would count it: not units long-term only from the family's date answer (#180). */
+export const countsLongTerm = (l: { term: 'st' | 'lt'; answered?: true }) => l.term === 'lt' && !l.answered;
+
 /** Small gaps (under 0.001 unit) are rounding in the statements. */
 const TOLERANCE = 10;
 
@@ -21,7 +24,7 @@ const TOLERANCE = 10;
  */
 export function unitMismatches(
   memberId: string,
-  holdings: Array<{ isin: string; qty: Qty; ltQty: Qty; lots?: Array<{ account: string; qty: Qty; term: 'st' | 'lt' }> }>,
+  holdings: Array<{ isin: string; qty: Qty; ltQty: Qty; lots?: Array<{ account: string; qty: Qty; term: 'st' | 'lt'; answered?: true }> }>,
   txns: Txn[],
   positions: Array<{ memberId: string; isin: string; qty: Qty; ltQty?: Qty; asOf?: ISODate; source?: string; account?: string }>,
   oversold: Array<{ memberId: string; isin: string; date: ISODate }> = [],
@@ -35,7 +38,7 @@ export function unitMismatches(
     const inAccount = (a?: string) => !oneAccount || normAccount(a) === normAccount(p.account);
     const lots = whole?.lots?.filter((l) => inAccount(l.account)) ?? [];
     const h = oneAccount
-      ? { qty: lots.reduce((a, l) => a + l.qty, 0), ltQty: lots.filter((l) => l.term === 'lt').reduce((a, l) => a + l.qty, 0) }
+      ? { qty: lots.reduce((a, l) => a + l.qty, 0), ltQty: lots.filter(countsLongTerm).reduce((a, l) => a + l.qty, 0) }
       : whole;
     const since = p.asOf
       ? txns.filter((t) => t.memberId === memberId && t.isin === p.isin && t.date > p.asOf! && inAccount(t.account)).reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0)

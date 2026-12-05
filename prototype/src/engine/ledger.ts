@@ -58,9 +58,10 @@ function unknownTerms(
  * planned and simulated sales all go through here.
  */
 export function saleTerms(
-  sec: Security | undefined, lot: Pick<Lot, 'date' | 'estimated'>, sellDate: ISODate, gain: Paise, rules: TaxRules, answer?: TermAnswer,
+  sec: Security | undefined, lot: Pick<Lot, 'date' | 'estimated' | 'answered'>, sellDate: ISODate, gain: Paise, rules: TaxRules, answer?: TermAnswer,
 ): Pick<Realised, 'taxType' | 'term' | 'termUnknown'> & Partial<Pick<Realised, 'buyDate'>> {
-  return lot.estimated ? unknownTerms(sec, lot.date, sellDate, gain, rules, answer) : lotTerms(sec, lot.date, sellDate, rules);
+  // An answered lot (#180) is long-term only for moves: a sale from it keeps the unknown-term rules and its own answer.
+  return lot.estimated || lot.answered ? unknownTerms(sec, lot.date, sellDate, gain, rules, answer) : lotTerms(sec, lot.date, sellDate, rules);
 }
 
 /** Account labels are free text: one account matches whatever the spaces and case. */
@@ -127,7 +128,7 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
         proceeds,
         cost,
         gain: proceeds - cost,
-        ...saleTerms(sec, lot, t.date, proceeds - cost, rules, lot.estimated ? answerFor(t, account) : undefined),
+        ...saleTerms(sec, lot, t.date, proceeds - cost, rules, lot.estimated || lot.answered ? answerFor(t, account) : undefined),
       });
       lot.qty -= take;
       lot.cost -= actualCost;

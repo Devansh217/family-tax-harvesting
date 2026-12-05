@@ -43,3 +43,11 @@ describe('statement units against the history', () => {
     expect(unitMismatches('b', held(0), [], [pos(50)])).toEqual([]);
   });
 });
+
+describe('units long-term only from the family\'s date answer (#180)', () => {
+  it('are not a long-term mismatch with the holdings file that counted them short-term', () => {
+    const lots = [{ account: 'Zerodha', qty: q(150), term: 'lt' as const, answered: true as const }];
+    const file = { memberId: 'a', isin: 'X', qty: q(150), ltQty: 0, asOf: '2026-03-31', source: 'Zerodha holdings', account: 'Zerodha' };
+    expect(unitMismatches('a', [{ isin: 'X', qty: q(150), ltQty: q(150), lots }], [], [file])).toEqual([]);
+  });
+});
