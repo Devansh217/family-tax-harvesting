@@ -47,7 +47,7 @@ export function Import({ memberId }: { memberId?: string } = {}) {
 const whose = (name: string) => (possessive(name) === 'Your' ? 'your' : possessive(name));
 
 const STOP = 'Stop here, show my plan';
-const PRIVACY = 'Files are read on this device and never uploaded.';
+const PRIVACY = 'Files are read on this device and never uploaded';
 
 /**
  * The family's "That's everything we need." while every member is done (a "Nothing to import" answer counts), else
@@ -65,9 +65,10 @@ function useEverythingWeNeed(guide: FamilyGuide, files: number): string | null {
 }
 
 /** "See the plan" once everything is in; until then the button to stop and look anyway. */
-function ToPlan({ done }: { done: boolean }) {
+/** quiet: an outline button where choosing a file is the main action. */
+function ToPlan({ done, quiet = false }: { done: boolean; quiet?: boolean }) {
   const { go } = useApp();
-  if (!done) return <div><button className="btn primary" type="button" onClick={() => go('plan')}>{STOP}</button></div>;
+  if (!done) return <div><button className={quiet ? 'btn' : 'btn primary'} type="button" onClick={() => go('plan')}>{STOP}</button></div>;
   return (
     <div className="row wrap" style={{ alignItems: 'center' }}>
       <button className="btn primary" type="button" onClick={() => go('plan')}>See the plan</button>
@@ -142,7 +143,7 @@ function Cell({ label, text }: { label: string; text: string }) {
 }
 
 function FileList({ imports, nameOf, onRemove }: { imports: AppState['imports']; nameOf?: (memberId: string) => string | undefined; onRemove: (id: string) => void }) {
-  if (imports.length === 0) return <p className="small muted">Nothing yet.</p>;
+  if (imports.length === 0) return <p className="small muted">Nothing yet</p>;
   return (
     <div className="sheet">
       {imports.map((i) => (
@@ -319,7 +320,7 @@ function MemberChecklist({ memberId }: { memberId: string }) {
 
       <div className="stack">
         {g.pct != null && <p>Moves use <Figure value={g.pct} say={`Moves now use ${g.pct}% of ${whose(member.name)} holdings`}><strong className="fig">{g.pct}%</strong></Figure> of {whose(member.name)} holdings by value</p>}
-        <ToPlan done={everything != null} />
+        <ToPlan done={everything != null} quiet />
       </div>
 
       <details>
@@ -394,8 +395,8 @@ function DropZone({ onFiles, compact }: { onFiles: (files: FileList | File[]) =>
       onDragLeave={() => setOver(false)}
       onDrop={onDrop}
     >
-      {!compact && <Svg size={28}>{Icon.upload}</Svg>}
-      <p style={{ fontWeight: 600 }}>Drop files here</p>
+      {!compact && <Svg size={24}>{Icon.upload}</Svg>}
+      <p className="drop-label">Drop files here</p>
       <label className="btn primary" style={{ cursor: 'pointer' }}>
         Choose files
         <input type="file" multiple hidden accept=".pdf,.csv,.tsv,.txt,.xlsx,.xls,application/pdf,text/csv" onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = ''; }} />

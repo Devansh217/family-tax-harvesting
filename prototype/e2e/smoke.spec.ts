@@ -868,7 +868,7 @@ for (const size of SIZES) {
         await expect(where.getByRole('button', { name: 'Mutual funds' })).toHaveAttribute('aria-pressed', 'true');
         await expect(where.getByText(/^MF Central, CAMS or KFintech: the detailed statement/)).toBeVisible();
         await expect(where.getByText('Console → Portfolio → Holdings → Download (.xlsx)')).toHaveCount(0);
-        await expect(where.getByText('Files are read on this device and never uploaded.')).toBeVisible();
+        await expect(where.getByText('Files are read on this device and never uploaded')).toBeVisible();
         await expectNoSideScroll(page);
       });
 
