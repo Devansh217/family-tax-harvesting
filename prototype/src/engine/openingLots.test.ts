@@ -491,6 +491,18 @@ describe('fill-in on every compute: cost never stacks', () => {
     expect(corporateActions).toEqual([{ memberId: 'a', isin: 'X', account: 'Zerodha', kind: 'units' }]);
   });
 
+  it('a same-day sell and buy-back squares off: the older lots stay held and no cost is lowered', () => {
+    // 4 bought at \u20b96,000; on 9 Nov 4 sold at \u20b914,050 and 4 bought back at \u20b914,225. The broker counts that day as
+    // intraday, so the file still shows the 4 at \u20b924,000. Matching the sale to the old lots would leave the \u20b956,900
+    // buy-back held and lower its cost to fit the file, as if a corporate action had happened.
+    const txns = [trade('buy', '2024-01-10', 4, 6000), trade('sell', '2026-11-09', 4, 14_050), trade('buy', '2026-11-09', 4, 14_225)];
+    const out = effectiveTxnsWithNotes(txns, [file(4, 4, 24_000)], ASOF);
+    expect(out.corporateActions).toEqual([]);
+    expect(out.txns.filter((t) => t.side === 'buy').map((t) => t.amount)).toEqual([rs(24_000), rs(56_900)]);
+    expect(splitIntraday(out.txns).intraday).toMatchObject([{ qty: q(4), pnl: rs(4 * 14_050 - 4 * 14_225) }]);
+    expect(lotsOf(out.txns)).toMatchObject([{ date: '2024-01-10', qty: q(4), cost: rs(24_000) }]);
+  });
+
   it('a demerger where the broker splits the cost: the parent\u2019s held cost is capped at the file\u2019s', () => {
     // Bought 10 X at ₹1,000. The file: X 10 at ₹7,000 in all, Y 10 at ₹3,000. X's lot keeps its date at ₹7,000.
     const files = [file(10, 10, 7_000), file(10, 10, 3_000, { isin: 'Y' })];
