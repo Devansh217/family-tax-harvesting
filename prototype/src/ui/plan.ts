@@ -1,6 +1,7 @@
 import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
-import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
+import { APPROX_MARGIN, heldAnswerFits, normAccount, isHoldingsFileRow, type UndatedShare } from '../engine/openingLots';
+import { addDays, addMonths } from '../engine/dates';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { isBondLike } from '../engine/isin';
 import { dateLabel, inr, possessive, twinName, units, unitWord } from './format';
@@ -147,6 +148,8 @@ export interface PlanGap {
   /** Where to fix it. */
   href: string;
   action: string;
+  /** The value left out, where the card shows it (funds with no buy dates). */
+  value?: Paise;
 }
 
 type HeldPositionLike = { memberId: string; isin?: string; qty?: number; source?: string; ltQty?: number; cost?: number; account?: string; asOf?: ISODate };
@@ -168,7 +171,7 @@ export function unexplainedValue(
 
 /** The gap for mutual funds with no buy dates, worth `funds`: the detailed CAS has every purchase. */
 export const fundsNoDatesGap = (memberId: string, name: string, funds: Paise): PlanGap => ({
-  memberId, key: 'funds_no_dates', href: importHref(memberId), action: 'Import',
+  memberId, key: 'funds_no_dates', href: importHref(memberId), action: 'Import', value: funds,
   text: `${name}: ${rupees(funds)} in mutual funds has no buy dates, so it gets no moves. Import their detailed CAS (free from MF Central, CAMS or KFintech): it has every purchase.`,
 });
 
@@ -300,6 +303,29 @@ export function planGaps(
   }
   return out;
 }
+
+type ShareNotes = Pick<FamilyView, 'asOf' | 'holdingsNotes' | 'securities'>;
+const withNames = (fam: ShareNotes, list: UndatedShare[]) => list.map((u) => {
+  const sec = fam.securities.get(u.isin);
+  return { ...u, name: sec?.name ?? u.isin, value: Math.round(((sec?.price ?? 0) * u.qty) / QTY_SCALE) };
+});
+
+/**
+ * The date question for one member's shares bought before the tradebook (#180): "bought all of these before `asked`?",
+ * today less 12 months. Only shares a yes can count (`heldAnswerFits`) and not yet answered. `from`–`to` is the year
+ * before the first listed share's tradebook, the tradebook that would date them instead. Null when nothing to ask.
+ */
+export function shareQuestion(fam: ShareNotes, memberId: string) {
+  const asked = addMonths(fam.asOf, -12);
+  const shares = withNames(fam, fam.holdingsNotes.undatedShares.filter((u) => u.memberId === memberId && !u.answered && heldAnswerFits(u, asked)));
+  if (shares.length === 0) return null;
+  const { account, before } = shares[0]!;
+  return { asked, shares, value: shares.reduce((a, x) => a + x.value, 0), account, from: addMonths(addDays(before, 1), -12), to: before };
+}
+
+/** Shares whose date answer is in use, for "You said … Change answer". */
+export const heldAnswers = (fam: ShareNotes, memberId: string) =>
+  withNames(fam, fam.holdingsNotes.undatedShares.filter((u) => u.memberId === memberId && u.answered));
 
 /** Shown only when the room left spare is at least this much. */
 const NUDGE_MIN: Paise = 1_000_00;

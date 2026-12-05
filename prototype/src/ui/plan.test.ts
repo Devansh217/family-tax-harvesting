@@ -4,6 +4,8 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
+import { shareQuestion, heldAnswers } from './plan';
+import type { UndatedShare } from '../engine/openingLots';
 import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves, movesNotDone } from './plan';
 
 describe('date picker (m2, m4)', () => {
@@ -568,5 +570,28 @@ describe('moves left to do agree with the Plan screen (#154)', () => {
     const ids = (ms: Move[]) => ms.map((m) => m.id);
     expect(ids(movesNotDone(all.moves, { [a.id]: true, [c.id]: false, [d.id]: true }, records))).toEqual([c.id, e.id]);
     expect(ids(planView(all, records).open)).toEqual([c.id, e.id]);
+  });
+});
+
+describe('the share date question (#180)', () => {
+  const u = (over: Partial<UndatedShare> = {}): UndatedShare => ({ memberId: 'a', isin: 'X', account: 'Zerodha', qty: 150 * 10_000, ref: '2026-03-31', before: '2026-01-14', fileSaysShort: true, ...over });
+  const fam = (undatedShares: UndatedShare[]) => ({
+    asOf: '2026-11-22', holdingsNotes: { trimmed: [], staleFiles: [], corporateActions: [], undatedShares },
+    tradebookFrom: { 'a|zerodha': '2026-01-15' },
+    securities: new Map([['X', { isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: 2000_00 }], ['Y', { isin: 'Y', name: 'Y Ltd', taxType: 'equity' as const, listed: true, price: 100_00 }]]),
+  });
+
+  it('asks about the shares a yes can count, dated today less 12 months, with their value and the tradebook dates to fetch', () => {
+    const today = u({ isin: 'Y', ref: '2026-11-22' }); // a file of today already says these are short-term
+    const q = shareQuestion(fam([u(), today, u({ memberId: 'b' })]), 'a')!;
+    expect(q).toMatchObject({ asked: '2025-11-22', value: 3_00_000_00, from: '2025-01-15', to: '2026-01-14', account: 'Zerodha' });
+    expect(q.shares.map((s) => s.name)).toEqual(['X Ltd']);
+    expect(shareQuestion(fam([today]), 'a')).toBeNull();
+  });
+
+  it('lists answers already given, and asks nothing about those shares', () => {
+    const f = fam([u({ answered: '2025-11-20' })]);
+    expect(shareQuestion(f, 'a')).toBeNull();
+    expect(heldAnswers(f, 'a')).toMatchObject([{ isin: 'X', answered: '2025-11-20' }]);
   });
 });
