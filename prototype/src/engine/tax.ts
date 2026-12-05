@@ -145,8 +145,8 @@ export function bestSetOff(realised: Realised[], carried: { st: Paise; lt: Paise
  * 8. Cess, rounded to the rupee.
  */
 export function taxForYear(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf: ISODate): TaxBreakdown {
-  const { due, ...rest } = beforeCess(m, normal, g, r, asOf);
-  return { ...rest, tax: roundRupee(due * (1 + r.cess)) };
+  const b = beforeCess(m, normal, g, r, asOf);
+  return { total: b.total, exemptionUsed: b.exemptionUsed, basicGapUsed: b.basicGapUsed, rebate: b.rebate, marginalRelief: b.marginalRelief, tax: roundRupee(b.due * (1 + r.cess)) };
 }
 
 function beforeCess(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf: ISODate): Omit<TaxBreakdown, 'tax'> & { due: Paise } {
@@ -173,15 +173,18 @@ function beforeCess(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf:
 
   const sc = r.surcharge;
   let rate = 0, edge: (typeof sc.bands)[number] | null = null;
-  for (const band of sc.bands) {
+  if (total > sc.bands[0]!.over) for (const band of sc.bands) {
     const bandRate = m.regime === 'new' ? Math.min(band.rate, sc.newRegimeMax) : band.rate;
     if ((band.onOther ? slabIncome : total) > band.over && bandRate > rate) { rate = bandRate; edge = band; }
   }
-  if (edge) {
-    due += slabNet * rate + special * Math.min(rate, sc.gainsMax);
+  let over = edge ? (edge.onOther ? slabIncome : total) - edge.over : 0;
+  const surcharge = slabNet * rate + special * Math.min(rate, sc.gainsMax);
+  due += surcharge;
+  // Tax before surcharge rises at most 30% of income, so relief can only bite when the surcharge passes half the
+  // income over the edge; skipping the check otherwise keeps the placement solver fast.
+  if (edge && surcharge > over / 2) {
     // Marginal relief: the same income cut back to the band's edge. The law doesn't say which part is cut; an
     // `onOther` edge cuts slab income, a total-income edge cuts the lowest-taxed gains first, so relief is never overstated.
-    let over = (edge.onOther ? slabIncome : total) - edge.over;
     const excess = over;
     const at = { ...g };
     for (const k of edge.onOther ? [] : (['equityLt', 'otherLt', 'equitySt'] as const)) { const u = Math.min(over, at[k]); at[k] -= u; over -= u; }
