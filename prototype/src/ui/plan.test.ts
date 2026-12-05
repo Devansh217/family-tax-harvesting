@@ -4,7 +4,7 @@ import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
 import type { Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
-import { shareQuestion, heldAnswers } from './plan';
+import { answerGain, checkGaps, gapBenefit, gapMemory, shareQuestion, heldAnswers } from './plan';
 import type { UndatedShare } from '../engine/openingLots';
 import { addsUp, basketLevel, cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, importHref, importMemberOf, nameList, planGaps, planView, shareLine, sleepOnIt, whatsLeft, homeHeadline, homeMoves, movesNotDone } from './plan';
 
@@ -593,5 +593,57 @@ describe('the share date question (#180)', () => {
     const f = fam([u({ answered: '2025-11-20' })]);
     expect(shareQuestion(f, 'a')).toBeNull();
     expect(heldAnswers(f, 'a')).toMatchObject([{ isin: 'X', answered: '2025-11-20' }]);
+  });
+});
+
+describe('what each gap card could unlock, and the check that it did (#180)', () => {
+  const me = (id: string, name: string): Member => ({ id, name, relation: 'self', age: 40, regime: 'new', income: [{ kind: 'other', amount: 20_00_000_00, from: 'manual' }] });
+  const secs: Security[] = [
+    { isin: 'X', name: 'X Ltd', taxType: 'equity', listed: true, price: 2000_00 },
+    { isin: 'INF1', name: 'Fund A', taxType: 'equity', listed: false, price: 100_00 },
+    { isin: 'INF2', name: 'Fund B', taxType: 'slab', listed: false, price: 100_00 },
+  ];
+  const guess = (isin: string, units: number, costRs: number): Txn => ({ id: `g${isin}`, memberId: 'a', isin, date: '2025-01-01', side: 'buy', qty: units * 10_000, amount: units * costRs * 100, source: 'x', estimated: true, account: 'Folio' });
+
+  it('funds with no dates: up to their unsold equity gain, within the room; slab funds use no room', () => {
+    // Fund A: 1,000 units, ₹50 cost, ₹100 now → ₹50,000 of gain. Fund B is slab-taxed: no room, no figure.
+    const fam = computeFamily({ members: [me('a', 'Asha')], securities: secs, txns: [guess('INF1', 1000, 50), guess('INF2', 1000, 50)] }, '2026-11-22', FY_2026_27);
+    const gap = planGaps(fam, []).find((g) => g.key === 'funds_no_dates')!;
+    expect(gapBenefit(fam, gap)).toEqual({ amount: 50_000_00, upTo: true });
+    // 3,000 units: ₹1,50,000 of gain, more than the ₹1,25,000 room.
+    const big = computeFamily({ members: [me('a', 'Asha')], securities: secs, txns: [guess('INF1', 3000, 50)] }, '2026-11-22', FY_2026_27);
+    expect(gapBenefit(big, planGaps(big, []).find((g) => g.key === 'funds_no_dates')!)).toEqual({ amount: 1_25_000_00, upTo: true });
+  });
+
+  it('a member with nothing imported: up to their room; other gaps carry no figure', () => {
+    const fam = computeFamily({ members: [me('a', 'Asha'), me('k', 'Kiran')], securities: secs, txns: [guess('INF1', 10, 50)] }, '2026-11-22', FY_2026_27);
+    const gaps = planGaps(fam, []);
+    expect(gapBenefit(fam, gaps.find((g) => g.key === 'no_holdings')!)).toEqual({ amount: 1_25_000_00, upTo: true });
+    expect(gapBenefit(fam, { memberId: 'a', key: 'old_data' })).toBeNull();
+  });
+
+  it('shares: the exact gain a yes would make tax-free, from the plan worked out both ways', () => {
+    // As in openingLots.test.ts: 150 older units at ₹1,000, worth ₹2,000; 113 fit the room with the 10% cushion.
+    const input = {
+      members: [me('a', 'Asha')], securities: secs,
+      txns: [{ id: 't1', memberId: 'a', isin: 'X', date: '2026-01-15', side: 'buy' as const, qty: 10 * 10_000, amount: 15_000_00, source: 'Trade history · tb', account: 'Zerodha' }],
+      positions: [{ memberId: 'a', isin: 'X', account: 'Zerodha', qty: 160 * 10_000, ltQty: 0, cost: 1_65_000_00, asOf: '2026-03-31', source: 'Zerodha holdings' }],
+    };
+    const fam = computeFamily(input, '2026-11-22', FY_2026_27);
+    const q = shareQuestion(fam, 'a')!;
+    expect(answerGain(input, fam, 'a', q)).toBe(1_13_000_00);
+  });
+
+  it('a gap that goes away is cleared with the tax-free gain it added; one still there after an import is still missing', () => {
+    const memory = gapMemory();
+    const gap = { k: 'a|shares_no_dates|0', memberId: 'a', label: "Asha's shares" };
+    let imports = 1;
+    expect(checkGaps(memory, [gap], 0, () => imports)).toEqual({ cleared: [], stillMissing: [] });
+    imports = 2; // a file imported for Asha, and the gap is still there
+    expect(checkGaps(memory, [gap], 0, () => imports).stillMissing).toEqual([gap.k]);
+    expect(checkGaps(memory, [], 1_13_000_00, () => imports)).toEqual({ cleared: [{ k: gap.k, label: "Asha's shares", gained: 1_13_000_00 }], stillMissing: [] });
+    // It stays cleared on later renders, and leaves the cleared list if it comes back (an answer taken back).
+    expect(checkGaps(memory, [], 1_13_000_00, () => imports).cleared).toHaveLength(1);
+    expect(checkGaps(memory, [gap], 0, () => imports)).toEqual({ cleared: [], stillMissing: [] });
   });
 });

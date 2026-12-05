@@ -1,4 +1,4 @@
-import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
+import { computeFamily, countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyState, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, heldAnswerFits, normAccount, isHoldingsFileRow, type UndatedShare } from '../engine/openingLots';
 import { addDays, addMonths } from '../engine/dates';
@@ -326,6 +326,71 @@ export function shareQuestion(fam: ShareNotes, memberId: string) {
 /** Shares whose date answer is in use, for "You said … Change answer". */
 export const heldAnswers = (fam: ShareNotes, memberId: string) =>
   withNames(fam, fam.holdingsNotes.undatedShares.filter((u) => u.memberId === memberId && u.answered));
+
+/** Tax-free gain across every move, marked ones too: what a gap card can promise, or a cleared one report. */
+export const taxFreeTotal = (moves: Move[]): Paise => moves.reduce((a, m) => a + taxFreeGainOf(m), 0);
+
+/**
+ * The money a gap card can name (#180), always a ceiling (`upTo`): funds with no dates, their unsold equity-fund gain
+ * within the member's room left; a member with nothing imported, that room. Null for every other gap: they change how
+ * sure the plan is, not how much it holds. The share question's exact figure is `answerGain`.
+ */
+export function gapBenefit(fam: Pick<FamilyView, 'members'>, gap: Pick<PlanGap, 'memberId' | 'key'>): { amount: Paise; upTo: true } | null {
+  const v = fam.members.find((x) => x.member.id === gap.memberId);
+  if (!v) return null;
+  let amount = 0;
+  if (gap.key === 'no_holdings') amount = v.roomAfterPlan;
+  if (gap.key === 'funds_no_dates') {
+    const gain = v.holdings.filter((h) => h.isin.startsWith('INF') && h.taxType === 'equity')
+      .reduce((a, h) => a + h.lots.filter((l) => !l.certain).reduce((b, l) => b + Math.max(0, l.gain ?? 0), 0), 0);
+    amount = Math.min(gain, v.roomAfterPlan);
+  }
+  return amount > 0 ? { amount, upTo: true } : null;
+}
+
+/** The held answers a yes to `q` saves (`TermAnswer.held`), dated the day it is given. */
+export const yesAnswers = (memberId: string, q: NonNullable<ReturnType<typeof shareQuestion>>, today: ISODate) =>
+  q.shares.map((u) => ({ memberId, account: u.account, isin: u.isin, sellDate: today, buyDate: q.asked, held: true as const }));
+
+/**
+ * The tax-free gain a yes to the share question would add to the plan, worked out both ways from the same input so
+ * only the answer differs (room is shared, so a yes can also squeeze other moves; this is the net).
+ */
+export function answerGain(input: FamilyState, fam: Pick<FamilyView, 'asOf' | 'rules'>, memberId: string, q: NonNullable<ReturnType<typeof shareQuestion>>): Paise {
+  const run = (extra: FamilyState['termAnswers']) => taxFreeTotal(computeFamily({ ...input, termAnswers: [...(input.termAnswers ?? []), ...(extra ?? [])] }, fam.asOf, fam.rules).moves);
+  return Math.max(0, run(yesAnswers(memberId, q, fam.asOf)) - run([]));
+}
+
+/** What the Plan remembers about its gap cards for this visit (`checkGaps`). */
+export const gapMemory = () => ({
+  seen: new Map<string, { label: string; total: Paise; imports: number }>(),
+  cleared: new Map<string, { label: string; gained: Paise }>(),
+});
+
+/**
+ * The check behind each card (#180). A gap seen before and gone now is cleared, with the tax-free gain the plan gained
+ * since it was last seen. A gap still there after a file was imported for its member is still missing. A gap that
+ * comes back (an answer taken back) leaves the cleared list. Mutates `memory`.
+ */
+export function checkGaps(
+  memory: ReturnType<typeof gapMemory>, gaps: Array<{ k: string; memberId: string; label: string }>, total: Paise, importsOf: (memberId: string) => number,
+): { cleared: Array<{ k: string; label: string; gained: Paise }>; stillMissing: string[] } {
+  const now = new Set(gaps.map((g) => g.k));
+  for (const [k, s] of memory.seen) {
+    if (now.has(k)) continue;
+    memory.cleared.set(k, { label: s.label, gained: Math.max(0, total - s.total) });
+    memory.seen.delete(k);
+  }
+  const stillMissing: string[] = [];
+  for (const g of gaps) {
+    memory.cleared.delete(g.k);
+    const s = memory.seen.get(g.k);
+    if (!s) { memory.seen.set(g.k, { label: g.label, total, imports: importsOf(g.memberId) }); continue; }
+    s.total = total;
+    if (importsOf(g.memberId) > s.imports) stillMissing.push(g.k);
+  }
+  return { cleared: [...memory.cleared].map(([k, c]) => ({ k, ...c })), stillMissing };
+}
 
 /** Shown only when the room left spare is at least this much. */
 const NUDGE_MIN: Paise = 1_000_00;
