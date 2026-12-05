@@ -340,7 +340,7 @@ function PlanGaps({ gaps, empty }: { gaps: PlanGap[]; empty: boolean }) {
       : g.key === 'no_holdings' ? `Nothing imported for ${who(name)} yet` : GAP_TITLES[g.key];
     // What a cleared card calls it.
     const label = q || g.key === 'shares_no_dates' ? `${whose(name)} shares from before the tradebook` : g.key === 'funds_no_dates' ? `${whose(name)} fund buy dates`
-      : g.key === 'no_holdings' ? `${whose(name)} first files` : GAP_TITLES[g.key].toLowerCase();
+      : g.key === 'no_holdings' ? `${whose(name)} first files` : `${whose(name)} ${GAP_TITLES[g.key].toLowerCase()}`;
     return { g, k: `${base}|${n}`, q, name, title, label };
   });
   // What a yes to each share question adds, worked out both ways (two plan runs per question, only when the family changes).
@@ -351,8 +351,13 @@ function PlanGaps({ gaps, empty }: { gaps: PlanGap[]; empty: boolean }) {
   );
   const money = (c: (typeof cards)[number]) => (c.q ? { amount: exact.get(c.k) ?? 0, upTo: false } : gapBenefit(fam, c.g));
   const ordered = [...cards].sort((a, b) => (money(b)?.amount ?? -1) - (money(a)?.amount ?? -1));
-  const check = checkGaps(memory, cards.map((c) => ({ k: c.k, memberId: c.g.memberId, label: c.label })), taxFreeTotal(fam.moves),
-    (m) => state.imports.filter((i) => i.memberId === m).length);
+  // Imports for the card's member of a kind that could fix it: a fund statement for fund dates, a broker file for shares.
+  const fixes = (key: PlanGap['key'], format: string) => (key === 'funds_no_dates' ? /CAS/i.test(format) : key === 'shares_no_dates' ? !/CAS/i.test(format) : true);
+  const family = `${state.isSample}|${state.members.map((m) => `${m.id}:${m.name}`).join(',')}`;
+  const check = checkGaps(memory, family, cards.map((c) => ({
+    k: c.k, memberId: c.g.memberId, label: c.label,
+    imports: state.imports.filter((i) => i.memberId === c.g.memberId && fixes(c.g.key, i.format)).length,
+  })), taxFreeTotal(fam.moves));
   const answeredBy = [...new Set(fam.holdingsNotes.undatedShares.filter((u) => u.answered).map((u) => u.memberId))];
   if (gaps.length === 0 && answeredBy.length === 0 && check.cleared.length === 0) return null;
 
@@ -369,7 +374,7 @@ function PlanGaps({ gaps, empty }: { gaps: PlanGap[]; empty: boolean }) {
     const id = `gap-${k.replace(/[^a-zA-Z0-9-]/g, '-')}`;
     const m = money(c);
     const worth = m == null ? null
-      : m.amount === 0 ? (q ? 'A yes adds no move this year: the tax-free room is already used.' : null)
+      : m.amount === 0 ? (q ? 'A yes adds no new move this year.' : null)
       : g.key === 'no_holdings' ? `Up to ${inr(m.amount)} of gains a year can be tax-free in ${whose(name)} name.`
       : m.upTo ? `Up to ${inr(m.amount)} of gains could become tax-free this year.`
       : `A yes could make ${inr(m.amount)} of gains tax-free this year.`;
@@ -429,7 +434,7 @@ function PlanGaps({ gaps, empty }: { gaps: PlanGap[]; empty: boolean }) {
   return (
     <section className="sheet pad stack" aria-labelledby="gaps-h" style={{ borderColor: n ? 'var(--time)' : undefined }}>
       <div className="row-between">
-        <h2 id="gaps-h" ref={head} tabIndex={-1}>{n ? `${n} ${n === 1 ? 'thing' : 'things'} to clear up` : 'Your answers about buy dates'}</h2>
+        <h2 id="gaps-h" ref={head} tabIndex={-1}>{n ? `${n} ${n === 1 ? 'thing' : 'things'} to clear up` : answeredBy.length ? 'Your answers about buy dates' : 'All cleared up'}</h2>
         {n > 1 && <button className="btn ghost sm" type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'One at a time' : 'Show all'}</button>}
       </div>
       {n > 0 && <p className="small muted" style={{ maxWidth: '72ch' }}>{empty ? 'There are no moves yet. ' : ''}Moves need long-term holdings with known buy dates. Each card says what it could add to the plan, biggest first.</p>}

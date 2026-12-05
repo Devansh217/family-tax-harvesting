@@ -361,35 +361,40 @@ export function answerGain(input: FamilyState, fam: Pick<FamilyView, 'asOf' | 'r
   return Math.max(0, run(yesAnswers(memberId, q, fam.asOf)) - run([]));
 }
 
-/** What the Plan remembers about its gap cards for this visit (`checkGaps`). */
+/** What the Plan remembers about its gap cards for this visit and this family (`checkGaps`). */
 export const gapMemory = () => ({
+  family: '',
   seen: new Map<string, { label: string; total: Paise; imports: number }>(),
-  cleared: new Map<string, { label: string; gained: Paise }>(),
+  /** Gaps cleared on the same render share one line, keyed by their keys joined with a space. */
+  cleared: new Map<string, { keys: string[]; label: string; gained: Paise }>(),
 });
 
 /**
- * The check behind each card (#180). A gap seen before and gone now is cleared, with the tax-free gain the plan gained
- * since it was last seen. A gap still there after a file was imported for its member is still missing. A gap that
- * comes back (an answer taken back) leaves the cleared list. Mutates `memory`.
+ * The check behind each card (#180). Gaps seen before and gone now are cleared, on one line, with the tax-free gain the
+ * plan gained since they were last seen. A gap still there after a file that could fix it was imported (`imports`, counted
+ * by the caller) is still missing. A gap that comes back (an answer taken back) takes its line off the cleared list.
+ * Another family (`family`) starts afresh. Mutates `memory`.
  */
 export function checkGaps(
-  memory: ReturnType<typeof gapMemory>, gaps: Array<{ k: string; memberId: string; label: string }>, total: Paise, importsOf: (memberId: string) => number,
+  memory: ReturnType<typeof gapMemory>, family: string, gaps: Array<{ k: string; memberId: string; label: string; imports: number }>, total: Paise,
 ): { cleared: Array<{ k: string; label: string; gained: Paise }>; stillMissing: string[] } {
+  if (memory.family !== family) { memory.family = family; memory.seen.clear(); memory.cleared.clear(); }
   const now = new Set(gaps.map((g) => g.k));
-  for (const [k, s] of memory.seen) {
-    if (now.has(k)) continue;
-    memory.cleared.set(k, { label: s.label, gained: Math.max(0, total - s.total) });
-    memory.seen.delete(k);
+  const gone = [...memory.seen].filter(([k]) => !now.has(k));
+  if (gone.length) {
+    const keys = gone.map(([k]) => k);
+    memory.cleared.set(keys.join(' '), { keys, label: nameList(gone.map(([, s]) => s.label)), gained: Math.max(0, total - gone[0]![1].total) });
+    keys.forEach((k) => memory.seen.delete(k));
   }
   const stillMissing: string[] = [];
   for (const g of gaps) {
-    memory.cleared.delete(g.k);
+    for (const [ck, c] of memory.cleared) if (c.keys.includes(g.k)) memory.cleared.delete(ck);
     const s = memory.seen.get(g.k);
-    if (!s) { memory.seen.set(g.k, { label: g.label, total, imports: importsOf(g.memberId) }); continue; }
+    if (!s) { memory.seen.set(g.k, { label: g.label, total, imports: g.imports }); continue; }
     s.total = total;
-    if (importsOf(g.memberId) > s.imports) stillMissing.push(g.k);
+    if (g.imports > s.imports) stillMissing.push(g.k);
   }
-  return { cleared: [...memory.cleared].map(([k, c]) => ({ k, ...c })), stillMissing };
+  return { cleared: [...memory.cleared].map(([k, { label, gained }]) => ({ k, label, gained })), stillMissing };
 }
 
 /** Shown only when the room left spare is at least this much. */

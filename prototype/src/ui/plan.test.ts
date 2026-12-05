@@ -634,16 +634,29 @@ describe('what each gap card could unlock, and the check that it did (#180)', ()
     expect(answerGain(input, fam, 'a', q)).toBe(1_13_000_00);
   });
 
-  it('a gap that goes away is cleared with the tax-free gain it added; one still there after an import is still missing', () => {
+  it('a gap that goes away is cleared with the tax-free gain it added; one still there after a file that could fix it is still missing', () => {
     const memory = gapMemory();
-    const gap = { k: 'a|shares_no_dates|0', memberId: 'a', label: "Asha's shares" };
-    let imports = 1;
-    expect(checkGaps(memory, [gap], 0, () => imports)).toEqual({ cleared: [], stillMissing: [] });
-    imports = 2; // a file imported for Asha, and the gap is still there
-    expect(checkGaps(memory, [gap], 0, () => imports).stillMissing).toEqual([gap.k]);
-    expect(checkGaps(memory, [], 1_13_000_00, () => imports)).toEqual({ cleared: [{ k: gap.k, label: "Asha's shares", gained: 1_13_000_00 }], stillMissing: [] });
+    const gap = (imports: number) => ({ k: 'a|shares_no_dates|0', memberId: 'a', label: "Asha's shares", imports });
+    expect(checkGaps(memory, 'fam1', [gap(1)], 0)).toEqual({ cleared: [], stillMissing: [] });
+    // A file that could fix it was imported for Asha, and the gap is still there.
+    expect(checkGaps(memory, 'fam1', [gap(2)], 0).stillMissing).toEqual([gap(2).k]);
+    expect(checkGaps(memory, 'fam1', [], 1_13_000_00)).toEqual({ cleared: [{ k: gap(2).k, label: "Asha's shares", gained: 1_13_000_00 }], stillMissing: [] });
     // It stays cleared on later renders, and leaves the cleared list if it comes back (an answer taken back).
-    expect(checkGaps(memory, [], 1_13_000_00, () => imports).cleared).toHaveLength(1);
-    expect(checkGaps(memory, [gap], 0, () => imports)).toEqual({ cleared: [], stillMissing: [] });
+    expect(checkGaps(memory, 'fam1', [], 1_13_000_00).cleared).toHaveLength(1);
+    expect(checkGaps(memory, 'fam1', [gap(2)], 0)).toEqual({ cleared: [], stillMissing: [] });
+  });
+
+  it('gaps cleared together share one line, so the gain is counted once', () => {
+    const memory = gapMemory();
+    const funds = { k: 'r|funds_no_dates|0', memberId: 'r', label: "Ravi's fund buy dates", imports: 0 };
+    const old = { k: 'r|old_data|0', memberId: 'r', label: "Ravi's old data", imports: 0 };
+    checkGaps(memory, 'fam1', [funds, old], 0);
+    expect(checkGaps(memory, 'fam1', [], 50_000_00).cleared).toEqual([{ k: `${funds.k} ${old.k}`, label: "Ravi's fund buy dates and Ravi's old data", gained: 50_000_00 }]);
+  });
+
+  it('another family (sign-out, the sample, a restore) starts afresh: nothing of the last one shows as cleared', () => {
+    const memory = gapMemory();
+    checkGaps(memory, 'fam1', [{ k: 'a|shares_no_dates|0', memberId: 'a', label: "Asha's shares", imports: 0 }], 0);
+    expect(checkGaps(memory, 'sample', [], 5_00_000_00)).toEqual({ cleared: [], stillMissing: [] });
   });
 });
