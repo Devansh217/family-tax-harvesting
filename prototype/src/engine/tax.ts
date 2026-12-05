@@ -217,8 +217,9 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
   const withBiz = normal + businessProfit;
 
   const full = taxForYear(member, withBiz, g, rules, asOf);
-  const tax = full.tax - taxForYear(member, normal, NONE, rules, asOf).tax;
-  const bizTax = taxForYear(member, withBiz, NONE, rules, asOf).tax - taxForYear(member, normal, NONE, rules, asOf).tax;
+  const bizOnly = taxForYear(member, withBiz, NONE, rules, asOf).tax;
+  const tax = full.tax - bizOnly;
+  const bizTax = bizOnly - taxForYear(member, normal, NONE, rules, asOf).tax;
 
   const basic = basicExemption({ ...member, age: ageOn(member, asOf) }, rules);
   const bonusTotal = known == null || member.resident === false ? 0 : Math.max(0, basic - withBiz);
