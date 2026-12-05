@@ -275,6 +275,13 @@ describe('intraday and F&O', () => {
     expect(unknown.business).toMatchObject({ tax: rs(31_200), assumedTopSlab: true });
   });
 
+  it('trading profit is not counted as tax on capital gains', () => {
+    // ₹20 L income + ₹2 L F&O profit, no sales: ₹52,000 trading tax (₹2 L × 25% + 4% cess), ₹0 on gains.
+    const s = summariseYear(member({ income: [{ kind: 'other' as const, amount: rs(20_00_000), from: 'manual' as const }] }), [], R, { speculative: 0, nonSpeculative: rs(2_00_000) });
+    expect(s.business.tax).toBe(rs(52_000));
+    expect(s.tax).toBe(0);
+  });
+
   it('trading profit uses up basic exemption that would otherwise be bonus room', () => {
     const s = summariseYear(member({ income: [{ kind: 'other' as const, amount: rs(1_00_000) , from: 'manual' as const }]}), [], R, { speculative: 0, nonSpeculative: rs(2_00_000) });
     expect(s.bonus.total).toBe(rs(1_00_000));

@@ -4,7 +4,7 @@ import { familyStore, loadProfile, saveProfile, type CloudFamily, type Profile }
 import { sampleState } from '../sample';
 import { hasRealData, normalizeState, type AppState } from '../store';
 
-import { afterConflict, failureKind, shouldSave, signOutPlan, type SyncStatus } from './syncPolicy';
+import { afterConflict, failureKind, sameFamily, shouldSave, signOutPlan, type SyncStatus } from './syncPolicy';
 
 export type { SyncStatus };
 
@@ -23,9 +23,6 @@ export interface Cloud {
   recovering: boolean;
   doneRecovering: () => void;
 }
-
-const sameFamily = (a: AppState, b: AppState) =>
-  JSON.stringify([a.members, a.txns.length, a.securities.length]) === JSON.stringify([b.members, b.txns.length, b.securities.length]);
 
 /**
  * Signed out, the app is browser-only as before. Signed in, the family is loaded from the account and every change
@@ -46,6 +43,8 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
   const loaded = useRef(false);
   // The family whose save just failed: not retried until it changes (no retry loop).
   const failedJson = useRef<string | null>(null);
+  // A save is on its way to the server; the next one waits for its version.
+  const saving = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
   const uid = session?.user.id ?? null;
@@ -134,9 +133,10 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
   // Save changes to the account, a moment after the last edit.
   useEffect(() => {
     const json = JSON.stringify(state);
-    if (!shouldSave({ uid, status, isSample: state.isSample, loaded: loaded.current, json, lastSaved: lastSaved.current, failedJson: failedJson.current })) return;
+    if (!shouldSave({ uid, status, isSample: state.isSample, loaded: loaded.current, json, lastSaved: lastSaved.current, failedJson: failedJson.current, saving: saving.current })) return;
     setStatus('saving');
     const t = window.setTimeout(async () => {
+      saving.current = true;
       try {
         const r = await familyStore.save(uid!, state, version.current);
         if (r === 'conflict') {
@@ -161,6 +161,9 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
       } catch (e) {
         failedJson.current = json;
         await onFailure(e);
+      } finally {
+        // Every path above leaves 'saving', which re-runs this effect: an edit made meanwhile is saved next.
+        saving.current = false;
       }
     }, 1200);
     return () => window.clearTimeout(t);

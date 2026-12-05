@@ -6,10 +6,11 @@ export type SyncStatus = 'signed-out' | 'loading' | 'choose' | 'saving' | 'saved
 /**
  * Whether to save the family to the account now. Never before the account copy has loaded (the version would be
  * unknown), never while the person chooses a copy or must sign in again, and never the same family that just failed:
- * a failed save waits for the next edit instead of retrying in a loop.
+ * a failed save waits for the next edit instead of retrying in a loop. Never while a save is in flight: it would carry
+ * the old version, clash with that save and throw this edit away.
  */
-export function shouldSave(p: { uid: string | null; status: SyncStatus; isSample: boolean; loaded: boolean; json: string; lastSaved: string; failedJson: string | null }): boolean {
-  if (!p.uid || !p.loaded || p.isSample) return false;
+export function shouldSave(p: { uid: string | null; status: SyncStatus; isSample: boolean; loaded: boolean; json: string; lastSaved: string; failedJson: string | null; saving: boolean }): boolean {
+  if (!p.uid || !p.loaded || p.isSample || p.saving) return false;
   if (p.status === 'loading' || p.status === 'choose' || p.status === 'signed-out' || p.status === 'signin' || p.status === 'not_invited') return false;
   if (p.json === p.lastSaved) return false;
   if (p.status === 'error' && p.json === p.failedJson) return false;
@@ -20,7 +21,7 @@ export function shouldSave(p: { uid: string | null; status: SyncStatus; isSample
 export const failureKind = (e: unknown): 'signin' | 'not_invited' | 'error' =>
   e instanceof SignInRequired ? 'signin' : e instanceof FamilyLoadError ? 'not_invited' : 'error';
 
-const sameFamily = (a: AppState, b: AppState) =>
+export const sameFamily = (a: AppState, b: AppState) =>
   JSON.stringify([a.members, a.txns.length, a.securities.length]) === JSON.stringify([b.members, b.txns.length, b.securities.length]);
 
 /**

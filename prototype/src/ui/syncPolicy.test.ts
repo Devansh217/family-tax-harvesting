@@ -4,7 +4,7 @@ import { SignInRequired } from '../storage/functions';
 import { emptyState } from '../store';
 import { afterConflict, failureKind, shouldSave, signOutPlan } from './syncPolicy';
 
-const base = { uid: 'u1', isSample: false, loaded: true, json: '{"a":2}', lastSaved: '{"a":1}', failedJson: null as string | null };
+const base = { uid: 'u1', isSample: false, loaded: true, json: '{"a":2}', lastSaved: '{"a":1}', failedJson: null as string | null, saving: false };
 
 describe('when to save to the account', () => {
   it('saves a changed family once the account copy has loaded', () => {
@@ -15,6 +15,10 @@ describe('when to save to the account', () => {
     for (const status of ['loading', 'choose', 'signed-out', 'signin'] as const) expect(shouldSave({ ...base, status })).toBe(false);
     expect(shouldSave({ ...base, status: 'saved', isSample: true })).toBe(false);
     expect(shouldSave({ ...base, status: 'saved', json: base.lastSaved })).toBe(false);
+  });
+  it('waits while a save is in flight, so the next save carries the version that save returns', () => {
+    expect(shouldSave({ ...base, status: 'saving', saving: true })).toBe(false);
+    expect(shouldSave({ ...base, status: 'saved', saving: false })).toBe(true);
   });
   it('after a failed save, does not retry the same family in a loop; a new edit tries again', () => {
     expect(shouldSave({ ...base, status: 'error', failedJson: base.json })).toBe(false);
