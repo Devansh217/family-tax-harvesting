@@ -124,6 +124,8 @@ export function Family() {
           <Presence mode="popLayout" initial={false}>
           {state.members.map((m) => {
             const v = fam.members.find((x) => x.member.id === m.id);
+            const files = state.imports.filter((i) => i.memberId === m.id).length;
+            const meta = [RELATIONS[m.relation], m.age, `${m.regime} regime`, v ? `${inr(v.plan.room.free)} free` : null, `${files} ${files === 1 ? 'file' : 'files'}`].filter((x) => x != null).join(' · ');
             const clubbedWith = owner && owner.type !== 'huf' && owner.id !== m.id && !canGift(owner, m, state.members, todayISO()) ? `Gifts from ${owner.name} are clubbed` : null;
             if (editing === m.id) return <div key={m.id} style={{ borderTop: '1px solid var(--line)' }}><MemberForm initial={m} onSave={save} onCancel={() => setEditing(null)} /></div>;
             return (
@@ -139,8 +141,8 @@ export function Family() {
                 <Avatar member={m} index={indexOf(m.id)} />
                 <a className="grow stack" href={`#member-${m.id}`} style={{ gap: 2, color: 'inherit', textDecoration: 'none' }}>
                   <span style={{ fontWeight: 600 }}>{m.name}</span>
-                  <span className="tiny muted">{RELATIONS[m.relation]} · {m.age} · {m.regime} regime · {v ? `${inr(v.plan.room.free)} free` : ''} · {state.imports.filter((i) => i.memberId === m.id).length} files</span>
-                  {clubbedWith && <span><span className="chip club">{clubbedWith}</span></span>}
+                  <span className="tiny muted">{meta}</span>
+                  {clubbedWith && <span><span className="chip">{clubbedWith}</span></span>}
                 </a>
                 {confirm === m.id ? (
                   <span className="row" style={{ gap: 6 }}>
@@ -150,8 +152,8 @@ export function Family() {
                   </span>
                 ) : (
                   <span className="row" style={{ gap: 4 }}>
-                    <button className="btn sm ghost" type="button" onClick={() => setEditing(m.id)}>Edit</button>
-                    <button className="btn sm ghost" type="button" style={{ color: 'var(--tax)' }} onClick={() => setConfirm(m.id)}>Remove</button>
+                    <button className="btn sm ghost quiet" type="button" onClick={() => setEditing(m.id)}>Edit</button>
+                    <button className="btn sm ghost quiet" type="button" onClick={() => setConfirm(m.id)}>Remove</button>
                   </span>
                 )}
               </motion.div>
@@ -174,7 +176,7 @@ export function Family() {
               <button className="btn sm" type="button" onClick={() => setConfirm(null)}>Keep</button>
             </div>
           ) : (
-            <button className="li" type="button" style={{ color: 'var(--tax)', fontWeight: 600 }} onClick={() => setConfirm('all')}>Delete all data</button>
+            <button className="li" type="button" style={{ color: 'var(--tax)', fontWeight: 500 }} onClick={() => setConfirm('all')}>Delete all data</button>
           )}
         </div>
         <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.target.value = ''; }} />

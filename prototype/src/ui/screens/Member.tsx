@@ -292,7 +292,7 @@ export function MemberScreen({ id }: { id: string }) {
             {mySales.map((p) => (
               <div className="li" key={p.id}>
                 <span className="grow">{fam.securities.get(p.isin)?.name ?? p.isin}, {units(p.qty)} units</span>
-                <button className="btn sm ghost" type="button" style={{ color: 'var(--tax)' }} onClick={() => update((s) => ({ ...s, plannedSales: s.plannedSales.filter((x) => x.id !== p.id) }))}>Remove</button>
+                <button className="btn sm ghost quiet" type="button" onClick={() => update((s) => ({ ...s, plannedSales: s.plannedSales.filter((x) => x.id !== p.id) }))}>Remove</button>
               </div>
             ))}
             <div className="li"><span className="grow muted small">Gain {inr(plannedSale.gain)} · uses {inr(plannedSale.roomUsed)} of room · adds {inr(plannedSale.tax)} tax</span></div>

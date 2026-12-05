@@ -5,7 +5,6 @@
   --plan: #2E4C9E; --plan-soft: #E6ECF8; --used: #857F70;
   --accent: #F9A620; --accent-soft: #FDEBC8;
   --time: #A33E24; --time-solid: #B7472A; --time-soft: #FAE6DE; --tax: #B3261E; --tax-soft: #FBE6E3;
-  --club: #5C4A86; --club-soft: #EEEAF6;
   --shadow: 0 1px 2px rgba(28, 42, 32, .05), 0 8px 24px -12px rgba(28, 42, 32, .14);
   --f-display: "Fraunces Variable", Georgia, serif;
   --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -100,7 +99,6 @@ button.li { width: 100%; border: 0; background: none; font: inherit; text-align:
 .chip.time.urgent { background: var(--time-solid); color: #fff; }
 .chip.plan { background: var(--plan-soft); color: var(--plan); }
 .chip.tax { background: var(--tax-soft); color: var(--tax); }
-.chip.club { background: var(--club-soft); color: var(--club); }
 .chip.ink { background: var(--ink); color: var(--ground); }
 .av { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; font-weight: 600; font-size: 14px; flex: none; }
 .av.sm { width: 22px; height: 22px; font-size: 11px; }
@@ -114,6 +112,8 @@ button.li { width: 100%; border: 0; background: none; font: inherit; text-align:
 .btn.primary:hover { opacity: .9; }
 .btn.danger { color: var(--tax); }
 .btn.ghost { border-color: transparent; background: none; color: var(--plan); padding: 0 8px; }
+.btn.ghost.quiet { color: var(--ink-2); }
+.btn.ghost.quiet:hover { color: var(--ink); background: var(--track); }
 .btn.sm { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.block { width: 100%; }
