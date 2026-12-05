@@ -1,8 +1,9 @@
 # Manual check on the real family files, 6 Dec 2026
 
 An independent hand calculation of the Plan for all 4 members in `data/private`, compared with what the app suggests.
-The founder chose a blind check: the calculator ran on the real files, and only match / no match and % gaps reached
-this session. The full side-by-side report with rupee figures and fund names is in `data/private/manual-check-high.md`
+The founder chose a blind check: the calculator ran on the real files, and only match / no match reached this
+session. (An early diagnostic printed ratios to a fixed figure, which let rupee amounts be worked back; the guardrail
+review on PR #191 caught it, and output is now match / no match, gap direction and counts only.) The full side-by-side report with rupee figures and fund names is in `data/private/manual-check-high.md`
 and `data/private/manual-check-none.md` (git-ignored, founder only).
 
 ## How it was checked
@@ -13,16 +14,25 @@ grandfathering (31 Jan 2018), long-term dates, the broker Tax P&L correction, lo
 basic-exemption room, slab tax, the rebate and marginal relief. It recomputes every suggested move's units, gain,
 costs and saving from its own lots, and compares the results with `computeFamily`.
 
-```bash
-PRICES=<folder with the live site's prices/*.json> npx vite-node scripts/manual-check.ts
-```
+It is also a test suite, run on the founder's machine only (the statements never leave it):
 
 ```bash
-PROFILE=none PRICES=<same folder> npx vite-node scripts/manual-check.ts
+npm run test:realdata
 ```
 
-- Prices: the live site's files dated 4 Dec 2026, with its nightly `shares.json`. The repo copy (13 Nov) has no
-  `shares.json`, so it leaves symbols unresolved and gives wrong results. Always run with the live files.
+`scripts/realdata.test.ts` turns every check, for both profiles, into a test (164 today). It is skipped in `npm test`
+and CI. A mismatch that is an open issue (#188, #189) is skipped with its number, so the suite stays green until that
+issue is fixed, then turns back into a normal test. Every run writes the full report into the private folder. The
+same checks print as a script: `npx vite-node scripts/manual-check.ts` (add `PROFILE=none` for the second profile).
+
+Planted bugs, to show what it catches: a wrong exemption (₹1.30 L) failed 17 tests, and harvest costs without STT
+failed 11. A long-term date one day early passed, because no real lot sits on that day; the unit tests catch it
+(11 failures). The two suites cover each other: real data for the whole pipeline on what the family holds, unit
+tests for edge cases.
+
+- Prices: the live site's files (dated 4 Dec 2026 for this report), with its nightly `shares.json`, fetched and
+  cached for a day under `node_modules/.cache`; `PRICES=<folder>` overrides. The repo copy (13 Nov) has no
+  `shares.json`, so it leaves symbols unresolved and gives wrong results.
 - Profiles: no saved family (backup) is in `data/private`, so the members' real age, regime and income are unknown.
   The check ran twice: every member on ₹20 L other income ("high"), and every member with no other income ("none",
   which brings the ₹4 L basic-exemption room into play). Both are new regime, resident, under 60.

@@ -13,7 +13,8 @@
     "build:engine": "vite-node scripts/build-engine.ts",
     "supabase": "npx --yes supabase@2",
     "restore-test": "vite-node scripts/restore-test.ts",
-    "test:smoke": "playwright test"
+    "test:smoke": "playwright test",
+    "test:realdata": "REALDATA=1 vitest run scripts/realdata.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",
