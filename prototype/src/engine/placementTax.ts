@@ -61,14 +61,16 @@ function yearDate(asOf: ISODate, y: number): ISODate {
 const rulesMemo = new Map<ISODate, TaxRules>();
 const rulesOn = (date: ISODate) => { let r = rulesMemo.get(date); if (!r) { r = rulesFor(date); rulesMemo.set(date, r); } return r; };
 
-function roomFor(member: Member, start: ProjectionStart, y: number, date: ISODate): Paise {
-  const m = memoOf(member, start), key = y === 1 ? `r1|${date}` : `r|${date}`;
-  let room = m.get(key);
-  if (room === undefined) {
-    room = freeEquityLtRoom(member, start.normal, y === 1 ? start.year1 : ZERO, rulesOn(date), date);
-    m.set(key, room);
-  }
-  return room;
+const roomMemo = new WeakMap<Member, WeakMap<ProjectionStart, Map<ISODate, Paise[]>>>();
+/** Each year's free room for this member, start and `asOf`, indexed by year and filled as asked (no string keys: hot path). */
+function roomsFor(member: Member, start: ProjectionStart, asOf: ISODate): Paise[] {
+  let byStart = roomMemo.get(member);
+  if (!byStart) { byStart = new WeakMap(); roomMemo.set(member, byStart); }
+  let byDate = byStart.get(start);
+  if (!byDate) { byDate = new Map(); byStart.set(start, byDate); }
+  let rooms = byDate.get(asOf);
+  if (!rooms) { rooms = []; byDate.set(asOf, rooms); }
+  return rooms;
 }
 
 /** The gains sold in the last year, after yearly harvesting (see tenYearTax). */
@@ -76,6 +78,7 @@ function finalSale(member: Member, start: ProjectionStart, slices: Slice[], asOf
   const st: State[] = slices.map((s) => ({ s, value: s.value, gain: Math.max(0, s.gain), young: 0 }));
   const equity = st.filter((x) => x.s.taxClass === 'equity');
   let sale: GainBuckets = ZERO;
+  const rooms = roomsFor(member, start, asOf);
 
   for (let y = 1; y <= years; y++) {
     for (const x of st) {
@@ -85,12 +88,14 @@ function finalSale(member: Member, start: ProjectionStart, slices: Slice[], asOf
       x.gain += grown; x.young += addGrown;
       x.value += x.s.yearlyAdd + grown + addGrown;
     }
-    const date = yearDate(asOf, y);
-
     let harvestable = 0;
     for (const x of equity) harvestable += Math.max(0, x.gain);
     if (y < years && harvestable > 0) {
-      const room = roomFor(member, start, y, date);
+      let room = rooms[y];
+      if (room === undefined) {
+        const date = yearDate(asOf, y);
+        room = rooms[y] = freeEquityLtRoom(member, start.normal, y === 1 ? start.year1 : ZERO, rulesOn(date), date);
+      }
       let left = Math.min(harvestable, room), pool = harvestable;
       for (const x of equity) {
         const g = Math.max(0, x.gain);

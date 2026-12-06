@@ -197,18 +197,20 @@ const unitOf = (c: Ctx, i: number) => (c.assets[i]!.kind === 'sip' ? ROUND_SIP_M
 function greedy(c: Ctx) {
   for (;;) {
     const { gave, got } = roles(c);
+    // Each member's tax before this round's trials; every trial puts the holdings back, so it holds all round.
+    const now = c.members.map((_, m) => taxOf(c, m));
     let pick: { i: number; r: number; step: Paise; regret: Paise } | null = null;
     for (let i = 0; i < c.assets.length; i++) {
       const o = c.owner[i]!, held = c.amt[i]![o]!;
       if (c.receivers[i]!.length === 0 || held <= 0 || got[o] || (c.allow && !c.allow[o])) continue;
       const step = Math.min(stepOf(c, i), held);
-      const ownerBefore = taxOf(c, o);
+      const ownerBefore = now[o]!;
       c.amt[i]![o]! -= step;
       const ownerAfter = taxOf(c, o);
       let best = 0, second = -Infinity, bestR = -1;
       for (const r of c.receivers[i]!) {
         if (gave[r] || (c.allow && c.allow[r])) continue;
-        const rBefore = taxOf(c, r);
+        const rBefore = now[r]!;
         c.amt[i]![r]! += step;
         const drop = ownerBefore - ownerAfter + rBefore - taxOf(c, r);
         c.amt[i]![r]! -= step;
@@ -295,13 +297,14 @@ function pairSwap(c: Ctx): boolean {
     for (const f of hi) for (const t of hi) {
       if (f === t || !hj.includes(f) || !hj.includes(t) || c.amt[i]![f]! <= 0 || c.amt[j]![t]! <= 0) continue;
       const xs = sizes(c.amt[i]![f]!, floorOf(c, i)).slice(0, PAIR_SIZES), ys = sizes(c.amt[j]![t]!, floorOf(c, j)).slice(0, PAIR_SIZES);
-      const t0 = familyTax(c);
+      // Only f and t change, so the family's tax moves by theirs alone.
+      const t0 = taxOf(c, f) + taxOf(c, t);
       let best = -SWAP_KEEP_MIN, bx = 0, by = 0;
       for (const x of xs) {
         apply(c, i, f, t, x);
         for (const y of ys) {
           apply(c, j, t, f, y);
-          const d = familyTax(c) - t0;
+          const d = taxOf(c, f) + taxOf(c, t) - t0;
           if (d < best && lockOk(c)) { best = d; bx = x; by = y; }
           apply(c, j, f, t, y);
         }
