@@ -322,3 +322,41 @@ describe('#190 a member with a gain of unknown fund type gets no moves until it 
     expect(r.extraTax).toBe(rs(6_500));
   });
 });
+
+describe('#196 a broker correction to share gains is equity only when every listed holding sold there is equity', () => {
+  // Made-up: an account sold a Nifty ETF (₹20,000 long-term gain). The broker's "Shares, long-term" total is ₹70,000,
+  // so ₹50,000 of sales are missing from the history. ₹20 L salary.
+  const rs = (n: number) => Math.round(n * 100);
+  const me: Member = { id: 'a', name: 'T', relation: 'self', age: 40, regime: 'new', type: 'person', income: [{ kind: 'salary', amount: rs(20_00_000), from: 'manual' }] };
+  const nifty: Security = { isin: 'INF000NFT001', name: 'Example Nifty 50 ETF', taxType: 'equity', listed: true, price: rs(150) };
+  const gold: Security = { isin: 'INF000GLE001', name: 'Example Gold ETF', taxType: 'other_lt', listed: true, price: rs(150) };
+  const trade = (s: Security, side: 'buy' | 'sell', date: string, amount: number) =>
+    ({ id: `${s.isin}${side}`, memberId: 'a', isin: s.isin, date, side, qty: 1000 * QTY_SCALE, amount: rs(amount), source: 't', account: 'Z' });
+  const pnl = (lt: number) => ({ memberId: 'a', account: 'Z', summary: { broker: 'Angel One', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: rs(lt), mfShortTerm: null, mfLongTerm: null } });
+  const family = (txns: unknown[], lt: number) =>
+    computeFamily({ members: [me], securities: [nifty, gold], txns, positions: [], brokerSummaries: [pnl(lt)] } as unknown as FamilyState, '2026-11-29', R);
+  const niftySale = [trade(nifty, 'buy', '2024-01-01', 1_00_000), trade(nifty, 'sell', '2026-08-01', 1_20_000)];
+
+  it('all equity: booked as long-term equity and uses the room, as before', () => {
+    const fam = family(niftySale, 70_000);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Shares, long-term', gain: rs(50_000) })]);
+    expect(fam.brokerAdjustments[0]!.fundTypeUnknown).toBeUndefined();
+    expect(fam.heldMembers).toEqual([]);
+    expect(fam.members[0]!.year.room.free).toBe(rs(55_000));
+  });
+
+  it('a gold ETF sold there too: type unknown, read every way, and no moves for the member', () => {
+    const goldSale = [trade(gold, 'buy', '2023-01-01', 1_00_000), trade(gold, 'sell', '2026-08-01', 1_10_000)];
+    const fam = family([...niftySale, ...goldSale], 80_000);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Shares, long-term', gain: rs(50_000), fundTypeUnknown: true })]);
+    expect(fam.heldMembers).toEqual(['a']);
+    // ₹1.25 L − ₹20,000 equity − ₹50,000 that may have been equity.
+    expect(fam.members[0]!.year.room.free).toBe(rs(55_000));
+  });
+
+  it('a share correction that lowers gains stays equity', () => {
+    const fam = family(niftySale, 5_000);
+    expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(-15_000) });
+    expect(fam.brokerAdjustments[0]!.fundTypeUnknown).toBeUndefined();
+  });
+});

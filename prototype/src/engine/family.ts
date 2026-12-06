@@ -113,7 +113,7 @@ export function pnlGroups<S extends SummaryRow>(summaries: S[]): Array<S & { gro
 /** One booked-gain correction per category where the broker's total and the engine's differ. */
 export interface BrokerAdjustment {
   memberId: string; account: string; broker: string; label: string; term: Term; gain: Paise;
-  /** A fund gain from an account that sold a fund not known to be equity (or no fund at all): taxed at slab and the room held back (#190). */
+  /** A gain from an account whose sales of that kind (funds #190, listed #196) are not all known equity, or none: typed `check`, read every way, and the member gets no moves. */
   fundTypeUnknown?: true;
 }
 
@@ -554,10 +554,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const asOne = broker - mine.filter((r) => inCat(r) && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r))).reduce((x, r) => x + r.gain, 0);
       const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
       if (gain === 0) return;
-      // A missing fund sale is equity only if every fund sold there over the P&L's dates was. A loss stays equity: it
-      // meets the same gains whatever the fund was, so typing it `check` would only free a long-term loss to meet slab.
-      const funds = eq ? [] : mine.filter((r) => !isEq(r.isin) && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r)));
-      const unknown = !eq && gain > 0 && !(funds.length && funds.every((r) => r.taxType === 'equity'));
+      // A missing sale is equity only if every sale of its kind there over the P&L's dates was. A loss stays equity: it
+      // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
+      // Shares lines hold listed sales (a gold or debt ETF too, #196); fund lines hold fund sales (#190).
+      const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r)));
+      const unknown = gain > 0 && !(sold.length && sold.every((r) => r.taxType === 'equity'));
       brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
     });
   }
