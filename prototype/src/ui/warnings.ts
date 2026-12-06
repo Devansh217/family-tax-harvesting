@@ -207,12 +207,12 @@ export function bookedDisplay(year: Pick<YearSummary, 'stLosses' | 'ltLosses'>, 
 /** Home banner line for members with a sale of unknown fund type this year (#190). */
 export function heldLine(names: string[]): string {
   const who = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-  return `${who} ${names.length === 1 ? 'gets' : 'get'} no moves until a fund sold this year has its tax type checked.`;
+  return `${who} ${names.length === 1 ? 'gets' : 'get'} no moves until we know what kind of holding a sale this year was.`;
 }
 
-/** Under a "Check against" card when a fund correction's type is unknown (#190): which account, and how to settle it. */
+/** Under a "Check against" card when a correction's type is unknown (#190, #196): which account, and how to settle it. */
 export const fundTypeNote = (broker: string, account: string) =>
-  `Some fund sales in ${broker}\u2019s tax P&L${account ? ` (${account})` : ''} aren\u2019t in your trade history, so we can\u2019t tell which fund they were. Until we know, we count the highest tax they could mean, whether it was an equity, debt or gold fund, and suggest no moves for this member. Import this account\u2019s full trade history so we can tell.`;
+  `Some sales in ${broker}\u2019s tax P&L${account ? ` (${account})` : ''} aren\u2019t in your trade history, so we can\u2019t tell what was sold. Until we know, we count the highest tax they could mean, whether it was equity, debt or gold, and suggest no moves for this member. Import this account\u2019s full trade history so we can tell.`;
 
 /**
  * Words for a member page "Check against" card. A group of overlapping tax P&L files (`pnlGroups`) shows their

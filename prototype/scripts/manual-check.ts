@@ -220,11 +220,12 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
     if (left > 0 && !t.left) oversold++;
   }
 
-  // A fund correction is equity only when at least one fund was sold there this year and every one was equity, or when
+  // A correction is equity only when at least one sale of its kind (listed or fund) was made there this year and every one was equity (#190, #196), or when
   // it lowers gains; else of unknown type (#190), read every way in cgTax and freeRoom.
-  const fundsSoldAllEquity = (m: string, acct: string) => {
-    const f = realised.filter((r) => r.m === m && r.acct === acct && inFY(r.sell) && !isEq(r.isin));
-    return f.length > 0 && f.every((r) => r.type === 'equity');
+  const soldAllEquity = (m: string, acct: string, eq: boolean) => {
+    const f = realised.filter((r) => r.m === m && r.acct === acct && inFY(r.sell) && isEq(r.isin) === eq);
+    // Shares lines: only a listed sale that is not equity makes it unknown (#196); fund lines need a known equity sale (#190).
+    return f.every((r) => r.type === 'equity') && (eq || f.length > 0);
   };
   // Broker totals win where history is incomplete: own correction per Tax P&L that covers this year.
   const adj: Row[] = [];
@@ -238,7 +239,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
       if (broker == null) continue;
       const mine = realised.filter((r) => r.m === b.memberId && r.acct === norm(b.account) && r.sell >= from && r.sell <= to && r.term === term && isEq(r.isin) === eq).reduce((a, r) => a + r.gain, 0);
       const diff = broker - mine;
-      if (Math.abs(diff) > Math.max(100, Math.abs(broker) * 0.0005)) adj.push({ m: b.memberId, isin: 'ADJ', acct: norm(b.account), buy: FY.start, sell: to, qty: 0, proceeds: 0, cost: 0, gain: diff, term, ...(eq || diff < 0 || fundsSoldAllEquity(b.memberId, norm(b.account)) ? { type: 'equity' } : { type: 'check' }), est: false });
+      if (Math.abs(diff) > Math.max(100, Math.abs(broker) * 0.0005)) adj.push({ m: b.memberId, isin: 'ADJ', acct: norm(b.account), buy: FY.start, sell: to, qty: 0, proceeds: 0, cost: 0, gain: diff, term, ...(diff < 0 || soldAllEquity(b.memberId, norm(b.account), eq) ? { type: 'equity' } : { type: 'check' }), est: false });
     }
   }
 
