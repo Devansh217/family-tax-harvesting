@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandFor, bandInRegime, FY_2026_27 as R, incomeBands, slabRate } from './rules';
+import { bandFor, bandInRegime, FY_2026_27 as R, incomeBands, normalIncomeOf, slabRate } from './rules';
 import type { Member } from './types';
 
 const rs = (x: number) => x * 100;
@@ -16,6 +16,12 @@ describe('the slab an income lands in (#137)', () => {
     const o = { regime: 'old' as const, age: 40 };
     expect(bandFor(rs(2_50_001), o, R).label).toBe('₹2.5–5 L (5%)');
     expect(bandFor(rs(50_00_000), o, R).label).toBe('Above ₹10 L (30%)');
+  });
+
+  it('normalIncomeOf reads a slab answer as it is: it is already after deductions (#165)', () => {
+    expect(normalIncomeOf(m({ regime: 'old', deductions: rs(3_00_000), income: [{ kind: 'other', amount: rs(5_00_000), from: 'band', band: '₹2.5–5 L (5%)' }] }), R, R.end)).toBe(rs(5_00_000));
+    // Amounts still have their deductions taken off.
+    expect(normalIncomeOf(m({ regime: 'old', deductions: rs(3_00_000), income: [{ kind: 'other', amount: rs(5_00_000), from: 'manual' }] }), R, R.end)).toBe(rs(2_00_000));
   });
 
   it('slabRate reads income after deductions, as the tax engine does (#140)', () => {
