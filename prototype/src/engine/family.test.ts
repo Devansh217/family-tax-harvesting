@@ -648,6 +648,21 @@ describe('switch regular plans to direct', () => {
     expect(run(undefined)).toEqual([]);
   });
 
+  it('nor a switch that pays tax on a net loss (#199, guardrail review round 2)', () => {
+    // Made-up: a regular gilt fund at ₹108. 10,000 units bought Jan 2022 at ₹130 (long-term: −₹2,20,000) and 10,000 in
+    // Jan 2024 at ₹90 (slab-taxed: +₹1,80,000). Net −₹40,000, but the long-term loss can't offset the slab gain. At
+    // ₹60 L: ₹1,80,000 × 30% × 1.10 × 1.04 = ₹61,776. Read at ₹24 L it showed ₹56,160, missing the surcharge.
+    const debt: Security = { isin: 'INFDEBT', name: 'Gilt Fund - Regular Plan - Growth', taxType: 'slab', listed: false, category: 'Debt Scheme - Gilt Fund', plan: 'regular', price: rs(108) };
+    const run = (income: Member['income']) => computeFamily({
+      members: [person('a', 'self', { income })], securities: [debt],
+      txns: [buy('a', 'INFDEBT', '2022-01-01', 10_000, 130), buy('a', 'INFDEBT', '2024-01-01', 10_000, 90)],
+    }, ASOF, R).moves.filter((m) => m.kind === 'switch_direct');
+    const known = run([{ kind: 'other', amount: rs(60_00_000), from: 'manual' }]);
+    expect(known[0]!.reasons.join(' ')).toMatch(/paying ₹61,776 of tax now/);
+    expect(run([{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
   it('nor a switch priced at ₹0 inside the exemption: at ₹49.5 L it still costs tax (#199, guardrail review)', () => {
     // Made-up: a regular large-cap fund, 10,000 units at ₹100 in Jan 2024, now ₹108: ₹80,000 of long-term gain. Read
     // at ₹24 L it is inside the ₹1.25 L exemption, so ₹0. At a real ₹49.5 L the gain crosses ₹50 L and adds ₹31,200

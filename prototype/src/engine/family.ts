@@ -826,8 +826,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         if (isDatedSw && !(d.when === 'now' && d.taxNow === 0)) continue;
         // Income too vague to size tax by (not entered, or the open top slab read at its lower edge, missing the surcharge):
         // no switch that books a gain, even one priced at ₹0 inside the ₹1.25 L exemption, since near ₹12 L or ₹50 L that
-        // gain still costs tax. The plan asks for the income as amounts instead (#199, founder 6 Dec 2026).
-        if (vague && d.when !== 'wait' && gain > 0) continue;
+        // gain still costs tax; nor one that pays tax on a net loss (an old lot's long-term loss can't offset a newer lot's
+        // slab gain). The plan asks for the income as amounts instead (#199, founder 6 Dec 2026).
+        if (vague && d.when !== 'wait' && (gain > 0 || d.taxNow > 0)) continue;
         const fee = feeSaved(sec, value);
         const inRoom = d.when === 'now' && equity && allLt ? Math.max(0, Math.min(gain, room)) : 0;
         const taxAvoided = Math.round(inRoom * LT);
