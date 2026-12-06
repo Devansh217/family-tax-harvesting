@@ -143,7 +143,7 @@ export function Home({ days }: { days: number }) {
         <div className="banner warn" role="status">
           <span className="grow">
             {toCheck > 0 && <>{toCheck} {toCheck === 1 ? 'fund needs' : 'funds need'} a tax type checked before they get moves. </>}
-            {unchecked > 0 && <>Includes gains on holdings still to check, taxed at slab rate for now. </>}
+            {unchecked > 0 && <>Includes gains on holdings still to check, counted at the highest tax they could mean for now. </>}
             Open the member pages to check them.
           </span>
         </div>

@@ -195,6 +195,19 @@ export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
  * entered, no basic room is assumed and trading profit is taxed at 30% (today's meaning, kept).
  */
 export function summariseYear(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome = { speculative: 0, nonSpeculative: 0 }): YearSummary {
+  const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
+  if (!mine.some((x) => x.taxType === 'check')) return summariseReading(member, mine, rules, biz);
+  // A sale whose fund type is still to check (#190) is read as each type it could be: the year shows the highest tax
+  // and the least room of the readings, so neither tax nor room is ever better than the real figure.
+  const readings = (['slab', 'equity', 'other_lt'] as const).map((t) =>
+    summariseReading(member, mine.map((x) => (x.taxType === 'check' ? { ...x, taxType: t } : x)), rules, biz));
+  const top = readings.reduce((a, r) => (r.tax > a.tax ? r : a));
+  const least = readings.reduce((a, r) => (r.room.free + r.bonus.free < a.room.free + a.bonus.free ? r : a));
+  const unchecked = mine.reduce((a, x) => a + (x.taxType === 'check' && x.gain >= 0 ? x.gain : 0), 0);
+  return { ...top, room: least.room, bonus: least.bonus, unchecked };
+}
+
+function summariseReading(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome): YearSummary {
   const asOf = rules.end;
   const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
   let stGains = 0, stLosses = 0, ltGains = 0, ltLosses = 0;
@@ -229,9 +242,7 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
   const bonusTotal = known == null || member.resident === false ? 0 : Math.max(0, basic - withBiz);
   const bonusLeftAfterSlab = known == null || member.resident === false ? 0 : Math.max(0, basic - withBiz - g.slab);
   let bonusFree = Math.max(0, bonusLeftAfterSlab - full.basicGapUsed);
-  // A long-term gain whose type is still to check may be equity, so the room it could use is held back.
-  const checkLt = mine.reduce((a, x) => a + (x.taxType === 'check' && x.term === 'lt' && x.gain > 0 ? x.gain : 0), 0);
-  let roomFree = Math.max(0, rules.ltcgExemption - full.exemptionUsed - checkLt);
+  let roomFree = rules.ltcgExemption - full.exemptionUsed;
   // Never call room free past the ₹12 L line: cap the sum at what really adds no tax, taking it from bonus first.
   const reallyFree = freeEquityLtRoom(member, withBiz, g, rules, asOf);
   const over = roomFree + bonusFree - reallyFree;

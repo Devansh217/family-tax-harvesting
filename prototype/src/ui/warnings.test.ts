@@ -249,7 +249,8 @@ describe('#190 fund correction of unknown type', () => {
   it('names the broker and account and says how to settle it', () => {
     const n = fundTypeNote('Zerodha', 'Zerodha · AB1234');
     expect(n).toContain('Zerodha\u2019s tax P&L (Zerodha · AB1234)');
-    expect(n).toMatch(/slab rate.*tax-free room.*full trade history/);
+    expect(n).toMatch(/highest tax and the least tax-free room.*full trade history/);
+    expect(n).not.toContain("'");
     expect(fundTypeNote('Zerodha', '')).not.toContain('()');
   });
 });

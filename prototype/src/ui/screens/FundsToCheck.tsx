@@ -55,7 +55,7 @@ export function FundsToCheck({ memberId }: { memberId: string }) {
       {bonds.length > 0 && (
         <div className="stack" style={{ gap: 6 }}>
           {list.length > 0 && <strong>Gold bonds and bonds</strong>}
-          <p className="small muted">{bonds.map((h) => h.name).join(', ')}: shown as held. Their tax isn&rsquo;t worked out here yet, so they get no moves, and any gain on them this year is taxed at slab rate for now.</p>
+          <p className="small muted">{bonds.map((h) => h.name).join(', ')}: shown as held. Their tax isn&rsquo;t worked out here yet, so they get no moves, and any gain on them this year is counted at the highest tax it could mean for now.</p>
         </div>
       )}
       {unknown.length > 0 && (

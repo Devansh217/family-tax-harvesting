@@ -252,7 +252,7 @@ describe('#190 a broker correction to fund gains is equity only when every fund 
     expect(y.room.free).toBe(rs(45_000));
   });
 
-  it('a gold fund sold there too: taxed at slab, and the room is still held back in case it was equity', () => {
+  it('a gold fund sold there too: the highest tax (slab at this income) and the least room (as if equity)', () => {
     const goldSale = [trade(gold, 'buy', '2024-01-01', 1_00_000), trade(gold, 'sell', '2026-08-01', 1_10_000)];
     const fam = family([...eqSale, ...goldSale], 80_000);
     expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ gain: rs(40_000), fundTypeUnknown: true })]);
@@ -263,10 +263,28 @@ describe('#190 a broker correction to fund gains is equity only when every fund 
     expect(y.room.free).toBe(rs(55_000));
   });
 
-  it('no fund sale in the history: the type is unknown, so slab and room held back', () => {
+  it('no fund sale in the history: the type is unknown, read every way', () => {
     const fam = family([], 50_000);
     expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(50_000), fundTypeUnknown: true });
     expect(fam.members[0]!.year.room.free).toBe(rs(75_000));
+  });
+
+  it('low income: the tax is the highest reading (a gold fund pays 12.5%, with no rebate), not slab under the rebate', () => {
+    const low: Member = { ...me, income: [{ kind: 'salary', amount: rs(3_00_000), from: 'manual' }] };
+    const fam = computeFamily({ members: [low], securities: [eq, gold], txns: [], positions: [], brokerSummaries: [pnl(4_00_000)] } as unknown as FamilyState, '2026-11-29', R);
+    // ₹2.25 L after the standard deduction leaves ₹1.75 L of basic exemption; (₹4 L − ₹1.75 L) × 12.5% × 1.04.
+    expect(fam.members[0]!.year.tax).toBe(rs(29_250));
+  });
+
+  it('near ₹12 L: a short-term correction leaves no room if it was equity (marginal relief would go)', () => {
+    const near: Member = { ...me, income: [{ kind: 'salary', amount: rs(11_50_000), from: 'manual' }] };
+    const debt: Security = { isin: 'INF000DBT001', name: 'Example Liquid Fund', taxType: 'slab', listed: false, price: rs(150) };
+    const st = { memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: rs(2_01_000), mfLongTerm: null } };
+    const txns = [trade(debt, 'buy', '2026-05-01', 1_00_000), trade(debt, 'sell', '2026-08-01', 1_01_000)];
+    const fam = computeFamily({ members: [near], securities: [debt], txns, positions: [], brokerSummaries: [st] } as unknown as FamilyState, '2026-11-29', R);
+    expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(2_00_000), fundTypeUnknown: true });
+    const y = fam.members[0]!.year;
+    expect(y.room.free + y.bonus.free).toBe(0);
   });
 
   it('a fund correction that lowers gains stays equity: a long-term loss can only meet long-term gains', () => {

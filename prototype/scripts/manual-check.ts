@@ -221,7 +221,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   }
 
   // A fund correction is equity only when at least one fund was sold there this year and every one was equity, or when
-  // it lowers gains; else slab, with the room it could use held back (#190).
+  // it lowers gains; else of unknown type (#190), read every way in cgTax and freeRoom.
   const fundsSoldAllEquity = (m: string, acct: string) => {
     const f = realised.filter((r) => r.m === m && r.acct === acct && inFY(r.sell) && !isEq(r.isin));
     return f.length > 0 && f.every((r) => r.type === 'equity');
@@ -270,7 +270,10 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   const perms = (xs: Array<keyof B>): Array<Array<keyof B>> => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
   const ST_ORDERS = perms(['slab', 'eqSt', 'otherLt', 'eqLt']);
   // s.70–74: ST losses against any gain, LT losses only against LT gains; F&O loss against gains too (s.71). Lowest tax.
-  function cgTax(rows: Row[]) {
+  // A fund correction of unknown type (#190) is read as each type it could be: the highest tax, the least room.
+  const readings = (rows: Row[]) => (['slab', 'equity', 'other_lt'] as const).map((t) => rows.map((r) => (r.unk ? { ...r, type: t, unk: undefined } : r)));
+  function cgTax(rows: Row[]): { tax: number; net: B } {
+    if (rows.some((r) => r.unk)) return readings(rows).map(cgTax).reduce((a, x) => (x.tax > a.tax ? x : a));
     let spec = biz.spec, ns = biz.ns;
     if (ns < 0 && spec > 0) { const u = Math.min(-ns, spec); ns += u; spec -= u; }
     const normal = normalOf + Math.max(0, spec) + Math.max(0, ns); // an intraday loss stays out (s.73)
@@ -294,6 +297,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   }
   // Largest extra LT equity gain that adds no tax, to the rupee (tax never falls as gains rise).
   function freeRoom(rows: Row[]): number {
+    if (rows.some((r) => r.unk)) return Math.min(...readings(rows).map(freeRoom));
     exact = true;
     try {
       const base = cgTax(rows).tax;
@@ -302,8 +306,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
       let lo = 0, hi = (R.exemption + R.basic) / 100;
       while (free(hi) && hi < 1e10) hi *= 2; // a carried loss can make room bigger than exemption + basic
       while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (free(mid)) lo = mid; else hi = mid - 1; }
-      // A fund correction of unknown type: the room is the smaller of reading it as slab or as equity.
-      return rows.some((r) => r.unk) ? Math.min(lo * 100, freeRoom(rows.map((r) => (r.unk ? { ...r, type: 'equity', unk: undefined } : r)))) : lo * 100;
+      return lo * 100;
     } finally { exact = false; }
   }
   // Losses left to carry forward (s.70: this year's losses absorb this year's gains first).
