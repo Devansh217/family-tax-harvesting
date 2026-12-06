@@ -144,7 +144,7 @@ export function Simulate() {
           <p className="tiny muted">Planned sales use room first, so the plan and every member&rsquo;s free room already account for them.</p>
         </section>
       )}
-      <p className="tiny muted">Includes 4% cess; surcharge not modelled. Tax is what this sale adds to gains already booked and planned this year.</p>
+      <p className="tiny muted">Includes surcharge and 4% cess. Tax is what this sale adds to gains already booked and planned this year.</p>
       <Disclaimer />
     </>
   );

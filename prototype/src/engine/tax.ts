@@ -27,7 +27,7 @@ export interface YearSummary {
     setOffAgainstGains: Paise;
     /** Extra slab tax (with cess) because of trading profit. */
     tax: Paise;
-    /** True when income was not entered, so trading profit was taxed at 30%. */
+    /** True when income was not entered, so trading profit was taxed at the top rate (30% plus surcharge). */
     assumedTopSlab: boolean;
     carryForward: { speculative: Paise; nonSpeculative: Paise };
   };
@@ -140,9 +140,16 @@ export function bestSetOff(realised: Realised[], carried: { st: Paise; lt: Paise
  * 5. Special-rate tax: 20% short-term equity (s.196), 12.5% long-term (s.198 and other long-term assets).
  * 6. New regime above ₹12 L: marginal relief, so tax never exceeds the income above ₹12 L, but only out of the
  *    slab tax (s.156(3)): tax on special-rate gains is always paid in full.
- * 7. Cess, rounded to the rupee.
+ * 7. Surcharge over ₹50 L (`TaxRules.surcharge`), at most 15% on tax from special-rate gains, with marginal relief:
+ *    tax and surcharge never exceed those on income at the band's edge by more than the income over it (#187).
+ * 8. Cess, rounded to the rupee.
  */
 export function taxForYear(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf: ISODate): TaxBreakdown {
+  const b = beforeCess(m, normal, g, r, asOf);
+  return { total: b.total, exemptionUsed: b.exemptionUsed, basicGapUsed: b.basicGapUsed, rebate: b.rebate, marginalRelief: b.marginalRelief, tax: roundRupee(b.due * (1 + r.cess)) };
+}
+
+function beforeCess(m: Member, normal: Paise, g: GainBuckets, r: TaxRules, asOf: ISODate): Omit<TaxBreakdown, 'tax'> & { due: Paise } {
   const who = { ...m, age: ageOn(m, asOf) };
   const slabIncome = normal + g.slab;
   const total = slabIncome + g.equitySt + g.equityLt + g.otherLt;
@@ -161,8 +168,38 @@ export function taxForYear(m: Member, normal: Paise, g: GainBuckets, r: TaxRules
   // s.156(2)(b) caps tax at the income over the line; s.156(3) caps that relief at the slab tax, so gains tax is never cut (#49).
   const line = r.rebate.new.limit;
   const marginalRelief = m.regime === 'new' && rebateEligible(m) && total > line ? Math.min(slabPart, Math.max(0, slabPart + special - (total - line))) : 0;
-  const tax = roundRupee((slabPart + special - marginalRelief) * (1 + r.cess));
-  return { total, exemptionUsed, basicGapUsed: gapStart - gap, rebate, marginalRelief, tax };
+  const slabNet = slabPart - marginalRelief;
+  let due = slabNet + special;
+
+  const sc = r.surcharge;
+  let rate = 0, edge: (typeof sc.bands)[number] | null = null;
+  if (total > sc.bands[0]!.over) for (const band of sc.bands) {
+    const bandRate = m.regime === 'new' ? Math.min(band.rate, sc.newRegimeMax) : band.rate;
+    if ((band.onOther ? slabIncome : total) > band.over && bandRate > rate) { rate = bandRate; edge = band; }
+  }
+  const excess = edge ? (edge.onOther ? slabIncome : total) - edge.over : 0;
+  const surcharge = slabNet * rate + special * Math.min(rate, sc.gainsMax);
+  due += surcharge;
+  // Tax before surcharge rises at most 30% of income, so relief can only bite when the surcharge passes half the
+  // income over the edge; skipping the check otherwise keeps the placement solver fast.
+  if (edge && surcharge > excess / 2) {
+    // Marginal relief: the same income cut back to the band's edge. The law doesn't say which part is cut. An `onOther`
+    // edge cuts slab income (open CA question). A total-income edge tries cutting gains first and slab income first and
+    // keeps the higher tax at the edge, so relief is never more than either reading gives.
+    const cutTo = (order: ReadonlyArray<keyof GainBuckets | 'normal'>) => {
+      const at = { ...g };
+      let n = normal, left = excess;
+      for (const k of order) {
+        const u = Math.min(left, k === 'normal' ? n : at[k]); left -= u;
+        if (k === 'normal') n -= u; else at[k] -= u;
+      }
+      return beforeCess(m, n, at, r, asOf).due;
+    };
+    const atEdge = edge.onOther ? cutTo(['normal', 'slab'])
+      : Math.max(cutTo(['equityLt', 'otherLt', 'equitySt', 'normal', 'slab']), cutTo(['normal', 'slab', 'equitySt', 'otherLt', 'equityLt']));
+    due = Math.min(due, atEdge + excess);
+  }
+  return { total, exemptionUsed, basicGapUsed: gapStart - gap, rebate, marginalRelief, due };
 }
 
 /**
@@ -182,8 +219,11 @@ export function freeEquityLtRoom(m: Member, normal: Paise, g: GainBuckets, r: Ta
   return lo * 100;
 }
 
-/** Normal income assumed when it was not entered: above the top slab, so no rebate or basic room is ever assumed. */
-const UNKNOWN_INCOME: Paise = 50 * L;
+/**
+ * Normal income assumed when it was not entered: well above the top surcharge edge (₹5 Cr) and its relief, so no
+ * rebate or basic room is assumed and gains carry the highest surcharge: tax is never shown too low (#187).
+ */
+const UNKNOWN_INCOME: Paise = 1000 * L;
 
 export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
 
@@ -192,7 +232,7 @@ export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
  * Trading income (s.43(5)-style rules): an intraday loss only offsets intraday profit and carries forward; an F&O loss
  * offsets intraday profit, then capital gains (short-term equity, slab, other, long-term equity), and carries forward.
  * Trading profit is taxed at slab rates and shrinks the basic exemption left for bonus room. When income was not
- * entered, no basic room is assumed and trading profit is taxed at 30% (today's meaning, kept).
+ * entered, no basic room is assumed and trading profit is taxed at the top rate (30% plus the top surcharge).
  */
 export function summariseYear(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome = { speculative: 0, nonSpeculative: 0 }): YearSummary {
   const asOf = rules.end;

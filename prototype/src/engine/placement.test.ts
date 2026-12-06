@@ -135,8 +135,9 @@ describe('solvePlacement', () => {
   // same rate the earner pays on it, so moving saves nothing (any rupee of rounding is dropped by the 1,000 rule).
   // Without the unmovable fund, the parent's room would make moving some of the earner's 20 L worth it.
   it('includes unmovable holdings in each member\'s yearly room', () => {
+    // Earner at 25 L: 30 L plus the fund's final-year gain would cross ₹50 L, where the surcharge (#187) is a reason to move.
     const base = {
-      members: [earner, parent], starts: { earner: start(30 * L), parent: start(6 * L) }, asOf: ASOF,
+      members: [earner, parent], starts: { earner: start(25 * L), parent: start(6 * L) }, asOf: ASOF,
     };
     const eq = asset('eq', 'earner', { taxClass: 'equity', value: 20 * L, annualReturn: 0.1 });
     const own = asset('own', 'parent', { taxClass: 'equity', value: 15 * L, annualReturn: 0.1, movable: false });
@@ -144,6 +145,18 @@ describe('solvePlacement', () => {
     const r = solvePlacement({ ...base, assets: [eq, own] });
     expect(r.placements.filter((x) => x.assetId === 'eq')).toEqual([]);
     expect(r.placements.filter((x) => x.assetId === 'own')).toEqual([]);
+  });
+
+  it('moves just enough to keep the giver under the ₹50 L surcharge edge (#187)', () => {
+    // At 30 L the earner's final year sits just over ₹50 L, where marginal relief costs a rupee for each rupee over.
+    const r = solvePlacement({
+      members: [earner, parent], starts: { earner: start(30 * L), parent: start(6 * L) }, asOf: ASOF,
+      assets: [asset('eq', 'earner', { taxClass: 'equity', value: 20 * L, annualReturn: 0.1 }),
+        asset('own', 'parent', { taxClass: 'equity', value: 15 * L, annualReturn: 0.1, movable: false })],
+    });
+    expect(r.placements).toHaveLength(1);
+    expect(r.placements[0]!.share).toBeLessThan(0.05);
+    expect(r.planTax).toBeLessThan(r.baselineTax);
   });
 
   // Slab fund 10 L with a 4 L gain and no growth. Earner (30 L) pays 4 L * 30% * 1.04 = 1,24,800.
