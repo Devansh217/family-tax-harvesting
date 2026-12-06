@@ -643,8 +643,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     rows.push({ memberId, isin, account: '', buyDate: rules.start, sellDate: saleDay, qty: 0, proceeds: 0, cost: 0, gain, term: 'lt', taxType: 'equity' });
     moveGains.set(memberId, rows);
   };
-  const summaryWith = (v: MemberView, rows: Realised[], keep: (r: Realised) => boolean = () => true) => summariseYear(
-    v.member, [...booked, ...plannedRealised.filter((r) => r.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows].filter(keep), rules, v.business);
+  const summaryWith = (v: MemberView, rows: Realised[], keep: (r: Realised) => boolean = () => true, r: TaxRules = rules) => summariseYear(
+    v.member, [...booked, ...plannedRealised.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows].filter(keep), r, v.business);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
   // A listed fund (an ETF) has no direct plan to switch to, and a close-ended or interval scheme's direct plan cannot be
@@ -867,11 +867,12 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (held.has(v.member.id)) continue;
     // Loss rows of the moves kept so far: each loss move is sized on top of them, through the one tax function (#189).
     const keptLossRows: Realised[] = [];
-    // With income not entered, tax assumes the top slab: a slab-taxed gain may really sit under the rebate, so a loss is
-    // never priced against one (#189). Equity and other long-term gains keep their own rates.
+    // With income not entered, tax assumes a top income: a slab-taxed gain may really sit under the rebate, and the
+    // surcharge may not apply, so a loss is priced against neither (#189). Gains keep their own special rates.
     const incomeKnown = normalIncomeOf(v.member, rules, rules.end) != null;
     const keep = (r: Realised) => incomeKnown || r.gain < 0 || r.taxType === 'exempt' || r.taxType === 'equity' || (r.taxType === 'other_lt' && r.term === 'lt');
-    const lossSummary = (rows: Realised[], stacked = true) => summaryWith(v, stacked ? [...keptLossRows, ...rows] : rows, keep);
+    const lossRules: TaxRules = incomeKnown ? rules : { ...rules, surcharge: { ...rules.surcharge, bands: rules.surcharge.bands.map((b) => ({ ...b, rate: 0 })) } };
+    const lossSummary = (rows: Realised[], stacked = true) => summaryWith(v, stacked ? [...keptLossRows, ...rows] : rows, keep, lossRules);
     let before: YearSummary | null = null, alone0: YearSummary | null = null;
     const waits: Array<{ move: Extract<Move, { kind: 'wait' }>; front: Lot; sec: Security }> = [];
     const items = v.holdings
