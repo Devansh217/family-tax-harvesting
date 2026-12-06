@@ -42,7 +42,7 @@ function CapitalGains({ memberId, memberName }: { memberId: string; memberName: 
     // The byte-order mark lets Excel read the ₹ in the header as UTF-8.
     const url = URL.createObjectURL(new Blob(['\uFEFF', scheduleCsv(sched)], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
-    a.href = url; a.download = scheduleFileName(memberName);
+    a.href = url; a.download = scheduleFileName(memberName, fam.rules.label);
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
@@ -86,7 +86,7 @@ function CapitalGains({ memberId, memberName }: { memberId: string; memberName: 
       {sched.exemptGain !== 0 && <p className="small muted">{EXEMPT_NOTE}</p>}
       {hasSales && <p className="tiny muted">After set-off: each section&rsquo;s gains once this year&rsquo;s losses, losses brought forward and any F&amp;O loss are set off. These are the figures the tax in &ldquo;Booked this year&rdquo; uses.</p>}
       <p className="tiny muted">Cost for tax: for shares and equity funds bought on or before 31 Jan 2018, it is the higher of what you paid and the lower of the 31 Jan 2018 value and the sale value. The 31 Jan 2018 value column shows the value of those units only.</p>
-      <p className="tiny muted">The new Act's return forms for 2026-27 are not out yet (expected April–June 2027). Check the sections against the form, or give this to your CA.</p>
+      <p className="tiny muted">{fam.rules.label === 'FY 2026-27' ? 'The new Act\u2019s return forms for 2026-27 are not out yet (expected April–June 2027).' : `The return forms for ${fam.rules.label} may not be out yet.`} Check the sections against the form, or give this to your CA.</p>
     </Section>
   );
 }

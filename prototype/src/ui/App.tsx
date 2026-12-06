@@ -6,7 +6,7 @@ import { daysBetween, todayISO } from '../engine/dates';
 import { computeFamily } from '../engine/family';
 import { autoLink } from '../engine/links';
 import { newShownRecords } from '../engine/records';
-import { FY_2026_27 } from '../engine/rules';
+import { rulesFor } from '../engine/rules';
 import type { AppState } from '../store';
 import { initialFamily, loadLocal, saveLocal } from '../storage/device';
 import { supabase } from '../cloud';
@@ -108,13 +108,14 @@ function Main({ initial }: { initial: AppState }) {
   // The sample family keeps its own made-up prices; real families are re-priced at the latest close.
   const live = !state.isSample;
   const securities = useMemo(() => withFunds(state.securities, market.funds, state.taxTypeOverrides), [state.securities, market.funds, state.taxTypeOverrides]);
+  const rules = useMemo(() => rulesFor(asOf), [asOf]);
   const fam = useMemo(
-    () => computeFamily(live ? { ...state, securities: withPrices(securities, market.latest), funds: market.funds?.funds } : state, asOf, FY_2026_27),
-    [state, securities, asOf, market, live],
+    () => computeFamily(live ? { ...state, securities: withPrices(securities, market.latest), funds: market.funds?.funds } : state, asOf, rules),
+    [state, securities, asOf, market, live, rules],
   );
   const famPrev = useMemo(
-    () => (live && market.previous ? computeFamily({ ...state, securities: withPrices(securities, market.previous), funds: market.funds?.funds }, asOf, FY_2026_27) : null),
-    [state, securities, asOf, market, live],
+    () => (live && market.previous ? computeFamily({ ...state, securities: withPrices(securities, market.previous), funds: market.funds?.funds }, asOf, rules) : null),
+    [state, securities, asOf, market, live, rules],
   );
 
   // Record each move the first time it is shown (append-only), for real families only. Placement moves are recorded
@@ -152,7 +153,7 @@ function Main({ initial }: { initial: AppState }) {
   const ctx = viewed ? viewedContext(own, viewed.state, viewed.name) : own;
 
   const tab = route.startsWith('member-') ? 'home' : importMemberOf(route) ? 'import' : route;
-  const days = daysBetween(asOf, FY_2026_27.end);
+  const days = daysBetween(asOf, rules.end);
   let screen;
   if (route.startsWith('member-')) screen = <MemberScreen id={route.slice(7)} />;
   else if (route === 'plan') screen = <Plan />;

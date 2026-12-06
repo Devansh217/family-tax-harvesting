@@ -26,4 +26,10 @@ describe('viewing another family', () => {
     v.toast('Marked done.', action);
     expect(toast).toHaveBeenLastCalledWith('Marked done.', action);
   });
+
+  it('computes the family under the tax year of the date (#182)', () => {
+    const own = emptyState();
+    const base = { state: own, fam: computeFamily(own, '2027-04-02', FY_2026_27), famPrev: null, market: { latest: null, previous: null, funds: null }, asOf: '2027-04-02', update: vi.fn(), toast: vi.fn(), viewing: null } as unknown as Ctx;
+    expect(viewedContext(base, { ...sampleState(), isSample: false }, 'x').fam.rules.label).toBe('FY 2027-28');
+  });
 });

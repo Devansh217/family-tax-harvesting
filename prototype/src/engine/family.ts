@@ -10,7 +10,7 @@ import { switchDecision } from './switch';
 import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
-import { NSE_HOLIDAYS_2027, buybackDate } from './season';
+import { buybackDate, holidaysFor } from './season';
 import { extraRoomOf, extraTaxOf, lotTaxType, normalIncomeOf, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
@@ -502,7 +502,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const date = m.kind === 'wait' ? undefined : dated.get(id);
     made.add(id);
     const noBuyBack = m.kind === 'harvest_loss' && (m.closedScheme || m.needSoon);
-    moves.push({ ...m, id, ...(date ? { date, ...(noBuyBack ? {} : { buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, NSE_HOLIDAYS_2027.dates) }) } : {}) } as Move);
+    moves.push({ ...m, id, ...(date ? { date, ...(noBuyBack ? {} : { buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, holidaysFor(rules)?.dates ?? []) }) } : {}) } as Move);
   };
   const idFor = (kind: Move['kind'], memberId: string, isin: string, account: string, toId?: string) =>
     `${rules.label}|${kind === 'gift' ? `gift|${memberId}>${toId}` : `${kind}|${memberId}`}|${isin}|${account}`;

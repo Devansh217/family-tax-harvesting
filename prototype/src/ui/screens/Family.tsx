@@ -5,7 +5,7 @@ import { todayISO } from '../../engine/dates';
 import type { Member } from '../../engine/types';
 import { sampleState } from '../../sample';
 import { backupHadSeasonHelp, emptyState, parseBackup, RESTORE_ALERTS_NOTE, removeMember, uid } from '../../store';
-import { FY_2026_27 } from '../../engine/rules';
+import { rulesFor } from '../../engine/rules';
 import { IncomeFields, LossFields, PersonFields } from './memberFields';
 import { useApp } from '../app-context';
 import { inr, RELATIONS } from '../format';
@@ -65,7 +65,7 @@ function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m
           <label className="field" htmlFor={`${f}-fno`}>F&amp;O profit or loss (₹)<input id={`${f}-fno`} inputMode="text" placeholder="e.g. -25000 for a loss" value={fno} onChange={(e) => setFno(e.target.value)} /></label>
           <label className="field" htmlFor={`${f}-turn`}>F&amp;O turnover (₹)<input id={`${f}-turn`} inputMode="numeric" placeholder="From the tax P&L" value={turnover} onChange={(e) => setTurnover(e.target.value)} /></label>
         </div>
-        <p className="tiny muted" style={{ marginTop: 6 }}>Take these from the broker&rsquo;s tax P&amp;L for {FY_2026_27.label}. Use a minus sign for a loss.</p>
+        <p className="tiny muted" style={{ marginTop: 6 }}>Take these from the broker&rsquo;s tax P&amp;L for {rulesFor(asOf).label}. Use a minus sign for a loss.</p>
       </details>
       <div className="row"><button className="btn primary" type="submit">Save</button><button className="btn" type="button" onClick={onCancel}>Cancel</button></div>
     </form>

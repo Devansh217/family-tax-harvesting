@@ -7,7 +7,7 @@ import { dateLabel, inr, inrShort, possessive, units, unitWord } from '../format
 import { Avatar, Disclaimer, Svg, Icon } from '../parts';
 import { SampleBanner } from './Home';
 import { Placement, placementTitle } from './Placement';
-import { NSE_HOLIDAYS_2027, lastSafeDay } from '../../engine/season';
+import { holidaysFor, lastSafeDay } from '../../engine/season';
 import { buildIcs, calendarMoves } from '../calendar';
 import { brokerOf } from '../warnings';
 import { cushionNudge, datePickerBounds, dateVerb, directPlanLine, doneToast, exitLoadLine, waitRoomLine, harvestDone, harvestDoneToast, answerGain, checkGaps, gapBenefit, gapMemory, heldAnswers, importHref, nameList, planGaps, planView, shareQuestion, taxFreeTotal, type PlanGap } from '../plan';
@@ -34,7 +34,8 @@ const isDatable = (m: Move) => m.kind === 'harvest_gain' || m.kind === 'gift' ||
 /** The last day to sell this year, when the exchange holiday list for the year end is published. */
 const useLastSafeDay = () => {
   const { fam } = useApp();
-  return fam.rules.end.startsWith('2027') ? lastSafeDay(fam.rules.end, NSE_HOLIDAYS_2027) : null;
+  const h = holidaysFor(fam.rules);
+  return h ? lastSafeDay(fam.rules.end, h) : null;
 };
 
 /** A day picker for one move. Saving keeps the day (replacing an earlier one) and records it; the move is then sized first. */
@@ -492,7 +493,7 @@ function CalendarButton() {
     const ics = buildIcs({ moves, nameOf, lastSafeDay: safe, yearEnd: fam.rules.end }, stamp);
     const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
     const a = document.createElement('a');
-    a.href = url; a.download = 'harvesting-2026-27.ics';
+    a.href = url; a.download = `harvesting-${fam.rules.label.replace(/^FY /, '')}.ics`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };

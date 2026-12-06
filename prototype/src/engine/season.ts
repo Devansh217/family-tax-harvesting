@@ -1,7 +1,14 @@
 import { addDays } from './dates';
 import type { ISODate } from './types';
 
-export { NSE_HOLIDAYS_2027 } from './data/holidays-2027';
+import { NSE_HOLIDAYS_2027 } from './data/holidays-2027';
+import type { TaxRules } from './rules';
+
+export { NSE_HOLIDAYS_2027 };
+
+/** The NSE holiday list for the calendar year a tax year ends in, or undefined when none is in the app yet (#182). */
+export const holidaysFor = (rules: Pick<TaxRules, 'end'>): { published: boolean; dates: ISODate[] } | undefined =>
+  rules.end.startsWith('2027') ? NSE_HOLIDAYS_2027 : undefined;
 
 /** Day of week from the ISO date alone (0 = Sunday), via UTC so no clock or time zone is involved. */
 function weekday(d: ISODate): number {

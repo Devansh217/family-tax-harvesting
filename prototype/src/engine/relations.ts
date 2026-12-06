@@ -1,5 +1,5 @@
 import { ageOn } from './dates';
-import { FY_2026_27, normalIncomeOf } from './rules';
+import { normalIncomeOf, rulesFor } from './rules';
 import type { ISODate, Member } from './types';
 
 /** How `b` is related to `a`, worked out from spouse and parent links so any pair works, not only pairs with the manager. */
@@ -81,7 +81,7 @@ export function clubbing(from: Member, to: Member, members: Member[], asOf: ISOD
   }
   if (ageOn(to, asOf) < 18) {
     const parents = parentsOf(to, members).map((id) => members.find((y) => y.id === id)!);
-    const income = (x: Member) => normalIncomeOf(x, FY_2026_27, asOf) ?? 0;
+    const income = (x: Member) => normalIncomeOf(x, rulesFor(asOf), asOf) ?? 0;
     const top = [...parents].sort((x, y) => income(y) - income(x))[0];
     return { taxedInId: top?.id ?? from.id, reason: `A minor's income is taxed in the hands of the parent with the higher income.` };
   }
