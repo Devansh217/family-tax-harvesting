@@ -11,7 +11,7 @@ import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type Recommendation
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
 import { NSE_HOLIDAYS_2027, buybackDate } from './season';
-import { lotTaxType, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
+import { extraTaxOf, lotTaxType, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
   QTY_SCALE, type ISODate, type Ledger, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
@@ -390,22 +390,26 @@ function sellAcrossAccounts(ledger: Ledger, memberId: string, sec: Security, qty
 }
 
 /**
- * Tax for a preview (Simulate, planned sales) that includes `preview` rows. A sale from a guessed-date lot counts its
+ * Extra tax a preview (Simulate, planned sales) adds to `base`. A sale from a guessed-date lot counts its
  * gain long-term for room (`saleTerms`), but the preview can't know its real term, so the tax shown is the highest of
  * the rows as given, every such equity row (ELSS aside: it is always long-term) as long-term, every one as
  * short-term, and their gains short-term with their losses long-term. Room is not changed here: the caller keeps the summary of the rows as given.
  */
-function previewTax(member: Member, rows: Realised[], preview: Realised[], secs: Map<string, Security>, rules: TaxRules, business: BusinessIncome): Paise {
-  const base = summariseYear(member, rows, rules, business).tax;
-  const unknown = new Set(preview.filter((r) => {
-    const sec = secs.get(r.isin);
-    return r.termUnknown && r.taxType === 'equity' && !(sec && isElssFund(sec));
-  }));
-  if (!unknown.size) return base;
-  const as = (gain: Term, loss: Term) =>
-    summariseYear(member, rows.map((r) => (unknown.has(r) ? { ...r, term: r.gain >= 0 ? gain : loss } : r)), rules, business).tax;
-  // The fourth, gains short-term and losses long-term, bounds a preview that mixes the two.
-  return Math.max(base, as('lt', 'lt'), as('st', 'st'), as('st', 'lt'));
+function previewTax(member: Member, base: Realised[], preview: Realised[], secs: Map<string, Security>, rules: TaxRules, business: BusinessIncome): Paise {
+  // Extra tax over `base`, per fund-type reading (#190), each the highest of the term readings below.
+  return extraTaxOf(member, base, preview, rules, business, (rows, add) => {
+    const all = [...rows, ...add];
+    const top = summariseYear(member, all, rules, business).tax;
+    const unknown = new Set(add.filter((r) => {
+      const sec = secs.get(r.isin);
+      return r.termUnknown && r.taxType === 'equity' && !(sec && isElssFund(sec));
+    }));
+    if (!unknown.size) return top;
+    const as = (gain: Term, loss: Term) =>
+      summariseYear(member, all.map((r) => (unknown.has(r) ? { ...r, term: r.gain >= 0 ? gain : loss } : r)), rules, business).tax;
+    // The fourth, gains short-term and losses long-term, bounds a preview that mixes the two.
+    return Math.max(top, as('lt', 'lt'), as('st', 'st'), as('st', 'lt'));
+  });
 }
 
 /** What selling `qty` units now would realise, first-in-first-out. Does not mutate the lots. Guessed lots get the unknown-term rule. */
@@ -488,7 +492,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const retired = retiredMoveIds(state.recommendations ?? []);
   for (const d of state.datedMoves ?? []) if (!retired.has(d.moveId)) dated.set(d.moveId, d.date);
   const made = new Set<string>();
+  // A member with a sale of unknown fund type this year gets no moves, in or out, until it is known (#190): a move's tax
+  // and room would depend on what that fund was.
+  const held = new Set<string>();
   const push = (m: MoveDraft) => {
+    if (('fromId' in m ? [m.fromId, m.toId] : [m.memberId]).some((id) => held.has(id))) return;
     const id = moveId(m, rules);
     const date = m.kind === 'wait' ? undefined : dated.get(id);
     made.add(id);
@@ -617,11 +625,12 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     v.plan = mine.length ? summariseYear(v.member, [...booked, ...mine], rules, v.business) : v.year;
     v.planned = {
       gain: mine.reduce((a, r) => a + r.gain, 0),
-      tax: (mine.length ? previewTax(v.member, [...booked, ...mine], mine, secs, rules, v.business) : v.plan.tax) - v.year.tax,
+      tax: mine.length ? previewTax(v.member, booked, mine, secs, rules, v.business) : 0,
       roomUsed: v.plan.exemptionUsed + v.plan.bonus.used - (v.year.exemptionUsed + v.year.bonus.used),
     };
     v.roomAfterPlan = v.plan.room.free + v.plan.bonus.free;
   }
+  for (const r of [...booked, ...plannedRealised]) if (r.taxType === 'check' && inRange(r.sellDate, rules.start, rules.end)) held.add(r.memberId);
   const needSoon = (memberId: string, isin: string) => !!state.needSoon?.[`${memberId}|${isin}`];
 
   const usedQty = new Map<string, Qty>();
@@ -1035,6 +1044,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
 
   const undatedSwitches: UndatedSwitch[] = [];
   for (const v of views) {
+    if (held.has(v.member.id)) continue;
     for (const h of v.holdings) {
       const sec = secs.get(h.isin)!;
       if (h.price == null || sec.taxType !== 'equity' || !isRegular(sec) || needSoon(v.member.id, h.isin) || terGapFor(sec.category, sec.name) <= 0.1) continue;
@@ -1123,7 +1133,7 @@ export function simulateSale(fam: FamilyView, memberId: string, isin: string, qt
     stGain: s('st'), ltGain: s('lt'),
     unknownTermGain: sold.filter((r) => r.termUnknown).reduce((a, r) => a + r.gain, 0),
     // Room as the rows are given; tax the higher way for units whose term is unknown (`previewTax`).
-    extraTax: previewTax(v.member, rows, sold, fam.securities, rules, v.business) - v.plan.tax,
+    extraTax: previewTax(v.member, [...fam.booked, ...plannedMine], sold, fam.securities, rules, v.business),
     roomUsed: after.exemptionUsed + after.bonus.used - (v.plan.exemptionUsed + v.plan.bonus.used),
   };
 }

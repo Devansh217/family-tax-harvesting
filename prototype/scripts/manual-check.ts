@@ -141,7 +141,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   const sec = new Map<string, Security>(securities.map((s) => [s.isin, s]));
   type Type = 'equity' | 'other_lt' | 'slab' | 'check' | 'exempt';
   interface Lot { date: string; qty: number; cost: number; est: boolean; approx: boolean }
-  interface Row { m: string; isin: string; acct: string; buy: string; sell: string; qty: number; proceeds: number; cost: number; gain: number; term: 'st' | 'lt'; type: Type; est: boolean; unk?: boolean }
+  interface Row { m: string; isin: string; acct: string; buy: string; sell: string; qty: number; proceeds: number; cost: number; gain: number; term: 'st' | 'lt'; type: Type; est: boolean }
 
   const shiftMonths = (d: string, n: number, extraDays: number) => {
     const [y, m, day] = d.split('-').map(Number) as [number, number, number];
@@ -238,7 +238,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
       if (broker == null) continue;
       const mine = realised.filter((r) => r.m === b.memberId && r.acct === norm(b.account) && r.sell >= from && r.sell <= to && r.term === term && isEq(r.isin) === eq).reduce((a, r) => a + r.gain, 0);
       const diff = broker - mine;
-      if (Math.abs(diff) > Math.max(100, Math.abs(broker) * 0.0005)) adj.push({ m: b.memberId, isin: 'ADJ', acct: norm(b.account), buy: FY.start, sell: to, qty: 0, proceeds: 0, cost: 0, gain: diff, term, ...(eq || diff < 0 || fundsSoldAllEquity(b.memberId, norm(b.account)) ? { type: 'equity' } : { type: 'slab', unk: true }), est: false });
+      if (Math.abs(diff) > Math.max(100, Math.abs(broker) * 0.0005)) adj.push({ m: b.memberId, isin: 'ADJ', acct: norm(b.account), buy: FY.start, sell: to, qty: 0, proceeds: 0, cost: 0, gain: diff, term, ...(eq || diff < 0 || fundsSoldAllEquity(b.memberId, norm(b.account)) ? { type: 'equity' } : { type: 'check' }), est: false });
     }
   }
 
@@ -270,10 +270,11 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   const perms = (xs: Array<keyof B>): Array<Array<keyof B>> => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
   const ST_ORDERS = perms(['slab', 'eqSt', 'otherLt', 'eqLt']);
   // s.70–74: ST losses against any gain, LT losses only against LT gains; F&O loss against gains too (s.71). Lowest tax.
-  // A fund correction of unknown type (#190) is read as each type it could be: the highest tax, the least room.
-  const readings = (rows: Row[]) => (['slab', 'equity', 'other_lt'] as const).map((t) => rows.map((r) => (r.unk ? { ...r, type: t, unk: undefined } : r)));
+  // A sale of unknown fund type (#190) is read as each type it could be, as the engine does: the highest tax, the least room.
+  const readings = (rows: Row[]) => (['slab', 'equity'] as const).flatMap((st) => (['slab', 'equity', 'other_lt'] as const)
+    .map((lt) => rows.map((r): Row => (r.type === 'check' ? { ...r, type: r.term === 'st' ? st : lt } : r))));
   function cgTax(rows: Row[]): { tax: number; net: B } {
-    if (rows.some((r) => r.unk)) return readings(rows).map(cgTax).reduce((a, x) => (x.tax > a.tax ? x : a));
+    if (rows.some((r) => r.type === 'check')) return readings(rows).map(cgTax).reduce((a, x) => (x.tax > a.tax ? x : a));
     let spec = biz.spec, ns = biz.ns;
     if (ns < 0 && spec > 0) { const u = Math.min(-ns, spec); ns += u; spec -= u; }
     const normal = normalOf + Math.max(0, spec) + Math.max(0, ns); // an intraday loss stays out (s.73)
@@ -297,7 +298,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   }
   // Largest extra LT equity gain that adds no tax, to the rupee (tax never falls as gains rise).
   function freeRoom(rows: Row[]): number {
-    if (rows.some((r) => r.unk)) return Math.min(...readings(rows).map(freeRoom));
+    if (rows.some((r) => r.type === 'check')) return Math.min(...readings(rows).map(freeRoom));
     exact = true;
     try {
       const base = cgTax(rows).tax;

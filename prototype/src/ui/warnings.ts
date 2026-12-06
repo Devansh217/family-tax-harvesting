@@ -206,7 +206,7 @@ export function bookedDisplay(year: Pick<YearSummary, 'stLosses' | 'ltLosses'>, 
 
 /** Under a "Check against" card when a fund correction's type is unknown (#190): which account, and how to settle it. */
 export const fundTypeNote = (broker: string, account: string) =>
-  `Some fund sales in ${broker}\u2019s tax P&L${account ? ` (${account})` : ''} aren\u2019t in your trade history, so we can\u2019t tell which fund they were. Until we know, we count the highest tax and the least tax-free room they could mean, whether it was an equity, debt or gold fund. Import this account\u2019s full trade history so we can tell.`;
+  `Some fund sales in ${broker}\u2019s tax P&L${account ? ` (${account})` : ''} aren\u2019t in your trade history, so we can\u2019t tell which fund they were. Until we know, we count the highest tax they could mean, whether it was an equity, debt or gold fund, and suggest no moves for this member. Import this account\u2019s full trade history so we can tell.`;
 
 /**
  * Words for a member page "Check against" card. A group of overlapping tax P&L files (`pnlGroups`) shows their
