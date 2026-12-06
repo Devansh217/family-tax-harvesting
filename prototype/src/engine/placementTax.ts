@@ -28,15 +28,6 @@ export const PLACEMENT_YEARS = 10;
 
 const ZERO: GainBuckets = { equitySt: 0, equityLt: 0, otherLt: 0, slab: 0 };
 
-interface State {
-  s: Slice;
-  value: Paise;
-  /** Gain that can be harvested or sold as long-term. */
-  gain: Paise;
-  /** Gain on money added this year, not yet a year old; it joins `gain` next year. */
-  young: Paise;
-}
-
 /**
  * Speed: the placement solver calls `tenYearTax` thousands of times for the same members. Everything here that
  * doesn't depend on the slices (each year's date and rules, each year's free room, the final year's tax without the
@@ -73,49 +64,72 @@ function roomsFor(member: Member, start: ProjectionStart, asOf: ISODate): Paise[
   return rooms;
 }
 
-/** The gains sold in the last year, after yearly harvesting (see tenYearTax). */
-function finalSale(member: Member, start: ProjectionStart, slices: Slice[], asOf: ISODate, years: number): GainBuckets {
-  const st: State[] = slices.map((s) => ({ s, value: s.value, gain: Math.max(0, s.gain), young: 0 }));
-  const equity = st.filter((x) => x.s.taxClass === 'equity');
-  let sale: GainBuckets = ZERO;
-  const rooms = roomsFor(member, start, asOf);
-
+interface Growth { years: number; grown: number[]; addGrown: number[]; total: Paise }
+const growthMemo = new WeakMap<Slice, Growth>();
+/**
+ * A slice's yearly growth (on its value, and on that year's add), which never depends on harvesting. Remembered per
+ * slice object: the solver reuses slices, so each one's growth is worked out once (hot path). `total` is all of it.
+ */
+function growthOf(s: Slice, years: number): Growth {
+  const hit = growthMemo.get(s);
+  if (hit && hit.years === years) return hit;
+  const grown = [0], addGrown = [0];
+  let value = s.value, total = 0;
   for (let y = 1; y <= years; y++) {
-    for (const x of st) {
-      x.gain += x.young; x.young = 0;
-      const grown = Math.round(x.value * x.s.annualReturn);
-      const addGrown = y === 1 ? 0 : Math.round(x.s.yearlyAdd * x.s.annualReturn);
-      x.gain += grown; x.young += addGrown;
-      x.value += x.s.yearlyAdd + grown + addGrown;
-    }
+    const g = Math.round(value * s.annualReturn);
+    const a = y === 1 ? 0 : Math.round(s.yearlyAdd * s.annualReturn);
+    grown.push(g); addGrown.push(a); total += g + a;
+    value += s.yearlyAdd + g + a;
+  }
+  const out = { years, grown, addGrown, total };
+  growthMemo.set(s, out);
+  return out;
+}
+
+/**
+ * The gains sold in the last year, after yearly harvesting (see tenYearTax). Each year adds last year's young gain and
+ * this year's growth; equity gain is then harvested inside the year's room. Slices that aren't equity are never
+ * harvested, so their final gain is their starting gain plus all their growth.
+ */
+// Scratch for finalSale, reused across calls so the hot path allocates nothing per slice.
+const eqGrowth: Growth[] = [], eqGain: Paise[] = [], eqYoung: Paise[] = [];
+function finalSale(member: Member, start: ProjectionStart, slices: Slice[], asOf: ISODate, years: number): GainBuckets {
+  if (years < 1) return ZERO;
+  let otherLt = 0, slab = 0, n = 0;
+  for (const s of slices) {
+    const g = growthOf(s, years);
+    if (s.taxClass === 'equity') { eqGrowth[n] = g; eqGain[n] = Math.max(0, s.gain); eqYoung[n] = 0; n++; continue; }
+    const sold = Math.max(0, Math.max(0, s.gain) + g.total);
+    if (s.taxClass === 'other_lt') otherLt += sold; else slab += sold;
+  }
+  const rooms = n > 0 ? roomsFor(member, start, asOf) : [];
+
+  for (let y = 1; y < years && n > 0; y++) {
     let harvestable = 0;
-    for (const x of equity) harvestable += Math.max(0, x.gain);
-    if (y < years && harvestable > 0) {
+    for (let k = 0; k < n; k++) {
+      const gain = eqGain[k]! + eqYoung[k]! + eqGrowth[k]!.grown[y]!;
+      eqGain[k] = gain; eqYoung[k] = eqGrowth[k]!.addGrown[y]!;
+      if (gain > 0) harvestable += gain;
+    }
+    if (harvestable > 0) {
       let room = rooms[y];
       if (room === undefined) {
         const date = yearDate(asOf, y);
         room = rooms[y] = freeEquityLtRoom(member, start.normal, y === 1 ? start.year1 : ZERO, rulesOn(date), date);
       }
       let left = Math.min(harvestable, room), pool = harvestable;
-      for (const x of equity) {
-        const g = Math.max(0, x.gain);
-        if (g === 0) continue;
+      for (let k = 0; k < n; k++) {
+        const g = eqGain[k]!;
+        if (g <= 0) continue;
         const take = g === pool ? left : Math.min(g, Math.round(left * g / pool));
-        x.gain -= take; left -= take; pool -= g;
+        eqGain[k] = g - take; left -= take; pool -= g;
       }
-    }
-
-    if (y === years) {
-      let equityLt = 0, otherLt = 0, slab = 0;
-      for (const x of st) {
-        const g = Math.max(0, x.gain + x.young);
-        if (x.s.taxClass === 'equity') equityLt += g; else if (x.s.taxClass === 'other_lt') otherLt += g; else slab += g;
-      }
-      sale = { equitySt: 0, equityLt, otherLt, slab };
     }
   }
 
-  return sale;
+  let equityLt = 0;
+  for (let k = 0; k < n; k++) equityLt += Math.max(0, eqGain[k]! + eqYoung[k]! + eqGrowth[k]!.grown[years]! + eqGrowth[k]!.addGrown[years]!);
+  return { equitySt: 0, equityLt, otherLt, slab };
 }
 
 /**

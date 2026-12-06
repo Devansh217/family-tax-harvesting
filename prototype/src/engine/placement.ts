@@ -132,15 +132,24 @@ function build(p: PlacementProblem): Ctx {
 
 const clone = (c: Ctx): Ctx => ({ ...c, amt: c.amt.map((row) => [...row]) });
 
+/** Slices are reused per asset and amount, so `finalSale` can remember each one's growth (hot path). */
+const sliceMemo = new WeakMap<Ctx['assets'], Array<Map<Paise, Slice>>>();
 function slicesOf(c: Ctx, m: number): Slice[] {
+  let memo = sliceMemo.get(c.assets);
+  if (!memo) { memo = c.assets.map(() => new Map()); sliceMemo.set(c.assets, memo); }
   const out: Slice[] = [];
-  c.assets.forEach((a, i) => {
+  for (let i = 0; i < c.assets.length; i++) {
     const x = c.amt[i]![m]!;
-    if (x <= 0) return;
-    const whole = x === c.base[i];
-    const scale = (v: Paise) => (whole ? v : Math.round((v * x) / c.base[i]!));
-    out.push({ assetId: a.id, taxClass: a.taxClass, annualReturn: a.annualReturn, value: scale(a.value), gain: scale(a.gain), yearlyAdd: scale(a.yearlyAdd) });
-  });
+    if (x <= 0) continue;
+    let slice = memo[i]!.get(x);
+    if (!slice) {
+      const a = c.assets[i]!, whole = x === c.base[i];
+      const scale = (v: Paise) => (whole ? v : Math.round((v * x) / c.base[i]!));
+      slice = { assetId: a.id, taxClass: a.taxClass, annualReturn: a.annualReturn, value: scale(a.value), gain: scale(a.gain), yearlyAdd: scale(a.yearlyAdd) };
+      memo[i]!.set(x, slice);
+    }
+    out.push(slice);
+  }
   return out;
 }
 
@@ -304,8 +313,11 @@ function pairSwap(c: Ctx): boolean {
         apply(c, i, f, t, x);
         for (const y of ys) {
           apply(c, j, t, f, y);
-          const d = taxOf(c, f) + taxOf(c, t) - t0;
-          if (d < best && lockOk(c)) { best = d; bx = x; by = y; }
+          // The lock check is cheap and pricing is not, so it goes first: a locked-out swap is never priced.
+          if (lockOk(c)) {
+            const d = taxOf(c, f) + taxOf(c, t) - t0;
+            if (d < best) { best = d; bx = x; by = y; }
+          }
           apply(c, j, f, t, y);
         }
         apply(c, i, t, f, x);
