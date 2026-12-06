@@ -58,13 +58,13 @@ export interface Member {
   consent?: { agreedAt: ISODate; recordedBy: string };
   /** Never the full PAN. */
   panLast4?: string;
-  /** Losses brought forward from earlier years. */
-  carriedLoss?: { st: Paise; lt: Paise };
+  /** Losses brought forward into the tax year `year` (its label, e.g. 'FY 2026-27'); used only in that year (#182). */
+  carriedLoss?: { st: Paise; lt: Paise; year?: string };
   /**
    * Trading income for this tax year, from the broker's tax P&L. Intraday (speculative) is also detected from
-   * tradebooks; a figure entered here replaces the detected one.
+   * tradebooks; a figure entered here replaces the detected one. Used only in the tax year `year` (#182).
    */
-  business?: { intraday?: Paise; fno?: Paise; fnoTurnover?: Paise };
+  business?: { intraday?: Paise; fno?: Paise; fnoTurnover?: Paise; year?: string };
   /**
    * The family answered "Nothing to import" for this member (no demat account or funds, often a gift receiver). Read
    * only by the import guide and `planGaps` (ui/plan.ts), and only while the member has no account; the engine never does.

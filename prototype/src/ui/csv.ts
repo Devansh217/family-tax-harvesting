@@ -40,7 +40,7 @@ export function scheduleCsv(s: CgSchedule): string {
   return lines.join('\r\n') + '\r\n';
 }
 
-export const scheduleFileName = (memberName: string): string => {
+export const scheduleFileName = (memberName: string, yearLabel: string): string => {
   const slug = memberName.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'member';
-  return `capital-gains-${slug}-2026-27.csv`;
+  return `capital-gains-${slug}-${yearLabel.replace(/^FY /, '')}.csv`;
 };

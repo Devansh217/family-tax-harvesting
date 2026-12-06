@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { ageOn } from '../../engine/dates';
 import { m as motion } from 'motion/react';
-import { bandInRegime, FY_2026_27, incomeBands, incomeTotal, normalIncomeOf, slabRate, type IncomeBand } from '../../engine/rules';
+import { bandInRegime, FY_2026_27, incomeBands, rulesFor, incomeTotal, normalIncomeOf, slabRate, type IncomeBand } from '../../engine/rules';
 import { DUR, fade, Presence, useInstant } from '../motion';
 import type { IncomeKind, IncomeSource, ISODate, Member } from '../../engine/types';
+import type { TaxRules } from '../../engine/rules';
+import { useApp } from '../app-context';
 import { autoLink, linkChoices, linkProblems, linkSummary } from '../../engine/links';
 import { RELATIONS } from '../format';
 import { MoneyInput } from '../MoneyInput';
@@ -190,8 +192,7 @@ export function incomeChoiceLine(choice: IncomeChoice, name: string): string {
  * Under Amounts: the slab rate the plan uses for this income, from the same engine function (`slabRate`), which reads
  * income after deductions (#140). Says which deductions it took off: only the standard deduction, or more.
  */
-export function planSlabLine(m: Member): string {
-  const r = FY_2026_27;
+export function planSlabLine(m: Member, r: TaxRules = FY_2026_27): string {
   const rate = slabRate(m, r) ?? 0.3;
   const n = m.name.trim();
   const gross = incomeTotal(m) ?? 0;
@@ -203,10 +204,10 @@ export function planSlabLine(m: Member): string {
 }
 
 /** The member on another regime. A slab answer moves to that regime's list, never to a lower rate (`bandInRegime`). */
-export function withRegime(m: Member, regime: Member['regime']): Member {
+export function withRegime(m: Member, regime: Member['regime'], r: TaxRules = FY_2026_27): Member {
   const band = m.income?.find((s) => s.from === 'band');
   if (!band || regime === m.regime) return { ...m, regime };
-  const b = bandInRegime(band.band ?? '', m, regime, FY_2026_27);
+  const b = bandInRegime(band.band ?? '', m, regime, r);
   return { ...m, regime, income: [{ kind: 'other', amount: b.assumed, from: 'band', band: b.label }] };
 }
 
@@ -215,6 +216,7 @@ export function withRegime(m: Member, regime: Member['regime']): Member {
  * (`income === undefined`) starts with nothing pressed; the engine still assumes the top slab for them.
  */
 export function IncomeFields({ member: m, onChange }: Props) {
+  const rules = rulesFor(useApp().asOf);
   const f = `i-${m.id}`;
   const still = useInstant();
   const [perMonth, setPerMonth] = useState<Record<number, boolean>>({});
@@ -227,7 +229,7 @@ export function IncomeFields({ member: m, onChange }: Props) {
   const [moved, setMoved] = useState<string | null>(null);
   const band = m.income?.find((s) => s.from === 'band');
   const sources = m.income?.filter((s) => s.from !== 'band') ?? [];
-  const bands = incomeBands(m, FY_2026_27);
+  const bands = incomeBands(m, rules);
   const setSources = (list: IncomeSource[]) => onChange({ ...m, income: list });
   const setBand = (b: IncomeBand) => onChange({ ...m, income: [{ kind: 'other', amount: b.assumed, from: 'band', band: b.label }] });
   const saved: IncomeChoice | null = m.income === undefined ? null : band ? 'band' : m.income.length === 0 ? 'none' : 'sources';
@@ -273,7 +275,7 @@ export function IncomeFields({ member: m, onChange }: Props) {
         </div>
       ))}
       {mode === 'sources' && <button className="btn sm" type="button" onClick={() => setSources([...sources, { kind: 'interest', amount: 0, from: 'manual' }])}>Add another income</button>}
-      {mode === 'sources' && sources.some((s) => s.amount > 0) && <p className="small" style={{ margin: 0 }}>{planSlabLine(m)}</p>}
+      {mode === 'sources' && sources.some((s) => s.amount > 0) && <p className="small" style={{ margin: 0 }}>{planSlabLine(m, rules)}</p>}
       {mode === 'band' && (
         <select aria-label="Tax slab" value={band?.band ?? ''} onChange={(e) => { const b = bands.find((x) => x.label === e.target.value); if (b) { setMoved(null); setBand(b); } }}>
           {!band && <option value="" disabled>Choose a slab</option>}
@@ -284,7 +286,7 @@ export function IncomeFields({ member: m, onChange }: Props) {
       <label className="field" htmlFor={`${f}-reg`}>Tax regime
         <select id={`${f}-reg`} value={regimeChoice} onChange={(e) => {
           const v = e.target.value as 'new' | 'old' | 'unsure';
-          const next = withRegime(m, v === 'old' ? 'old' : 'new');
+          const next = withRegime(m, v === 'old' ? 'old' : 'new', rules);
           const was = band?.band, now = next.income?.find((s) => s.from === 'band')?.band;
           setRegimeChoice(v);
           if (now && now !== was) setMoved(now);
@@ -303,10 +305,11 @@ export function IncomeFields({ member: m, onChange }: Props) {
   );
 }
 
-/** Step 3: losses carried forward from last year's return. */
+/** Step 3: losses carried forward from last year's return into this tax year. Another year's figures start empty (#182). */
 export function LossFields({ member: m, onChange }: Props) {
   const f = `l-${m.id}`;
-  const cl = m.carriedLoss ?? { st: 0, lt: 0 };
+  const year = rulesFor(useApp().asOf).label;
+  const cl = m.carriedLoss && (!m.carriedLoss.year || m.carriedLoss.year === year) ? { ...m.carriedLoss, year } : { st: 0, lt: 0, year };
   return (
     <div className="form-grid">
       <label className="field" htmlFor={`${f}-st`}>Short-term loss carried forward (₹)

@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
     // Rehearsal: with the secret, `x-alerts-date` runs as if it were that date (1 Feb to 31 Mar), for the admins' own
     // families only. It logs and sends as normal but writes no season totals. A bad date is refused before any fetch.
     const dateHeader = req.headers.get('x-alerts-date');
-    const rehearsal = dateHeader !== null ? rehearsalDate(dateHeader, engine.FY_2026_27.end) : null;
+    const rehearsal = dateHeader !== null ? rehearsalDate(dateHeader, engine.rulesFor(engine.todayISO()).end) : null;
     if (dateHeader !== null && !rehearsal) return new Response('bad date', { status: 400 });
     // Wrong prices or fund types would mean wrong numbers in an email, so a failed or malformed fetch skips the whole run.
     const base = appUrl.endsWith('/') ? appUrl : `${appUrl}/`;
@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       db, ring: await importKeyRing(Deno.env.get('FAMILY_KEYS')!, Deno.env.get('FAMILY_KEY_CURRENT')!), prices, funds, appUrl,
       engine: {
         withFunds: engine.withFunds, withPrices: engine.withPrices, computeFamily: engine.computeFamily, seasonSummary: engine.seasonSummary,
-        lastSafeDay: engine.lastSafeDay, todayISO: engine.todayISO, rules: engine.FY_2026_27, holidays: engine.NSE_HOLIDAYS_2027,
+        lastSafeDay: engine.lastSafeDay, todayISO: engine.todayISO, rules: engine.rulesFor(today), holidays: engine.holidaysFor(engine.rulesFor(today)) ?? { published: false, dates: [] },
       },
       send: (to, subject, text) => sendEmail(to, subject, text, { apiKey, sender, fetch }),
     }, { rehearsal: !!rehearsal });

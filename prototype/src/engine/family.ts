@@ -10,7 +10,7 @@ import { switchDecision } from './switch';
 import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
-import { NSE_HOLIDAYS_2027, buybackDate } from './season';
+import { buybackDate, holidaysIn } from './season';
 import { extraRoomOf, extraTaxOf, lotTaxType, normalIncomeOf, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
@@ -479,6 +479,11 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
 }
 
 export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules): FamilyView {
+  // A carried loss or trading figure entered for another tax year is not this year's: left out, so it never makes room (#182).
+  // One with no year was saved before years were kept, when FY 2026-27 was the only year (the alerts function reads unmigrated copies).
+  const other = (x?: { year?: string }) => !!x && (x.year ?? 'FY 2026-27') !== rules.label;
+  state = { ...state, members: state.members.map((m) => (other(m.carriedLoss) || other(m.business)
+    ? { ...m, carriedLoss: other(m.carriedLoss) ? undefined : m.carriedLoss, business: other(m.business) ? undefined : m.business } : m)) };
   const { txns: effective, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers);
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
   const tradebookFrom: Record<string, ISODate> = {};
@@ -502,7 +507,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const date = m.kind === 'wait' ? undefined : dated.get(id);
     made.add(id);
     const noBuyBack = m.kind === 'harvest_loss' && (m.closedScheme || m.needSoon);
-    moves.push({ ...m, id, ...(date ? { date, ...(noBuyBack ? {} : { buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, NSE_HOLIDAYS_2027.dates) }) } : {}) } as Move);
+    moves.push({ ...m, id, ...(date ? { date, ...(noBuyBack ? {} : { buyOn: buybackDate(date, secs.get(m.isin)?.listed ?? true, holidaysIn(date.slice(0, 4))?.dates ?? []) }) } : {}) } as Move);
   };
   const idFor = (kind: Move['kind'], memberId: string, isin: string, account: string, toId?: string) =>
     `${rules.label}|${kind === 'gift' ? `gift|${memberId}>${toId}` : `${kind}|${memberId}`}|${isin}|${account}`;

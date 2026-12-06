@@ -1,5 +1,5 @@
 import { computeFamily } from '../engine/family';
-import { FY_2026_27 } from '../engine/rules';
+import { rulesFor } from '../engine/rules';
 import type { AppState } from '../store';
 import type { Ctx } from './app-context';
 import { withFunds, withPrices } from './market';
@@ -11,7 +11,7 @@ import { withFunds, withPrices } from './market';
  */
 export function viewedContext(base: Ctx, viewed: AppState, name: string): Ctx {
   const securities = withPrices(withFunds(viewed.securities, base.market.funds, viewed.taxTypeOverrides ?? {}), base.market.latest);
-  const fam = computeFamily({ ...viewed, securities, funds: base.market.funds?.funds }, base.asOf, FY_2026_27);
+  const fam = computeFamily({ ...viewed, securities, funds: base.market.funds?.funds }, base.asOf, rulesFor(base.asOf));
   return {
     ...base,
     state: viewed,

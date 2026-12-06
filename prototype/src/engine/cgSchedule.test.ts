@@ -230,8 +230,9 @@ describe('scheduleCsv', () => {
 
   it('formats units, negatives and the file name', () => {
     expect(rupees2(-5)).toBe('-0.05');
+    expect(scheduleFileName('Asha', 'FY 2027-28')).toMatch(/^capital-gains-asha-2027-28\./);
     expect(rupees2(123456789)).toBe('1234567.89');
-    expect(scheduleFileName('Priya Sharma-Rao')).toBe('capital-gains-priya-sharma-rao-2026-27.csv');
+    expect(scheduleFileName('Priya Sharma-Rao', 'FY 2026-27')).toBe('capital-gains-priya-sharma-rao-2026-27.csv');
     const f = run({ members: [person('a')], securities: [{ ...eq('MF'), listed: false }], txns: [tx('a', 'MF', '2024-01-01', 'buy', 10.5, 100), tx('a', 'MF', '2026-06-01', 'sell', 10.123, 150)] });
     expect(scheduleCsv(cgSchedule(f, 'a'))).toContain(',10.123,');
   });
