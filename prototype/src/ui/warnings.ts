@@ -204,6 +204,10 @@ export function bookedDisplay(year: Pick<YearSummary, 'stLosses' | 'ltLosses'>, 
   };
 }
 
+/** Under a "Check against" card when a fund correction's type is unknown (#190): which account, and how to settle it. */
+export const fundTypeNote = (broker: string, account: string) =>
+  `Some fund sales in ${broker}’s tax P&L${account ? ` (${account})` : ''} aren't in your trade history, and we can't tell which fund they were. Until we know, we take the cautious view both ways: their gain is taxed at slab rate, as for a debt or gold fund, and it still uses up tax-free room, as an equity fund would. Import this account's full trade history so we can tell.`;
+
 /**
  * Words for a member page "Check against" card. A group of overlapping tax P&L files (`pnlGroups`) shows their
  * combined totals, which count the shared days twice: it says so and doesn't claim the booked figures stay correct.

@@ -228,3 +228,50 @@ describe('the notice: funds whose type this build now knows', () => {
     expect(newlyKnownFunds(withFunds([s(gold), s(tataFof)], file, { [gold]: 'slab' })).map((x) => x.isin)).toEqual([tataFof]);
   });
 });
+
+describe('#190 a broker correction to fund gains is equity only when every fund sold there is equity', () => {
+  // Made-up: an account sold an equity index fund (₹30,000 long-term gain). The broker's "Mutual funds, long-term"
+  // total is ₹80,000, so ₹50,000 of fund sales are missing from the history. ₹20 L salary, so no rebate.
+  const rs = (n: number) => Math.round(n * 100);
+  const me: Member = { id: 'a', name: 'T', relation: 'self', age: 40, regime: 'new', type: 'person', income: [{ kind: 'salary', amount: rs(20_00_000), from: 'manual' }] };
+  const eq: Security = { isin: 'INF000EQX001', name: 'Example Nifty 50 Index Fund', taxType: 'equity', listed: false, price: rs(150) };
+  const gold: Security = { isin: 'INF000GLD001', name: 'Example Gold Fund of Fund', taxType: 'other_lt', listed: false, price: rs(150) };
+  const trade = (s: Security, side: 'buy' | 'sell', date: string, amount: number) =>
+    ({ id: `${s.isin}${side}`, memberId: 'a', isin: s.isin, date, side, qty: 1000 * QTY_SCALE, amount: rs(amount), source: 't', account: 'Z' });
+  const pnl = (lt: number) => ({ memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: null, mfLongTerm: rs(lt) } });
+  const family = (txns: unknown[], lt: number) =>
+    computeFamily({ members: [me], securities: [eq, gold], txns, positions: [], brokerSummaries: [pnl(lt)] } as unknown as FamilyState, '2026-11-29', R);
+  const eqSale = [trade(eq, 'buy', '2024-01-01', 1_00_000), trade(eq, 'sell', '2026-08-01', 1_30_000)];
+
+  it('all equity: booked as long-term equity and uses the room, as before', () => {
+    const fam = family(eqSale, 80_000);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Mutual funds, long-term', gain: rs(50_000) })]);
+    expect(fam.brokerAdjustments[0]!.fundTypeUnknown).toBeUndefined();
+    const y = fam.members[0]!.year;
+    expect(y.buckets).toMatchObject({ equityLt: rs(80_000), slab: 0 });
+    expect(y.room.free).toBe(rs(45_000));
+  });
+
+  it('a gold fund sold there too: taxed at slab, and the room is still held back in case it was equity', () => {
+    const goldSale = [trade(gold, 'buy', '2024-01-01', 1_00_000), trade(gold, 'sell', '2026-08-01', 1_10_000)];
+    const fam = family([...eqSale, ...goldSale], 80_000);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ gain: rs(40_000), fundTypeUnknown: true })]);
+    const y = fam.members[0]!.year;
+    expect(y.buckets).toMatchObject({ equityLt: rs(30_000), otherLt: rs(10_000), slab: rs(40_000) });
+    expect(y.unchecked).toBe(rs(40_000));
+    // ₹1.25 L − ₹30,000 equity − ₹40,000 that may have been equity.
+    expect(y.room.free).toBe(rs(55_000));
+  });
+
+  it('no fund sale in the history: the type is unknown, so slab and room held back', () => {
+    const fam = family([], 50_000);
+    expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(50_000), fundTypeUnknown: true });
+    expect(fam.members[0]!.year.room.free).toBe(rs(75_000));
+  });
+
+  it('a fund correction that lowers gains stays equity: a long-term loss can only meet long-term gains', () => {
+    const fam = family(eqSale, 10_000);
+    expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(-20_000) });
+    expect(fam.brokerAdjustments[0]!.fundTypeUnknown).toBeUndefined();
+  });
+});

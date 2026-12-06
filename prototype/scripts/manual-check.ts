@@ -141,7 +141,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   const sec = new Map<string, Security>(securities.map((s) => [s.isin, s]));
   type Type = 'equity' | 'other_lt' | 'slab' | 'check' | 'exempt';
   interface Lot { date: string; qty: number; cost: number; est: boolean; approx: boolean }
-  interface Row { m: string; isin: string; acct: string; buy: string; sell: string; qty: number; proceeds: number; cost: number; gain: number; term: 'st' | 'lt'; type: Type; est: boolean }
+  interface Row { m: string; isin: string; acct: string; buy: string; sell: string; qty: number; proceeds: number; cost: number; gain: number; term: 'st' | 'lt'; type: Type; est: boolean; unk?: boolean }
 
   const shiftMonths = (d: string, n: number, extraDays: number) => {
     const [y, m, day] = d.split('-').map(Number) as [number, number, number];
@@ -220,8 +220,12 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
     if (left > 0 && !t.left) oversold++;
   }
 
-  // A fund correction is equity only when every fund sold there this year is an equity fund; else slab (cautious, #190).
-  const fundsSoldAllEquity = (m: string, acct: string) => realised.filter((r) => r.m === m && r.acct === acct && inFY(r.sell) && !isEq(r.isin)).every((r) => r.type === 'equity');
+  // A fund correction is equity only when at least one fund was sold there this year and every one was equity, or when
+  // it lowers gains; else slab, with the room it could use held back (#190).
+  const fundsSoldAllEquity = (m: string, acct: string) => {
+    const f = realised.filter((r) => r.m === m && r.acct === acct && inFY(r.sell) && !isEq(r.isin));
+    return f.length > 0 && f.every((r) => r.type === 'equity');
+  };
   // Broker totals win where history is incomplete: own correction per Tax P&L that covers this year.
   const adj: Row[] = [];
   const pnls = countingSummaries(st.brokerSummaries).filter((b) => (b.summary.from ?? FY.start) <= FY.end && (b.summary.to ?? FY.end) >= FY.start);
@@ -234,7 +238,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
       if (broker == null) continue;
       const mine = realised.filter((r) => r.m === b.memberId && r.acct === norm(b.account) && r.sell >= from && r.sell <= to && r.term === term && isEq(r.isin) === eq).reduce((a, r) => a + r.gain, 0);
       const diff = broker - mine;
-      if (Math.abs(diff) > Math.max(100, Math.abs(broker) * 0.0005)) adj.push({ m: b.memberId, isin: 'ADJ', acct: norm(b.account), buy: FY.start, sell: to, qty: 0, proceeds: 0, cost: 0, gain: diff, term, type: eq || fundsSoldAllEquity(b.memberId, norm(b.account)) ? 'equity' : 'slab', est: false });
+      if (Math.abs(diff) > Math.max(100, Math.abs(broker) * 0.0005)) adj.push({ m: b.memberId, isin: 'ADJ', acct: norm(b.account), buy: FY.start, sell: to, qty: 0, proceeds: 0, cost: 0, gain: diff, term, ...(eq || diff < 0 || fundsSoldAllEquity(b.memberId, norm(b.account)) ? { type: 'equity' } : { type: 'slab', unk: true }), est: false });
     }
   }
 
@@ -289,7 +293,7 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
     return { tax: best, net: bestNet };
   }
   // Largest extra LT equity gain that adds no tax, to the rupee (tax never falls as gains rise).
-  function freeRoom(rows: Row[]) {
+  function freeRoom(rows: Row[]): number {
     exact = true;
     try {
       const base = cgTax(rows).tax;
@@ -298,7 +302,8 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
       let lo = 0, hi = (R.exemption + R.basic) / 100;
       while (free(hi) && hi < 1e10) hi *= 2; // a carried loss can make room bigger than exemption + basic
       while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (free(mid)) lo = mid; else hi = mid - 1; }
-      return lo * 100;
+      // A fund correction of unknown type: the room is the smaller of reading it as slab or as equity.
+      return rows.some((r) => r.unk) ? Math.min(lo * 100, freeRoom(rows.map((r) => (r.unk ? { ...r, type: 'equity', unk: undefined } : r)))) : lo * 100;
     } finally { exact = false; }
   }
   // Losses left to carry forward (s.70: this year's losses absorb this year's gains first).

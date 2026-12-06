@@ -229,7 +229,9 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
   const bonusTotal = known == null || member.resident === false ? 0 : Math.max(0, basic - withBiz);
   const bonusLeftAfterSlab = known == null || member.resident === false ? 0 : Math.max(0, basic - withBiz - g.slab);
   let bonusFree = Math.max(0, bonusLeftAfterSlab - full.basicGapUsed);
-  let roomFree = rules.ltcgExemption - full.exemptionUsed;
+  // A long-term gain whose type is still to check may be equity, so the room it could use is held back.
+  const checkLt = mine.reduce((a, x) => a + (x.taxType === 'check' && x.term === 'lt' && x.gain > 0 ? x.gain : 0), 0);
+  let roomFree = Math.max(0, rules.ltcgExemption - full.exemptionUsed - checkLt);
   // Never call room free past the ₹12 L line: cap the sum at what really adds no tax, taking it from bonus first.
   const reallyFree = freeEquityLtRoom(member, withBiz, g, rules, asOf);
   const over = roomFree + bonusFree - reallyFree;

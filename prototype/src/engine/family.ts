@@ -111,7 +111,11 @@ export function pnlGroups<S extends SummaryRow>(summaries: S[]): Array<S & { gro
 }
 
 /** One booked-gain correction per category where the broker's total and the engine's differ. */
-export interface BrokerAdjustment { memberId: string; account: string; broker: string; label: string; term: Term; gain: Paise }
+export interface BrokerAdjustment {
+  memberId: string; account: string; broker: string; label: string; term: Term; gain: Paise;
+  /** A fund gain from an account that sold a fund not known to be equity (or no fund at all): taxed at slab and the room held back (#190). */
+  fundTypeUnknown?: true;
+}
 
 export interface HoldingLot {
   account: string;
@@ -540,12 +544,17 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
       const asOne = broker - mine.filter((r) => inCat(r) && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r))).reduce((x, r) => x + r.gain, 0);
       const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
-      if (gain !== 0) brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain });
+      if (gain === 0) return;
+      // A missing fund sale is equity only if every fund sold there over the P&L's dates was. A loss stays equity: it
+      // meets the same gains whatever the fund was, so typing it `check` would only free a long-term loss to meet slab.
+      const funds = eq ? [] : mine.filter((r) => !isEq(r.isin) && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r)));
+      const unknown = !eq && gain > 0 && !(funds.length && funds.every((r) => r.taxType === 'equity'));
+      brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
     });
   }
   const adjRealised: Realised[] = brokerAdjustments.map((a) => ({
     memberId: a.memberId, isin: `ADJ:${a.label}`, account: a.account, buyDate: rules.start, sellDate: rules.start,
-    qty: 0, proceeds: 0, cost: 0, gain: a.gain, term: a.term, taxType: 'equity',
+    qty: 0, proceeds: 0, cost: 0, gain: a.gain, term: a.term, taxType: a.fundTypeUnknown ? 'check' : 'equity',
   }));
   const booked = [...ledger.realised, ...adjRealised];
 

@@ -14,7 +14,7 @@ import { countsLongTerm, unitMismatches } from '../units';
 import { importHref, movesNotDone } from '../plan';
 import { cgSchedule, EXEMPT_NOTE, isSaleRow, SALE_SECTIONS } from '../../engine/cgSchedule';
 import { scheduleCsv, scheduleFileName } from '../csv';
-import { bookedDisplay, currentPnls, hasYearPnl, pnlCheckCopy, holdingsNoteLines, oversellLine, pnlCoverage, visibleOversells } from '../warnings';
+import { bookedDisplay, currentPnls, fundTypeNote, hasYearPnl, pnlCheckCopy, holdingsNoteLines, oversellLine, pnlCoverage, visibleOversells } from '../warnings';
 import { UnknownTerms } from './UnknownTerms';
 import { useExpandFrom } from '../expand';
 import { Figure } from '../Figure';
@@ -250,6 +250,7 @@ export function MemberScreen({ id }: { id: string }) {
             {!allOk && <p className="tiny muted">Differences usually mean older purchases are missing (import earlier tradebooks), a corporate action, or the same trades imported twice from different files.</p>}
             {copy.overlap && <p className="small" style={{ color: 'var(--time)' }}>{copy.overlap}</p>}
             {copy.adjusted && <p className="small" style={{ color: 'var(--time)' }}>{copy.adjusted}</p>}
+            {fam.brokerAdjustments.some((a) => a.memberId === id && a.account === b.account && a.fundTypeUnknown) && <p className="small" style={{ color: 'var(--time)' }}>{fundTypeNote(b.summary.broker, b.account)}</p>}
           </Section>
         );
       })}
