@@ -171,7 +171,7 @@ export function MemberScreen({ id }: { id: string }) {
           </div>
           <h2 id="room-h" style={{ fontFamily: 'var(--f-display)', fontSize: 34, lineHeight: 1.15, fontWeight: 700, letterSpacing: '-0.025em' }}>
             <Figure className="fig" value={freeShown} say={`${possessive(member.name)} free room ${view === 'plan' ? 'after the plan' : 'today'}: ${inr(freeShown)}`}>{inr(freeShown)}</Figure>{' '}
-            <span style={{ fontFamily: 'var(--f-body)', fontSize: 16, fontWeight: 500, letterSpacing: 0, color: 'var(--ink-2)' }}>free of {inr(year.room.limit)}</span>
+            <span style={{ fontFamily: 'var(--f-body)', fontSize: 16, fontWeight: 500, letterSpacing: 0, color: 'var(--ink-2)' }}>{year.room.incomeNeeded ? 'until the income is added' : `free of ${inr(year.room.limit)}`}</span>
           </h2>
           <RoomMeter used={year.room.used} planned={plannedSale.roomUsed + plannedShown} free={freeShown} bonus={bonusShown} large />
           <div className="legend">
@@ -181,8 +181,8 @@ export function MemberScreen({ id }: { id: string }) {
             {year.bonus.total > 0 && <span><i className="seg-bonus" />Bonus {inr(bonusShown)}</span>}
           </div>
           <p className="small muted">
-            {incomeTotal(member) == null
-              ? <>Enter {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} other income on the <a href="#family">Family</a> page. If it is below the basic exemption, part of it adds bonus room.</>
+            {year.room.incomeNeeded
+              ? <>Enter {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} other income{incomeTotal(member) == null ? '' : ' as amounts'} on the <a href="#family">Family</a> page to see the harvest room. Near ₹12 L or ₹50 L of income a harvest can cost tax, so none is suggested until then.</>
               : year.bonus.total > 0
                 ? `${possessive(member.name)} other income is below the ${inr(year.bonus.total + (incomeTotal(member) ?? 0))} basic exemption, so ${inr(year.bonus.total)} more of gains can be tax-free this year.`
                 : 'No bonus room: other income is above the basic exemption.'}

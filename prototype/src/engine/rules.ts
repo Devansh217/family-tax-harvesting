@@ -224,6 +224,20 @@ export function slabRate(member: Member, r: TaxRules): number | null {
   return income == null ? null : bandFor(income, member, r).rate;
 }
 
+/**
+ * Income too vague to size harvest room by (#193, founder 6 Dec 2026): not entered, or the open top slab answer, which
+ * doesn't say how near the ₹50 L surcharge line it is. A closed slab is read at its upper end, so it stays safe.
+ */
+export function incomeTooVagueForRoom(m: Member, r: TaxRules): boolean {
+  if (m.income == null) return true;
+  const band = m.income.find((s) => s.from === 'band');
+  if (!band) return false;
+  // Saved before #137, a regime change kept the other regime's label, so a top label of either regime counts. A closed
+  // label from another regime or age is read at its upper end, which stays safe.
+  const tops = (['new', 'old'] as const).map((regime) => incomeBands({ ...m, regime }, r).at(-1)!.label);
+  return !band.band || tops.includes(band.band);
+}
+
 /** The band an income lands in: the first whose top end holds it, else the open top band. Never "No other income". */
 export function bandFor(income: Paise, member: Pick<Member, 'regime' | 'age'>, r: TaxRules): IncomeBand {
   const bands = incomeBands(member, r).slice(1);

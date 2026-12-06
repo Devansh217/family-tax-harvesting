@@ -32,7 +32,7 @@ describe('the income choice (#137)', () => {
 
   it('says in one line what each answer means', () => {
     expect(incomeChoiceLine('band', 'Asha')).toBe('Pick the slab Asha’s other income falls in. We read it at its top end, so tax-free room is never overstated.');
-    expect(incomeChoiceLine('unknown', 'Asha')).toMatch(/^Until you add it, we assume the top tax slab, so the figures may show more tax than Asha really pays\./);
+    expect(incomeChoiceLine('unknown', 'Asha')).toMatch(/^Until you add it, we assume the top tax slab, so the figures may show more tax than Asha really pays, and no harvest is suggested\./);
     expect(incomeChoiceLine('none', ' ')).toBe('They have no salary, pension, interest, rent or business income: only investments.');
     expect(incomeChoiceLine('sources', 'Asha')).toMatch(/^Add each income Asha gets in a year\./);
   });

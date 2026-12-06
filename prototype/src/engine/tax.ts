@@ -1,5 +1,5 @@
 import { ageOn, inRange } from './dates';
-import { basicExemption, normalIncomeOf, rebateEligible, slabTax, type TaxRules } from './rules';
+import { basicExemption, incomeTooVagueForRoom, normalIncomeOf, rebateEligible, slabTax, type TaxRules } from './rules';
 import type { ISODate, Member, Paise, Realised, Security, TaxType } from './types';
 
 export { normalIncomeOf };
@@ -17,7 +17,8 @@ export interface YearSummary {
   ltTaxable: Paise;
   /** Tax on capital gains booked so far, cess included, rounded to the rupee. */
   tax: Paise;
-  room: { limit: Paise; used: Paise; free: Paise };
+  /** `incomeNeeded`: income too vague to size room by (`incomeTooVagueForRoom`), so none is free and `limit` is what is used. */
+  room: { limit: Paise; used: Paise; free: Paise; incomeNeeded?: true };
   business: {
     /** Intraday profit (+) or loss (−) after set-off. */
     speculative: Paise;
@@ -274,6 +275,9 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
   const reallyFree = freeEquityLtRoom(member, withBiz, g, rules, asOf);
   const over = roomFree + bonusFree - reallyFree;
   if (over > 0) { const fromBonus = Math.min(bonusFree, over); bonusFree -= fromBonus; roomFree -= over - fromBonus; }
+  // A harvest near the ₹12 L or ₹50 L line costs tax, and this income can't say how near it is (#193).
+  const incomeNeeded = incomeTooVagueForRoom(member, rules);
+  if (incomeNeeded) { roomFree = 0; bonusFree = 0; }
 
   const stTaxable = Math.max(0, g.equitySt - Math.min(g.equitySt, full.basicGapUsed));
   const ltTaxable = Math.max(0, g.equityLt - full.exemptionUsed - Math.max(0, full.basicGapUsed - g.equitySt));
@@ -282,7 +286,7 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
     stGains, stLosses, ltGains, ltLosses,
     stNet: g.equitySt, ltNet: g.equityLt,
     exemptionUsed: full.exemptionUsed, stTaxable, ltTaxable, tax,
-    room: { limit: rules.ltcgExemption, used: full.exemptionUsed, free: roomFree },
+    room: incomeNeeded ? { limit: full.exemptionUsed, used: full.exemptionUsed, free: 0, incomeNeeded } : { limit: rules.ltcgExemption, used: full.exemptionUsed, free: roomFree },
     bonus: { total: bonusTotal, used: bonusTotal - bonusFree, free: bonusFree },
     lossCarriedForward: best.carryForward,
     business: {

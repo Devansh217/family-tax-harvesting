@@ -31,6 +31,22 @@ describe('harvest gain moves', () => {
     expect(m.saving).toBe(m.taxAvoided - m.costs);
   });
 
+  it('no harvest without a known income; a gift to a parent with room says why (#193)', () => {
+    const base = {
+      securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(2000) }],
+      txns: [buy('a', 'X', '2023-01-01', 500, 1000)], // ₹1,000 gain per share
+    };
+    const alone = computeFamily({ ...base, members: [person('a', 'self', { income: undefined })] }, ASOF, R);
+    expect(alone.moves).toHaveLength(0);
+    const topSlab = { kind: 'other' as const, amount: rs(24_00_000), from: 'band' as const, band: 'Above ₹24 L (30%)' };
+    expect(computeFamily({ ...base, members: [person('a', 'self', { income: [topSlab] })] }, ASOF, R).moves).toHaveLength(0);
+    // The parent's ₹1,25,000 room still takes a gift of 125 shares; the reason doesn't claim the giver's room is used up.
+    const withParent = computeFamily({ ...base, members: [person('a', 'self', { income: undefined }), person('p', 'parent')] }, ASOF, R);
+    const gift = withParent.moves.find((x) => x.kind === 'gift')!;
+    expect(gift).toMatchObject({ fromId: 'a', toId: 'p', qty: q(125), gain: rs(1_25_000) });
+    expect(gift.reasons).toContain("No room is worked out for a until the income is added; p has ₹1,25,000 unused");
+  });
+
   it('skips moves too small to beat their trading costs', () => {
     const fam = computeFamily({
       members: [person('a', 'self')],

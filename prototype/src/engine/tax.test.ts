@@ -234,6 +234,42 @@ describe('set-off', () => {
   });
 });
 
+// #193 (founder, 6 Dec 2026): income that doesn't say how near the ₹12 L or ₹50 L line it is gives no harvest room.
+describe('room needs a known income', () => {
+  const slab = (label: string, rupees: number): IncomeSource => ({ kind: 'other', amount: rs(rupees), from: 'band', band: label });
+
+  it('why: a ₹1.25 L harvest at ₹49 L income costs ₹26,000', () => {
+    // Slab tax ₹10,50,000. Harvest takes income to ₹50.25 L: 10% surcharge (₹1,05,000) relieved to the ₹25,000 over
+    // the line; plus 4% cess = ₹26,000. The exempt gain still counts towards the surcharge line.
+    expect(delta(person({ income: [interest(49_00_000)] }), { equityLt: rs(1_25_000) })).toBe(rs(26_000));
+  });
+
+  it('income not entered: no room, and the limit shows only what is used', () => {
+    const none = summariseYear(person({ income: undefined }), [], R);
+    expect(none.room).toEqual({ limit: 0, used: 0, free: 0, incomeNeeded: true });
+    expect(none.bonus.free).toBe(0);
+    const booked = summariseYear(person({ income: undefined }), [real({ gain: rs(50_000) })], R);
+    expect(booked.room).toEqual({ limit: rs(50_000), used: rs(50_000), free: 0, incomeNeeded: true });
+    expect(booked.tax).toBe(0);
+  });
+
+  it('the open top slab gives no room; a closed slab keeps it', () => {
+    const top = summariseYear(person({ income: [slab('Above ₹24 L (30%)', 24_00_000)] }), [], R);
+    expect(top.room).toMatchObject({ free: 0, incomeNeeded: true });
+    const oldTop = summariseYear(person({ regime: 'old', income: [slab('Above ₹10 L (30%)', 10_00_000)] }), [], R);
+    expect(oldTop.room).toMatchObject({ free: 0, incomeNeeded: true });
+    // A label kept from the other regime (saved before #137) is still the open top slab.
+    expect(summariseYear(person({ regime: 'old', income: [slab('Above ₹24 L (30%)', 24_00_000)] }), [], R).room).toMatchObject({ free: 0, incomeNeeded: true });
+    expect(summariseYear(person({ income: [slab('Above ₹10 L (30%)', 10_00_000)] }), [], R).room).toMatchObject({ free: 0, incomeNeeded: true });
+    // A closed slab saved at another age or regime is read at its upper end: still sized, not flagged.
+    expect(summariseYear(person({ regime: 'old', age: 61, income: [slab('₹2.5–5 L (5%)', 5_00_000)] }), [], R).room.incomeNeeded).toBeUndefined();
+    expect(summariseYear(person({ income: [slab('₹5–10 L (20%)', 10_00_000)] }), [], R).room.incomeNeeded).toBeUndefined();
+        // ₹20–24 L is read at ₹24 L: ₹25.25 L with the harvest, under both lines, so the full ₹1,25,000.
+    const closed = summariseYear(person({ income: [slab('₹20–24 L (25%)', 24_00_000)] }), [], R);
+    expect(closed.room).toEqual({ limit: rs(1_25_000), used: 0, free: rs(1_25_000) });
+  });
+});
+
 describe('unknown-term sales', () => {
   it('an unknown-term loss counts short-term', () => {
     // ₹20,000 booked short-term gain on Y; a guessed lot of X (cost ₹25,000) sold for ₹20,000: a ₹5,000 loss, buy date unknown.
