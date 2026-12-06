@@ -31,6 +31,20 @@ describe('harvest gain moves', () => {
     expect(m.saving).toBe(m.taxAvoided - m.costs);
   });
 
+  it('a slab answer is income after deductions: deductions are not taken off it again (#165)', () => {
+    // Made-up: old regime, age 40, answers "₹2.5–5 L (5%)" (read at ₹5 L) and claims ₹3 L of deductions. The slab is
+    // already after deductions, so normal income is ₹5 L: right at the old regime's ₹5 L rebate line. Any gain on top
+    // loses the ₹12,500 rebate (₹13,000 with cess), so there is no free room and no harvest. Taking the deductions off
+    // again read ₹2 L and suggested a ₹1,75,000 harvest (₹1.25 L exemption + ₹50,000 of basic exemption).
+    const fam = computeFamily({
+      members: [person('a', 'self', { regime: 'old', deductions: rs(3_00_000), income: [{ kind: 'other', amount: rs(5_00_000), from: 'band', band: '₹2.5–5 L (5%)' }] })],
+      securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(2000) }],
+      txns: [buy('a', 'X', '2023-01-01', 500, 1000)], // ₹1,000 gain per share
+    }, ASOF, R);
+    expect(fam.moves.some((x) => x.kind === 'harvest_gain')).toBe(false);
+    expect(fam.members[0]!.plan.room.free + fam.members[0]!.plan.bonus.free).toBe(0);
+  });
+
   it('no harvest without a known income; a gift to a parent with room says why (#193)', () => {
     const base = {
       securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(2000) }],
