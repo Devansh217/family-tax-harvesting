@@ -255,6 +255,12 @@ export function MemberScreen({ id }: { id: string }) {
         );
       })}
 
+      {fam.heldMembers.includes(id) && (
+        <div className="banner warn" role="note">
+          <span className="grow">No moves for {member.name} this year until a fund sold this year has its tax type checked: the tax and the tax-free room depend on what kind of fund it was. Until then, the tax shown is the highest it could be.</span>
+        </div>
+      )}
+
       {(notes.length > 0 || oversold.older.length > 0) && (
         <div className="banner" role="note" aria-label="About the imported files" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
           <p style={{ margin: 0 }}>{notes.length > 0

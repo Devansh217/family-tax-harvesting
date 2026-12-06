@@ -5,7 +5,7 @@ import { computeFamily, type FamilyState } from '../engine/family';
 import { FY_2026_27 as R } from '../engine/rules';
 import { QTY_SCALE, type LedgerWarning, type Member, type Realised, type Txn } from '../engine/types';
 import {
-  answeredSales, buyDateAnswer, bookedDisplay, hasYearPnl, currentPnls, fundTypeNote, pnlCheckCopy, unknownTermLine, holdingsNoteLines, monthRange, needsConfirm, oversellLine, pnlCoverage, unknownTermSales, visibleGapCount, visibleOversells,
+  answeredSales, buyDateAnswer, bookedDisplay, hasYearPnl, currentPnls, fundTypeNote, heldLine, pnlCheckCopy, unknownTermLine, holdingsNoteLines, monthRange, needsConfirm, oversellLine, pnlCoverage, unknownTermSales, visibleGapCount, visibleOversells,
 } from './warnings';
 
 const q = (n: number) => n * QTY_SCALE;
@@ -252,5 +252,12 @@ describe('#190 fund correction of unknown type', () => {
     expect(n).toMatch(/highest tax.*no moves.*full trade history/);
     expect(n).not.toContain("'");
     expect(fundTypeNote('Zerodha', '')).not.toContain('()');
+  });
+});
+
+describe('#190 held members on Home', () => {
+  it('names one or several', () => {
+    expect(heldLine(['Asha'])).toBe('Asha gets no moves until a fund sold this year has its tax type checked.');
+    expect(heldLine(['Asha', 'Ravi', 'Meera'])).toMatch(/^Asha, Ravi and Meera get no moves/);
   });
 });

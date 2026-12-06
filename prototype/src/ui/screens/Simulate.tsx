@@ -105,6 +105,9 @@ export function Simulate() {
                       {turns && ` ${units(turns.qty)} units turn long-term on ${dateLabel(turns.date)}.`}
                     </span>
                   )}
+                  {ok && fam.heldMembers.includes(v.member.id) && (
+                    <span className="tiny muted">A fund {v.member.name} sold this year still needs its tax type checked, so this tax is an estimate: the highest it could be in most cases.</span>
+                  )}
                   {ok && r.unknownTermGain > 0 && (
                     <span className="tiny muted">
                       {inr(r.unknownTermGain)} of the gain is from units with an unknown buy date: it uses room as long-term, and the tax shown is the higher of long-term and short-term.

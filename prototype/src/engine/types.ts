@@ -9,7 +9,7 @@ export const QTY_SCALE = 10_000;
  * How a holding's gains are taxed (Income-tax Act 2025): `equity` 20% short / 12.5% long above ₹1.25 L (s.196, s.198);
  * `slab` at the member's slab rate, e.g. debt and conservative hybrid funds (s.76); `other_lt` slab short-term and
  * 12.5% long-term with no exemption, e.g. gold, international and balanced hybrid funds; `interest` taxed yearly at
- * slab; `exempt` not taxed; `check` not yet known (taxed as slab and flagged).
+ * slab; `exempt` not taxed; `check` not yet known (shown in the slab line, taxed the highest way it could be, and its member gets no moves: `typeReadings`).
  */
 export type TaxType = 'equity' | 'slab' | 'other_lt' | 'interest' | 'exempt' | 'check';
 

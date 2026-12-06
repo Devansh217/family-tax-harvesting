@@ -7,7 +7,7 @@ import { setupGapText, setupGaps } from './memberFields';
 import { FirstRunNotice } from './About';
 import { SinceClose } from './SinceClose';
 import { isMarked } from '../../engine/family';
-import { visibleGapCount } from '../warnings';
+import { heldLine, visibleGapCount } from '../warnings';
 import { isBondLike } from '../../engine/isin';
 import { rememberOrigin } from '../expand';
 import { useOnboarding } from '../onboarding';
@@ -139,11 +139,12 @@ export function Home({ days }: { days: number }) {
         </div>
       )}
 
-      {(toCheck > 0 || unchecked > 0) && (
+      {(toCheck > 0 || unchecked > 0 || fam.heldMembers.length > 0) && (
         <div className="banner warn" role="status">
           <span className="grow">
             {toCheck > 0 && <>{toCheck} {toCheck === 1 ? 'fund needs' : 'funds need'} a tax type checked before they get moves. </>}
-            {unchecked > 0 && <>Includes gains on holdings still to check, counted at the highest tax they could mean for now. Members with these gains get no moves until they’re checked. </>}
+            {unchecked > 0 && <>Includes gains on holdings still to check, counted at the highest tax they could mean for now. </>}
+            {fam.heldMembers.length > 0 && <>{heldLine(fam.members.filter((v) => fam.heldMembers.includes(v.member.id)).map((v) => v.member.name))} </>}
             Open the member pages to check them.
           </span>
         </div>

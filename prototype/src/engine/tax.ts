@@ -188,13 +188,6 @@ const UNKNOWN_INCOME: Paise = 50 * L;
 export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
 
 /**
- * The year so far for one member: set-off, exemption, basic room, tax on gains and trading profit.
- * Trading income (s.43(5)-style rules): an intraday loss only offsets intraday profit and carries forward; an F&O loss
- * offsets intraday profit, then capital gains (short-term equity, slab, other, long-term equity), and carries forward.
- * Trading profit is taxed at slab rates and shrinks the basic exemption left for bonus room. When income was not
- * entered, no basic room is assumed and trading profit is taxed at 30% (today's meaning, kept).
- */
-/**
  * The ways a year can be read while some sales' fund type is still to check (#190): short-term ones as slab or equity,
  * long-term ones as slab, equity or other long-term. One reading when there are none. Each reading types every unknown
  * short-term sale alike and every unknown long-term sale alike; two long-term ones of different real types can still
@@ -208,6 +201,13 @@ export function typeReadings(rows: Realised[]): Realised[][] {
   return out;
 }
 
+/**
+ * The year so far for one member: set-off, exemption, basic room, tax on gains and trading profit.
+ * Trading income (s.43(5)-style rules): an intraday loss only offsets intraday profit and carries forward; an F&O loss
+ * offsets intraday profit, then capital gains (short-term equity, slab, other, long-term equity), and carries forward.
+ * Trading profit is taxed at slab rates and shrinks the basic exemption left for bonus room. When income was not
+ * entered, no basic room is assumed and trading profit is taxed at 30% (today's meaning, kept).
+ */
 export function summariseYear(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome = { speculative: 0, nonSpeculative: 0 }): YearSummary {
   const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
   const readings = typeReadings(mine).map((rows) => summariseReading(member, rows, rules, biz));
@@ -218,15 +218,25 @@ export function summariseYear(member: Member, realised: Realised[], rules: TaxRu
   const top = readings.reduce((a, r) => (r.tax > a.tax ? r : a));
   const least = readings.reduce((a, r) => (r.room.free + r.bonus.free < a.room.free + a.bonus.free ? r : a));
   const unchecked = mine.reduce((a, x) => a + (x.taxType === 'check' && x.gain >= 0 ? x.gain : 0), 0);
-  return { ...readings[0]!, tax: top.tax, exemptionUsed: least.exemptionUsed, room: least.room, bonus: least.bonus, unchecked };
+  // Carry-forward: the least of each kind, so no reading's later tax is understated.
+  const lossCarriedForward = { st: Math.min(...readings.map((r) => r.lossCarriedForward.st)), lt: Math.min(...readings.map((r) => r.lossCarriedForward.lt)) };
+  return { ...readings[0]!, tax: top.tax, exemptionUsed: least.exemptionUsed, room: least.room, bonus: least.bonus, lossCarriedForward, unchecked };
+}
+
+/** The largest change `f` gives over the type readings for adding `added` to `base` (each reading's own before and after). */
+export function worstOverReadings(base: Realised[], added: Realised[], f: (base: Realised[], added: Realised[]) => number): number {
+  return Math.max(...typeReadings([...base, ...added]).map((rows) => f(rows.slice(0, base.length), rows.slice(base.length))));
 }
 
 /** Tax that adding `added` to `base` creates: the largest increase over the type readings, never a difference of two maxima. */
 export function extraTaxOf(member: Member, base: Realised[], added: Realised[], rules: TaxRules, biz: BusinessIncome, taxOf = (rows: Realised[], add: Realised[]) => summariseYear(member, [...rows, ...add], rules, biz).tax): Paise {
-  return Math.max(...typeReadings([...base, ...added]).map((rows) => {
-    const b = rows.slice(0, base.length), a = rows.slice(base.length);
-    return taxOf(b, a) - summariseYear(member, b, rules, biz).tax;
-  }));
+  return worstOverReadings(base, added, (b, a) => taxOf(b, a) - summariseYear(member, b, rules, biz).tax);
+}
+
+/** Room (exemption and basic) that adding `added` uses: the largest over the type readings. */
+export function extraRoomOf(member: Member, base: Realised[], added: Realised[], rules: TaxRules, biz: BusinessIncome): Paise {
+  const used = (rows: Realised[]) => { const y = summariseYear(member, rows, rules, biz); return y.exemptionUsed + y.bonus.used; };
+  return worstOverReadings(base, added, (b, a) => used([...b, ...a]) - used(b));
 }
 
 function summariseReading(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome): YearSummary {
