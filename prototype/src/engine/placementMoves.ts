@@ -169,9 +169,11 @@ function afterSeason(fam: FamilyView) {
 
 function build(state: FamilyState, fam: FamilyView) {
   const { asOf, rules } = fam;
-  const members = fam.members.map((v) => v.member);
+  // A member with a sale of unknown fund type this year is left out, so no placement moves in or out (#190).
+  const live = fam.members.filter((v) => !fam.heldMembers.includes(v.member.id));
+  const members = live.map((v) => v.member);
   const starts: Record<string, ProjectionStart | null> = {};
-  for (const v of fam.members) {
+  for (const v of live) {
     const normal = normalIncomeOf(v.member, rules, asOf);
     if (normal == null) { starts[v.member.id] = null; continue; }
     // Room this season's moves used, cushion included (`roomAfterPlan` drops by each move's `used`).
@@ -191,7 +193,7 @@ function build(state: FamilyState, fam: FamilyView) {
       .map((m) => `${'fromId' in m ? m.fromId : m.memberId}|${m.isin}|${m.account}`),
     ...fam.plannedRealised.map((r) => `${r.memberId}|${r.isin}|${r.account ?? ''}`),
   ]);
-  for (const v of fam.members) {
+  for (const v of live) {
     for (const h of v.holdings) {
       const sec = fam.securities.get(h.isin);
       const taxClass = sec ? taxClassOf(sec) : null;

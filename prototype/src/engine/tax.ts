@@ -36,13 +36,13 @@ export interface YearSummary {
   lossCarriedForward: { st: Paise; lt: Paise };
   /** Gains by how they are taxed, after set-off. */
   buckets: GainBuckets;
-  /** Gains from funds whose tax type is not yet known, taxed as slab here. */
+  /** Gains from funds whose tax type is not yet known: shown in the slab line, taxed the highest way (`typeReadings`). */
   unchecked: Paise;
   /** The set-off order used (the lowest-tax one; whether the law lets the taxpayer choose is open, so it is shown). */
   setOffOrder: { st: StOrder; lt: LtOrder };
 }
 
-/** Gains after set-off, by how they are taxed. All ≥ 0. Slab holds short-term non-equity, debt, interest and check. */
+/** Gains after set-off, by how they are taxed. All ≥ 0. Slab holds short-term non-equity, debt, interest, and check in the slab reading. */
 export interface GainBuckets { equitySt: Paise; equityLt: Paise; otherLt: Paise; slab: Paise }
 export type StOrder = Array<keyof GainBuckets>;
 export type LtOrder = Array<'otherLt' | 'equityLt'>;
@@ -70,7 +70,7 @@ export function lotTaxType(sec: Pick<Security, 'taxType'>, buyDate: ISODate, r: 
 /** Months to become long-term, or null when the type is never long-term (slab-taxed whatever the holding). */
 export function longTermMonthsFor(t: TaxType, listed: boolean, r: TaxRules): number | null {
   // `check` (type not yet known) gets the equity holding period for sales, so their terms match the broker's Tax P&L
-  // (a mismatch books a broker adjustment as equity); its gains are still taxed as slab. Held lots use shownLongTermMonths.
+  // (a mismatch would book a broker adjustment); its gains are taxed the highest way (`typeReadings`). Held lots use shownLongTermMonths.
   if (t === 'equity' || t === 'check') return r.longTermMonths;
   if (t === 'other_lt') return listed ? r.longTermMonths : r.otherLongTermMonths;
   return null;
@@ -229,6 +229,20 @@ const UNKNOWN_INCOME: Paise = 1000 * L;
 export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
 
 /**
+ * The ways a year can be read while some sales' fund type is still to check (#190): short-term ones as slab or equity,
+ * long-term ones as slab, equity or other long-term. One reading when there are none. Each reading types every unknown
+ * short-term sale alike and every unknown long-term sale alike; two long-term ones of different real types can still
+ * fall outside them, which is one reason a member with any unknown sale gets no moves.
+ */
+export function typeReadings(rows: Realised[]): Realised[][] {
+  if (!rows.some((x) => x.taxType === 'check')) return [rows];
+  const out: Realised[][] = [];
+  for (const st of ['slab', 'equity'] as const) for (const lt of ['slab', 'equity', 'other_lt'] as const)
+    out.push(rows.map((x) => (x.taxType === 'check' ? { ...x, taxType: x.term === 'st' ? st : lt } : x)));
+  return out;
+}
+
+/**
  * The year so far for one member: set-off, exemption, basic room, tax on gains and trading profit.
  * Trading income (s.43(5)-style rules): an intraday loss only offsets intraday profit and carries forward; an F&O loss
  * offsets intraday profit, then capital gains (short-term equity, slab, other, long-term equity), and carries forward.
@@ -236,6 +250,37 @@ export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
  * entered, no basic room is assumed and trading profit is taxed at the top rate (30% plus the top surcharge).
  */
 export function summariseYear(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome = { speculative: 0, nonSpeculative: 0 }): YearSummary {
+  const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
+  const readings = typeReadings(mine).map((rows) => summariseReading(member, rows, rules, biz));
+  if (readings.length === 1) return readings[0]!;
+  // The year shows the highest tax and the least room of the readings. The rest (nets, set-off, carry-forward) is the
+  // slab reading's, where unknown sales sit in their own "check" lines. A move's extra tax is not the difference of two
+  // of these: work it out per reading (`extraTaxOf`).
+  const top = readings.reduce((a, r) => (r.tax > a.tax ? r : a));
+  const least = readings.reduce((a, r) => (r.room.free + r.bonus.free < a.room.free + a.bonus.free ? r : a));
+  const unchecked = mine.reduce((a, x) => a + (x.taxType === 'check' && x.gain >= 0 ? x.gain : 0), 0);
+  // Carry-forward: the least of each kind, so no reading's later tax is understated.
+  const lossCarriedForward = { st: Math.min(...readings.map((r) => r.lossCarriedForward.st)), lt: Math.min(...readings.map((r) => r.lossCarriedForward.lt)) };
+  return { ...readings[0]!, tax: top.tax, exemptionUsed: least.exemptionUsed, room: least.room, bonus: least.bonus, lossCarriedForward, unchecked };
+}
+
+/** The largest change `f` gives over the type readings for adding `added` to `base` (each reading's own before and after). */
+export function worstOverReadings(base: Realised[], added: Realised[], f: (base: Realised[], added: Realised[]) => number): number {
+  return Math.max(...typeReadings([...base, ...added]).map((rows) => f(rows.slice(0, base.length), rows.slice(base.length))));
+}
+
+/** Tax that adding `added` to `base` creates: the largest increase over the type readings, never a difference of two maxima. */
+export function extraTaxOf(member: Member, base: Realised[], added: Realised[], rules: TaxRules, biz: BusinessIncome, taxOf = (rows: Realised[], add: Realised[]) => summariseYear(member, [...rows, ...add], rules, biz).tax): Paise {
+  return worstOverReadings(base, added, (b, a) => taxOf(b, a) - summariseYear(member, b, rules, biz).tax);
+}
+
+/** Room (exemption and basic) that adding `added` uses: the largest over the type readings. */
+export function extraRoomOf(member: Member, base: Realised[], added: Realised[], rules: TaxRules, biz: BusinessIncome): Paise {
+  const used = (rows: Realised[]) => { const y = summariseYear(member, rows, rules, biz); return y.exemptionUsed + y.bonus.used; };
+  return worstOverReadings(base, added, (b, a) => used([...b, ...a]) - used(b));
+}
+
+function summariseReading(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome): YearSummary {
   const asOf = rules.end;
   const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
   let stGains = 0, stLosses = 0, ltGains = 0, ltLosses = 0;

@@ -5,7 +5,7 @@ import { computeFamily, type FamilyState } from '../engine/family';
 import { FY_2026_27 as R } from '../engine/rules';
 import { QTY_SCALE, type LedgerWarning, type Member, type Realised, type Txn } from '../engine/types';
 import {
-  answeredSales, buyDateAnswer, bookedDisplay, hasYearPnl, currentPnls, pnlCheckCopy, unknownTermLine, holdingsNoteLines, monthRange, needsConfirm, oversellLine, pnlCoverage, unknownTermSales, visibleGapCount, visibleOversells,
+  answeredSales, buyDateAnswer, bookedDisplay, hasYearPnl, currentPnls, fundTypeNote, heldLine, pnlCheckCopy, unknownTermLine, holdingsNoteLines, monthRange, needsConfirm, oversellLine, pnlCoverage, unknownTermSales, visibleGapCount, visibleOversells,
 } from './warnings';
 
 const q = (n: number) => n * QTY_SCALE;
@@ -242,5 +242,22 @@ describe('the member page check against a tax P&L', () => {
     expect(c.brokerColumn).toBe('Zerodha files combined');
     expect(c.overlap).toBe('These tax P&L files overlap, so the shared days are counted twice and room reads lower than it should. Import one tax P&L from 1 Apr to today: see the Plan.');
     expect(c.adjusted).toBe('Until the history is complete, booked gains, room and tax use Zerodha\u2019s figures for these lines. Moves still need the purchase dates.');
+  });
+});
+
+describe('#190 fund correction of unknown type', () => {
+  it('names the broker and account and says how to settle it', () => {
+    const n = fundTypeNote('Zerodha', 'Zerodha · AB1234');
+    expect(n).toContain('Zerodha\u2019s tax P&L (Zerodha · AB1234)');
+    expect(n).toMatch(/highest tax.*no moves.*full trade history/);
+    expect(n).not.toContain("'");
+    expect(fundTypeNote('Zerodha', '')).not.toContain('()');
+  });
+});
+
+describe('#190 held members on Home', () => {
+  it('names one or several', () => {
+    expect(heldLine(['Asha'])).toBe('Asha gets no moves until a fund sold this year has its tax type checked.');
+    expect(heldLine(['Asha', 'Ravi', 'Meera'])).toMatch(/^Asha, Ravi and Meera get no moves/);
   });
 });
