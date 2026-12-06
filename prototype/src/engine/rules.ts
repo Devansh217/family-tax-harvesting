@@ -198,7 +198,7 @@ export function incomeTotal(member: Pick<Member, 'income'>): Paise | null {
 /**
  * Income taxed at slab rates before capital gains, after the deductions the regime allows: the standard deduction
  * once on salary plus pension (s.19); rent less 30%; old regime only, the senior interest deduction (s.153, capped at
- * the interest) and the member's other deductions. Never below zero. Null when income was not entered.
+ * the interest) and the member's other deductions, except from a slab answer, which is already after them. Never below zero. Null when income was not entered.
  */
 export function normalIncomeOf(m: Member, r: TaxRules, asOf: ISODate): Paise | null {
   if (m.income == null) return null;
@@ -209,7 +209,8 @@ export function normalIncomeOf(m: Member, r: TaxRules, asOf: ISODate): Paise | n
   let total = wages + rent + interestIncome + sum(['business', 'other']);
   if (m.regime === 'old') {
     if (m.type !== 'huf' && ageOn(m, asOf) >= 60) total -= Math.min(interestIncome, r.seniorInterestDeduction);
-    total -= m.deductions ?? 0;
+    // A slab answer is the slab of income after deductions, so they are not taken off it again (#165, founder 6 Dec 2026).
+    if (!m.income.some((s) => s.from === 'band')) total -= m.deductions ?? 0;
   }
   return Math.max(0, total);
 }

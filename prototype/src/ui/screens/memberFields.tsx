@@ -182,7 +182,7 @@ export function incomeChoiceLine(choice: IncomeChoice, name: string): string {
   const n = name.trim();
   switch (choice) {
     case 'sources': return `Add each income ${n || 'they get'}${n ? ' gets' : ''} in a year. Salary and pension go in before the standard deduction, which the app takes off.`;
-    case 'band': return `Pick the slab ${n ? `${n}’s` : 'their'} other income falls in. We read it at its top end, so tax-free room is never overstated.`;
+    case 'band': return `Pick the slab ${n ? `${n}’s` : 'their'} other income falls in after deductions. We read it at its top end, so tax-free room is never overstated.`;
     case 'none': return `${n || 'They'} ${n ? 'has' : 'have'} no salary, pension, interest, rent or business income: only investments.`;
     case 'unknown': return `Until you add it, we assume the top tax slab, so the figures may show more tax than ${n || 'they'} really ${n ? 'pays' : 'pay'}, and no harvest is suggested. If there is none, choose “No income”.`;
   }
@@ -295,7 +295,7 @@ export function IncomeFields({ member: m, onChange }: Props) {
           <option value="new">New regime</option><option value="old">Old regime</option><option value="unsure">Not sure (we use new)</option>
         </select>
       </label>
-      {regimeChoice !== 'new' && (
+      {regimeChoice !== 'new' && mode !== 'band' && (
         <label className="field" htmlFor={`${f}-ded`}>Total deductions you claim (80C, health insurance, rent, NPS…), ₹ a year
           <MoneyInput id={`${f}-ded`} value={m.deductions ?? 0} onValue={(p) => onChange({ ...m, deductions: p || undefined })} />
         </label>

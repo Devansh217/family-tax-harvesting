@@ -425,7 +425,7 @@ for (const size of SIZES) {
         await expect(page.getByText(/^Until you add it, we assume the top tax slab/)).toBeVisible();
         // "Tax slab" assumes nothing until a slab is picked: the setup banner still names her.
         await choice.getByRole('button', { name: 'Tax slab' }).click();
-        await expect(page.getByText('Pick the slab Asha’s other income falls in.', { exact: false })).toBeVisible();
+        await expect(page.getByText('Pick the slab Asha’s other income falls in after deductions.', { exact: false })).toBeVisible();
         const slab = page.getByRole('combobox', { name: 'Tax slab' });
         await expect(slab).toHaveValue('');
         await page.getByRole('button', { name: 'Next' }).click();
@@ -439,6 +439,8 @@ for (const size of SIZES) {
         await regime.selectOption('old');
         await expect(slab).toHaveValue('Above ₹10 L (30%)');
         await expect(page.getByText('We moved the slab to the matching one in the old regime, Above ₹10 L (30%). Please check it.')).toBeVisible();
+        // A slab is already after deductions, so the old regime's deductions field is not asked for (#165).
+        await expect(page.getByLabel(/Total deductions you claim/)).toHaveCount(0);
         await regime.selectOption('new');
         await expect(slab).toHaveValue('Above ₹24 L (30%)');
         await slab.selectOption('₹20–24 L (25%)');
