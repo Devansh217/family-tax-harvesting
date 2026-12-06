@@ -290,7 +290,7 @@ export function planGaps(
       out.push({
         memberId: id, key: 'income_needed', href: '#family', action: 'Add income',
         text: v.member.income == null
-          ? `Add ${whose} income to see ${their} harvest room. Until then no harvest is suggested: near ₹12 L or ₹50 L of income, a harvest can cost tax.`
+          ? `Add ${whose} income to see ${their} harvest room. Until then no harvest or fund switch is suggested: near ₹12 L or ₹50 L of income, either can cost tax.`
           : `Add ${whose} income as amounts to see ${their} harvest room. The top tax slab doesn't say how near ₹50 L of income it is, where a harvest can cost tax.`,
       });
     }

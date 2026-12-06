@@ -629,6 +629,53 @@ describe('switch regular plans to direct', () => {
     expect(withTwin.reasons.join(' ')).toMatch(/Check the exit load in your fund statement before selling/);
   });
 
+  it('a paying switch is not shown for a top-slab member: its tax would be worked out at ₹24 L, missing the surcharge (#199)', () => {
+    // Made-up: a regular gilt fund (slab-taxed), 3,000 units bought at ₹100 in Jan 2024, now ₹200: ₹3,00,000 of gain.
+    // At ₹60 L of income the switch costs ₹3 L × 30% × 1.10 surcharge × 1.04 cess = ₹1,02,960 now. Read at the top
+    // slab's ₹24 L, the same sale shows ₹93,600 (no surcharge): too low. So the top-slab member gets no paying switch,
+    // and the plan asks for the income as amounts instead (plan.ts, #193).
+    const debt: Security = { isin: 'INFDEBT', name: 'Gilt Fund - Regular Plan - Growth', taxType: 'slab', listed: false, category: 'Debt Scheme - Gilt Fund', plan: 'regular', price: rs(200) };
+    const run = (income: Member['income']) => computeFamily({
+      members: [person('a', 'self', { income })], securities: [debt], txns: [buy('a', 'INFDEBT', '2024-01-01', 3000, 100)],
+    }, ASOF, R).moves.filter((m) => m.kind === 'switch_direct');
+    const known = run([{ kind: 'other', amount: rs(60_00_000), from: 'manual' }]);
+    expect(known).toHaveLength(1);
+    // ₹2,400 a year of fees doesn't pay for that tax, so the card says to wait for next year's room, quoting it.
+    expect(known[0]).toMatchObject({ when: 'next_year' });
+    expect(known[0]!.reasons.join(' ')).toMatch(/paying ₹1,02,960 of tax now/);
+    expect(run([{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }])).toEqual([]);
+    expect(run([{ kind: 'other', amount: rs(10_00_000), from: 'band', band: 'Above ₹10 L (30%)' }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
+  it('nor a switch that pays tax on a net loss (#199, guardrail review round 2)', () => {
+    // Made-up: a regular gilt fund at ₹108. 10,000 units bought Jan 2022 at ₹130 (long-term: −₹2,20,000) and 10,000 in
+    // Jan 2024 at ₹90 (slab-taxed: +₹1,80,000). Net −₹40,000, but the long-term loss can't offset the slab gain. At
+    // ₹60 L: ₹1,80,000 × 30% × 1.10 × 1.04 = ₹61,776. Read at ₹24 L it showed ₹56,160, missing the surcharge.
+    const debt: Security = { isin: 'INFDEBT', name: 'Gilt Fund - Regular Plan - Growth', taxType: 'slab', listed: false, category: 'Debt Scheme - Gilt Fund', plan: 'regular', price: rs(108) };
+    const run = (income: Member['income']) => computeFamily({
+      members: [person('a', 'self', { income })], securities: [debt],
+      txns: [buy('a', 'INFDEBT', '2022-01-01', 10_000, 130), buy('a', 'INFDEBT', '2024-01-01', 10_000, 90)],
+    }, ASOF, R).moves.filter((m) => m.kind === 'switch_direct');
+    const known = run([{ kind: 'other', amount: rs(60_00_000), from: 'manual' }]);
+    expect(known[0]!.reasons.join(' ')).toMatch(/paying ₹61,776 of tax now/);
+    expect(run([{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
+  it('nor a switch priced at ₹0 inside the exemption: at ₹49.5 L it still costs tax (#199, guardrail review)', () => {
+    // Made-up: a regular large-cap fund, 10,000 units at ₹100 in Jan 2024, now ₹108: ₹80,000 of long-term gain. Read
+    // at ₹24 L it is inside the ₹1.25 L exemption, so ₹0. At a real ₹49.5 L the gain crosses ₹50 L and adds ₹31,200
+    // of surcharge and cess: the engine with that income cuts the switch to ₹50,000 of gain.
+    const fund = fundsOf([{ isin: 'INFREG', name: 'Reg Fund - Regular Plan - Growth', plan: 'regular', option: 'growth', price: rs(108) }]);
+    const run = (income: Member['income']) => computeFamily({
+      members: [person('a', 'self', { income })], securities: fund, txns: [buy('a', 'INFREG', '2024-01-01', 10_000, 100)],
+    }, ASOF, R).moves.filter((m) => m.kind === 'switch_direct');
+    expect(run([{ kind: 'other', amount: rs(49_50_000), from: 'manual' }])[0]).toMatchObject({ when: 'now', gain: rs(50_000) });
+    expect(run([{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
   it('beyond the room: waits for long-term, replacing the generic wait move', () => {
     const securities = fundsOf([{ isin: 'INFREG', name: 'Reg Fund - Regular Plan - Growth', plan: 'regular', option: 'growth', price: rs(180) }]);
     const fam = computeFamily({ members: [person('a', 'self')], securities, txns: [buy('a', 'INFREG', '2025-12-01', 1000, 100)] }, ASOF, R);

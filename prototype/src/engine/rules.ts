@@ -220,6 +220,8 @@ export function normalIncomeOf(m: Member, r: TaxRules, asOf: ISODate): Paise | n
  * keeps the rate of the slab picked: deductions never take it below the person's own answer.
  */
 export function slabRate(member: Member, r: TaxRules): number | null {
+  // The open top slab is stored at its lower edge, which `bandFor` would read as the slab below (#166).
+  if (member.income != null && incomeTooVagueForRoom(member, r)) return incomeBands(member, r).at(-1)!.rate;
   const income = member.income?.some((s) => s.from === 'band') ? incomeTotal(member) : normalIncomeOf(member, r, r.end);
   return income == null ? null : bandFor(income, member, r).rate;
 }
