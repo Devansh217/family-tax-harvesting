@@ -44,7 +44,7 @@ describe('harvest gain moves', () => {
     const withParent = computeFamily({ ...base, members: [person('a', 'self', { income: undefined }), person('p', 'parent')] }, ASOF, R);
     const gift = withParent.moves.find((x) => x.kind === 'gift')!;
     expect(gift).toMatchObject({ fromId: 'a', toId: 'p', qty: q(125), gain: rs(1_25_000) });
-    expect(gift.reasons).toContain("a's own room is unknown until their income is added; p has ₹1,25,000 unused");
+    expect(gift.reasons).toContain("No room is worked out for a until the income is added; p has ₹1,25,000 unused");
   });
 
   it('skips moves too small to beat their trading costs', () => {

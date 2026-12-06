@@ -232,10 +232,10 @@ export function incomeTooVagueForRoom(m: Member, r: TaxRules): boolean {
   if (m.income == null) return true;
   const band = m.income.find((s) => s.from === 'band');
   if (!band) return false;
-  // Saved before #137, a regime change kept the other regime's label: a top label of either regime, or one not in
-  // this regime's list (read as its open top band, as `bandInRegime` does), counts as vague.
+  // Saved before #137, a regime change kept the other regime's label, so a top label of either regime counts. A closed
+  // label from another regime or age is read at its upper end, which stays safe.
   const tops = (['new', 'old'] as const).map((regime) => incomeBands({ ...m, regime }, r).at(-1)!.label);
-  return tops.includes(band.band ?? '') || !incomeBands(m, r).some((b) => b.label === band.band);
+  return !band.band || tops.includes(band.band);
 }
 
 /** The band an income lands in: the first whose top end holds it, else the open top band. Never "No other income". */

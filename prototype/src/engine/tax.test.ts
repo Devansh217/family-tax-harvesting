@@ -261,7 +261,10 @@ describe('room needs a known income', () => {
     // A label kept from the other regime (saved before #137) is still the open top slab.
     expect(summariseYear(person({ regime: 'old', income: [slab('Above ₹24 L (30%)', 24_00_000)] }), [], R).room).toMatchObject({ free: 0, incomeNeeded: true });
     expect(summariseYear(person({ income: [slab('Above ₹10 L (30%)', 10_00_000)] }), [], R).room).toMatchObject({ free: 0, incomeNeeded: true });
-    // ₹20–24 L is read at ₹24 L: ₹25.25 L with the harvest, under both lines, so the full ₹1,25,000.
+    // A closed slab saved at another age or regime is read at its upper end: still sized, not flagged.
+    expect(summariseYear(person({ regime: 'old', age: 61, income: [slab('₹2.5–5 L (5%)', 5_00_000)] }), [], R).room.incomeNeeded).toBeUndefined();
+    expect(summariseYear(person({ income: [slab('₹5–10 L (20%)', 10_00_000)] }), [], R).room.incomeNeeded).toBeUndefined();
+        // ₹20–24 L is read at ₹24 L: ₹25.25 L with the harvest, under both lines, so the full ₹1,25,000.
     const closed = summariseYear(person({ income: [slab('₹20–24 L (25%)', 24_00_000)] }), [], R);
     expect(closed.room).toEqual({ limit: rs(1_25_000), used: 0, free: rs(1_25_000) });
   });
