@@ -670,7 +670,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const taxAvoided = Math.round(r.gain * LT);
     if (!isDated && taxAvoided - costs < MIN_NET_SAVING) return;
     push({ kind: 'gift', fromId: giver.member.id, toId: rec.member.id, isin: h.isin, name: h.name, account: q.account, qty: r.qty, value, gain: r.gain, taxAvoided, costs, saving: taxAvoided - costs, ...approxOf(r),
-      reasons: [...approxWhy(r), `${giver.member.name} has no tax-free room left; ${rec.member.name} has ${rupees(rec.roomAfterPlan)} unused`, `A gift between these relatives is not taxed and is not added back to ${giver.member.name}'s income`, `It becomes ${rec.member.name}'s money for good`] });
+      reasons: [...approxWhy(r), giver.year.room.incomeNeeded
+        ? `${giver.member.name}'s own room is unknown ${giver.member.income == null ? 'until their income is added' : 'from the top tax slab'}; ${rec.member.name} has ${rupees(rec.roomAfterPlan)} unused`
+        : `${giver.member.name} has no tax-free room left; ${rec.member.name} has ${rupees(rec.roomAfterPlan)} unused`, `A gift between these relatives is not taxed and is not added back to ${giver.member.name}'s income`, `It becomes ${rec.member.name}'s money for good`] });
     usedQty.set(key, (usedQty.get(key) ?? 0) + r.qty);
     rec.roomAfterPlan -= r.used;
     bookLt(rec.member.id, h.isin, r.gain);

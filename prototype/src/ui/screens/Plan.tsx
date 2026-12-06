@@ -300,7 +300,7 @@ function UndatedSwitches({ list }: { list: UndatedSwitch[] }) {
 const GAP_TITLES: Record<PlanGap['key'], string> = {
   no_holdings: 'Nothing imported yet', shares_no_dates: 'Shares with no buy dates', funds_no_dates: 'Funds with no buy dates',
   funds_to_check: 'Funds that need a tax type', holdings_no_date: 'Holdings file to import again', buyback_pnl: 'Buybacks this year',
-  pnl_again: 'Tax P&L to import again', pnl_overlap: 'Tax P&L files overlap', old_data: 'Old data', old_room: 'Tax-free room may be smaller',
+  pnl_again: 'Tax P&L to import again', pnl_overlap: 'Tax P&L files overlap', old_data: 'Old data', old_room: 'Tax-free room may be smaller', income_needed: 'Income to add',
 };
 
 /** Why a gap can still be there after a file was imported for its member (`checkGaps`). */

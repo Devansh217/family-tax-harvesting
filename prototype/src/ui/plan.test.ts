@@ -288,6 +288,18 @@ describe('old-data marks (plan)', () => {
     expect(nameList(['Hari', 'Kabir', 'Meera'])).toBe('Hari, Kabir and Meera');
   });
 
+  it('planGaps asks for income a member with holdings needs for harvest room (#193)', () => {
+    const asha = (income: Member['income']): Member => ({ id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income });
+    const run = (income: Member['income']) => planGaps(computeFamily({ members: [asha(income)], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', estimated: false }] }, '2026-11-22', FY_2026_27), []);
+    expect(run(undefined).find((g) => g.key === 'income_needed')).toEqual({
+      memberId: 'a', key: 'income_needed', href: '#family', action: 'Add income',
+      text: "Add Asha's income to see their harvest room. Until then no harvest is suggested: near ₹12 L or ₹50 L of income, a harvest can cost tax.",
+    });
+    expect(run([{ kind: 'other', amount: 24_00_000_00, from: 'band', band: 'Above ₹24 L (30%)' }]).find((g) => g.key === 'income_needed')?.text)
+      .toBe("Add Asha's income as amounts to see their harvest room. The top tax slab doesn't say how near ₹50 L of income it is, where a harvest can cost tax.");
+    expect(run([]).map((g) => g.key)).not.toContain('income_needed');
+  });
+
   it('planGaps adds one old_room line per member, after their old_data lines', () => {
     const f = computeFamily({ members: [{ id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [] }], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', estimated: false }] }, '2026-11-22', FY_2026_27);
     const gaps = planGaps({ ...f, oldAccounts: [{ memberId: 'a', account: 'Zerodha', newest: '2026-03-31' }], oldRoom: [{ memberId: 'a', since: '2026-03-31' }] }, []);
