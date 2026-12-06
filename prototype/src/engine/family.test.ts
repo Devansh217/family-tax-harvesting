@@ -648,6 +648,19 @@ describe('switch regular plans to direct', () => {
     expect(run(undefined)).toEqual([]);
   });
 
+  it('nor a switch priced at ₹0 inside the exemption: at ₹49.5 L it still costs tax (#199, guardrail review)', () => {
+    // Made-up: a regular large-cap fund, 10,000 units at ₹100 in Jan 2024, now ₹108: ₹80,000 of long-term gain. Read
+    // at ₹24 L it is inside the ₹1.25 L exemption, so ₹0. At a real ₹49.5 L the gain crosses ₹50 L and adds ₹31,200
+    // of surcharge and cess: the engine with that income cuts the switch to ₹50,000 of gain.
+    const fund = fundsOf([{ isin: 'INFREG', name: 'Reg Fund - Regular Plan - Growth', plan: 'regular', option: 'growth', price: rs(108) }]);
+    const run = (income: Member['income']) => computeFamily({
+      members: [person('a', 'self', { income })], securities: fund, txns: [buy('a', 'INFREG', '2024-01-01', 10_000, 100)],
+    }, ASOF, R).moves.filter((m) => m.kind === 'switch_direct');
+    expect(run([{ kind: 'other', amount: rs(49_50_000), from: 'manual' }])[0]).toMatchObject({ when: 'now', gain: rs(50_000) });
+    expect(run([{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
   it('beyond the room: waits for long-term, replacing the generic wait move', () => {
     const securities = fundsOf([{ isin: 'INFREG', name: 'Reg Fund - Regular Plan - Growth', plan: 'regular', option: 'growth', price: rs(180) }]);
     const fam = computeFamily({ members: [person('a', 'self')], securities, txns: [buy('a', 'INFREG', '2025-12-01', 1000, 100)] }, ASOF, R);

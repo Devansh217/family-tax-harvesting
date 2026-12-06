@@ -293,7 +293,7 @@ describe('old-data marks (plan)', () => {
     const run = (income: Member['income']) => planGaps(computeFamily({ members: [asha(income)], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', estimated: false }] }, '2026-11-22', FY_2026_27), []);
     expect(run(undefined).find((g) => g.key === 'income_needed')).toEqual({
       memberId: 'a', key: 'income_needed', href: '#family', action: 'Add income',
-      text: "Add Asha's income to see their harvest room. Until then no harvest is suggested: near ₹12 L or ₹50 L of income, a harvest can cost tax.",
+      text: "Add Asha's income to see their harvest room. Until then no harvest or fund switch is suggested: near ₹12 L or ₹50 L of income, either can cost tax.",
     });
     expect(run([{ kind: 'other', amount: 24_00_000_00, from: 'band', band: 'Above ₹24 L (30%)' }]).find((g) => g.key === 'income_needed')?.text)
       .toBe("Add Asha's income as amounts to see their harvest room. The top tax slab doesn't say how near ₹50 L of income it is, where a harvest can cost tax.");
