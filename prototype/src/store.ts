@@ -7,7 +7,7 @@ import type { RecommendationRecord } from './engine/records';
 import { isHoldingsFileFund, isHoldingsFileRow, isTaxPnlSource, normAccount } from './engine/openingLots';
 import { accountKey, newestEvidence } from './engine/freshness';
 import { todayISO } from './engine/dates';
-import { FY_2026_27 } from './engine/rules';
+import { FY_2026_27, rulesFor } from './engine/rules';
 import type { ISODate, Member, Paise, Qty, Security, TaxType, TermAnswer, Txn } from './engine/types';
 import type { BrokerSummary, ParsedPrice, ParseResult } from './parsers';
 
@@ -86,6 +86,10 @@ function migrateMember(m: LegacyMember): Member {
   if (out.income === undefined && otherIncome != null) {
     out.income = [incomeBand ? { kind: 'other', amount: otherIncome, from: 'band', band: incomeBand } : { kind: 'other', amount: otherIncome, from: 'manual' }];
   }
+  // Figures saved before they carried a tax year were entered for FY 2026-27, the only year the app had (#182).
+  const year = (x?: { year?: unknown }) => (typeof x?.year === 'string' ? x.year : TICK_YEAR);
+  if (out.carriedLoss) out.carriedLoss = { ...out.carriedLoss, year: year(out.carriedLoss) };
+  if (out.business) out.business = { ...out.business, year: year(out.business) };
   return out;
 }
 
@@ -339,8 +343,14 @@ export function applyImport(state: AppState, memberId: string, fileName: string,
   if (r.brokerSummary) {
     const b = r.brokerSummary;
     s.brokerSummaries.push({ importId, memberId, account: opts.account ?? '', summary: b });
+    // The F&O figure belongs to the P&L's tax year; an older year's P&L never replaces a newer year's figure (#182).
+    const year = rulesFor(b.to ?? b.from ?? todayISO()).label;
     if (b.fno != null) {
-      s.members = s.members.map((m) => (m.id === memberId ? { ...m, business: { ...m.business, fno: b.fno ?? undefined, fnoTurnover: b.fnoTurnover ?? m.business?.fnoTurnover } } : m));
+      s.members = s.members.map((m) => {
+        if (m.id !== memberId || (m.business?.year && m.business.year > year)) return m;
+        const prev = m.business?.year === year ? m.business : undefined;
+        return { ...m, business: { ...prev, fno: b.fno ?? undefined, fnoTurnover: b.fnoTurnover ?? prev?.fnoTurnover, year } };
+      });
     }
   }
 

@@ -6,9 +6,12 @@ import type { TaxRules } from './rules';
 
 export { NSE_HOLIDAYS_2027 };
 
-/** The NSE holiday list for the calendar year a tax year ends in, or undefined when none is in the app yet (#182). */
-export const holidaysFor = (rules: Pick<TaxRules, 'end'>): { published: boolean; dates: ISODate[] } | undefined =>
-  rules.end.startsWith('2027') ? NSE_HOLIDAYS_2027 : undefined;
+/** The NSE holiday list for a calendar year, or undefined when none is in the app yet. */
+export const holidaysIn = (year: string): { published: boolean; dates: ISODate[] } | undefined =>
+  year === '2027' ? NSE_HOLIDAYS_2027 : undefined;
+
+/** The list for the calendar year a tax year ends in, for the last safe day (#182). A buy-back day uses its own year's. */
+export const holidaysFor = (rules: Pick<TaxRules, 'end'>) => holidaysIn(rules.end.slice(0, 4));
 
 /** Day of week from the ISO date alone (0 = Sunday), via UTC so no clock or time zone is involved. */
 function weekday(d: ISODate): number {

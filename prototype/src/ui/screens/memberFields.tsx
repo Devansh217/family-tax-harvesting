@@ -305,10 +305,11 @@ export function IncomeFields({ member: m, onChange }: Props) {
   );
 }
 
-/** Step 3: losses carried forward from last year's return. */
+/** Step 3: losses carried forward from last year's return into this tax year. Another year's figures start empty (#182). */
 export function LossFields({ member: m, onChange }: Props) {
   const f = `l-${m.id}`;
-  const cl = m.carriedLoss ?? { st: 0, lt: 0 };
+  const year = rulesFor(useApp().asOf).label;
+  const cl = m.carriedLoss && (!m.carriedLoss.year || m.carriedLoss.year === year) ? { ...m.carriedLoss, year } : { st: 0, lt: 0, year };
   return (
     <div className="form-grid">
       <label className="field" htmlFor={`${f}-st`}>Short-term loss carried forward (₹)

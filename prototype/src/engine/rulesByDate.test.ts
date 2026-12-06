@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeState } from '../store';
 import { computeFamily, type FamilyState } from './family';
 import { rulesFor } from './rules';
 import { holidaysFor, NSE_HOLIDAYS_2027 } from './season';
@@ -25,5 +26,31 @@ describe('#182 the rules follow the date', () => {
   it('the NSE holiday list is the one for the year the tax year ends in, and none is assumed for a year not published', () => {
     expect(holidaysFor(rulesFor('2026-12-06'))).toBe(NSE_HOLIDAYS_2027);
     expect(holidaysFor(rulesFor('2027-04-02'))).toBeUndefined();
+  });
+
+  // Reviewer's made-up case: on 2 Apr 2027, a 1 Apr 2027 sale gains ₹2,50,000 long-term; last year's carried loss or F&O loss must not offset it.
+  const yearOf = (m: Member) => {
+    const txns = [t('b', '2024-01-01', 'buy', 1000, 1_00_000), t('s', '2027-04-01', 'sell', 1000, 3_50_000)];
+    return computeFamily({ members: [m], securities: [share], txns, positions: [] } as unknown as FamilyState, '2027-04-02', rulesFor('2027-04-02'));
+  };
+  it.each([
+    ['a carried loss', { carriedLoss: { st: 0, lt: rs(3_00_000), year: 'FY 2026-27' } }],
+    ['an F&O loss', { business: { fno: -rs(5_00_000), year: 'FY 2026-27' } }],
+  ])('%s entered for FY 2026-27 is not used in FY 2027-28', (_, extra) => {
+    const f = yearOf({ ...me, ...extra }), v = f.members[0]!;
+    // (₹2,50,000 − ₹1,25,000) × 12.5% × 1.04 = ₹16,250, and no room or harvest from an old loss.
+    expect(v.year.tax).toBe(rs(16_250));
+    expect(v.year.room.free).toBe(0);
+    expect(f.moves).toEqual([]);
+  });
+
+  it('the same carried loss stamped FY 2027-28 is used', () => {
+    expect(yearOf({ ...me, carriedLoss: { st: 0, lt: rs(3_00_000), year: 'FY 2027-28' } }).members[0]!.year.tax).toBe(0);
+  });
+
+  it('a saved carried loss or trading figure without a year was entered for FY 2026-27', () => {
+    const s = normalizeState({ version: 1, members: [{ ...me, carriedLoss: { st: 1, lt: 2 }, business: { fno: 3, year: 7 } }] } as never)!;
+    expect(s.members[0]!.carriedLoss?.year).toBe('FY 2026-27');
+    expect(s.members[0]!.business?.year).toBe('FY 2026-27');
   });
 });

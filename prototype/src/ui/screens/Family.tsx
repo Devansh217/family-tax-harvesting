@@ -32,10 +32,13 @@ const signed = (p?: number) => (p == null ? '' : String(p / 100));
 
 function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m: Member) => void; onCancel: () => void }) {
   const { state, asOf } = useApp();
+  const year = rulesFor(asOf).label;
+  // Another year's trading figures are not shown as this year's: the fields start empty (#182).
+  const biz = initial.business?.year && initial.business.year !== year ? undefined : initial.business;
   const [m, setM] = useState(initial);
-  const [intraday, setIntraday] = useState(signed(initial.business?.intraday));
-  const [fno, setFno] = useState(signed(initial.business?.fno));
-  const [turnover, setTurnover] = useState(initial.business?.fnoTurnover == null ? '' : rupees(initial.business.fnoTurnover));
+  const [intraday, setIntraday] = useState(signed(biz?.intraday));
+  const [fno, setFno] = useState(signed(biz?.fno));
+  const [turnover, setTurnover] = useState(biz?.fnoTurnover == null ? '' : rupees(biz.fnoTurnover));
   const f = `mf-${initial.id}`;
   const manager = state.members.find((x) => x.relation === 'self');
   const others = state.members.some((x) => x.id === m.id) ? state.members : [...state.members, m];
@@ -47,7 +50,7 @@ function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m
         // Link problems are shown next to the fields; don't save until they are fixed.
         const linked = autoLink(others.map((x) => (x.id === m.id ? m : x)));
         if (linkProblems(linked.find((x) => x.id === m.id)!, linked).length) return;
-        const business = { intraday: toSignedPaise(intraday), fno: toSignedPaise(fno), fnoTurnover: toOptionalPaise(turnover) };
+        const business = { intraday: toSignedPaise(intraday), fno: toSignedPaise(fno), fnoTurnover: toOptionalPaise(turnover), year };
         onSave({ ...m, name: m.name.trim() || 'Member', business });
       }}
     >
@@ -65,7 +68,7 @@ function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m
           <label className="field" htmlFor={`${f}-fno`}>F&amp;O profit or loss (₹)<input id={`${f}-fno`} inputMode="text" placeholder="e.g. -25000 for a loss" value={fno} onChange={(e) => setFno(e.target.value)} /></label>
           <label className="field" htmlFor={`${f}-turn`}>F&amp;O turnover (₹)<input id={`${f}-turn`} inputMode="numeric" placeholder="From the tax P&L" value={turnover} onChange={(e) => setTurnover(e.target.value)} /></label>
         </div>
-        <p className="tiny muted" style={{ marginTop: 6 }}>Take these from the broker&rsquo;s tax P&amp;L for {rulesFor(asOf).label}. Use a minus sign for a loss.</p>
+        <p className="tiny muted" style={{ marginTop: 6 }}>Take these from the broker&rsquo;s tax P&amp;L for {year}. Use a minus sign for a loss.</p>
       </details>
       <div className="row"><button className="btn primary" type="submit">Save</button><button className="btn" type="button" onClick={onCancel}>Cancel</button></div>
     </form>
