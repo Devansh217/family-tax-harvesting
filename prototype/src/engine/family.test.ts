@@ -226,6 +226,83 @@ describe('wait and loss moves', () => {
     expect(l.saving).toBe(l.taxAvoided - l.costs);
   });
 
+  // #189: the saving comes from the one tax function, so a loss set against a slab-taxed gain is priced at the slab rate.
+  const goldFof = { isin: 'G', name: 'Example Gold Fund of Funds', taxType: 'slab' as const, listed: false, price: rs(130) };
+  const withSlabGain = (equityStGain: boolean) => computeFamily({
+    members: [person('a', 'self')], // new regime, ₹20 L other income
+    securities: [
+      { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+      goldFof,
+      { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(700) },
+    ],
+    txns: [
+      ...(equityStGain ? [buy('a', 'W', '2026-05-01', 1000, 50), { id: 'sw', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell' as const, qty: q(1000), amount: rs(1_00_000), source: 't' }] : []), // equity ST +₹50,000
+      buy('a', 'G', '2026-05-01', 1000, 100),
+      { id: 'sg', memberId: 'a', isin: 'G', date: '2026-08-01', side: 'sell' as const, qty: q(1000), amount: rs(1_30_000), source: 't' }, // slab +₹30,000
+      buy('a', 'L', '2026-05-14', 100, 1000), // held 6 months, ₹30,000 down
+    ],
+  }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+
+  it('a short-term loss saves at the slab rate when it can go against a slab-taxed gain (#189)', () => {
+    // ₹20,30,000 slab income sits in the 25% band. Setting the ₹30,000 loss against the gold FoF gain saves
+    // 30,000 × 25% × 1.04 = ₹7,800, more than 30,000 × 20% × 1.04 = ₹6,240 against the equity gain.
+    const l = withSlabGain(true);
+    expect(l).toMatchObject({ isin: 'L', loss: rs(30_000), qty: q(100), term: 'st', taxAvoided: rs(7_800) });
+    expect(l.saving).toBe(l.taxAvoided - l.costs);
+  });
+
+  it('a loss move is suggested when the only tax due is on a slab-taxed gain (#189)', () => {
+    const l = withSlabGain(false);
+    expect(l).toMatchObject({ isin: 'L', loss: rs(30_000), qty: q(100), taxAvoided: rs(7_800) });
+  });
+
+  it('no loss move claims a saving it only gets if another loss move is done first (#189)', () => {
+    // New regime, ₹11 L other income, ₹3 L short-term equity gain: 50,000 slab tax + 60,000 = ₹1,14,400 with cess.
+    // A alone (−₹1 L): 50,000 + 40,000, still over ₹12 L with no relief = ₹93,600, so ₹20,800 saved. A and B together
+    // bring income to ₹12 L, where the rebate wipes the slab tax: 20,000 × 1.04 = ₹20,800, so B on top of A would save
+    // ₹72,800. Done alone B saves only ₹20,800, so each card claims ₹20,800.
+    const sec = (isin: string, price: number) => ({ isin, name: isin, taxType: 'equity' as const, listed: true, price: rs(price) });
+    const l = computeFamily({
+      members: [person('a', 'self', { income: [{ kind: 'other', amount: rs(11_00_000), from: 'manual' }] })],
+      securities: [sec('W', 200), sec('A', 500), sec('B', 500)],
+      txns: [
+        buy('a', 'W', '2026-05-01', 3000, 100), { id: 'sw', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell', qty: q(3000), amount: rs(6_00_000), source: 't' },
+        buy('a', 'A', '2026-06-01', 200, 1000), buy('a', 'B', '2026-06-01', 200, 1000),
+      ],
+    }, ASOF, R).moves.filter((x) => x.kind === 'harvest_loss');
+    expect(l.map((m) => [m.isin, m.taxAvoided])).toEqual([['A', rs(20_800)], ['B', rs(20_800)]]);
+  });
+
+  it('with income not entered, a slab-taxed gain is not priced at the assumed top slab (#189)', () => {
+    // The gain could sit under the ₹12 L rebate, so a loss against it may save nothing.
+    const fam = computeFamily({
+      members: [person('a', 'self', { income: undefined })],
+      securities: [goldFof, { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(700) }],
+      txns: [
+        buy('a', 'G', '2026-05-01', 1000, 100),
+        { id: 'sg', memberId: 'a', isin: 'G', date: '2026-08-01', side: 'sell' as const, qty: q(1000), amount: rs(1_30_000), source: 't' },
+        buy('a', 'L', '2026-05-14', 100, 1000),
+      ],
+    }, ASOF, R);
+    expect(fam.moves.filter((x) => x.kind === 'harvest_loss')).toHaveLength(0);
+  });
+
+  it('with income not entered, a loss is priced without the surcharge the assumed income carries (#189)', () => {
+    // ₹50,000 short-term equity gain, a holding ₹30,000 down: 30,000 × 20% × 1.04 = ₹6,240, not × 1.15 = ₹7,176.
+    const l = computeFamily({
+      members: [person('a', 'self', { income: undefined })],
+      securities: [
+        { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+        { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(700) },
+      ],
+      txns: [
+        buy('a', 'W', '2026-05-01', 1000, 50), { id: 'sw', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell' as const, qty: q(1000), amount: rs(1_00_000), source: 't' },
+        buy('a', 'L', '2026-05-14', 100, 1000),
+      ],
+    }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    expect(l).toMatchObject({ loss: rs(30_000), taxAvoided: rs(6_240) });
+  });
+
   it('a loss on a close-ended or interval scheme costs only the sale and has no buy-back day (#80)', () => {
     const run = (loser: Partial<Security>, datedMoves: Array<{ moveId: string; date: string }> = []) => computeFamily({
       members: [person('a', 'self')],
@@ -1003,14 +1080,16 @@ describe('small loss moves count together against the cutoff (#147)', () => {
   const losses = (fam: ReturnType<typeof computeFamily>) => fam.moves.filter((m) => m.kind === 'harvest_loss') as Array<Extract<ReturnType<typeof computeFamily>['moves'][number], { kind: 'harvest_loss' }>>;
 
   it('keeps two losses that each fall under ₹1,000 net but clear it together', () => {
-    // ₹40,000 of short-term gain booked. A and B each book −₹4,200: 4,200 × 20% × 1.04 = ₹873.60 less tax, less a
-    // round trip on ₹5,800 (about ₹30), so about ₹845 net each: under the cutoff alone, about ₹1,690 together.
+    // ₹40,000 of short-term gain booked. A and B each book −₹4,200. Tax on the gain left, each rounded to the rupee:
+    // 40,000 × 20.8% = ₹8,320, 35,800 × 20.8% = ₹7,446, 31,600 × 20.8% = ₹6,573, so A saves ₹874 and B ₹873. Less a
+    // round trip on ₹5,800 (about ₹30), about ₹845 net each: under the cutoff alone, about ₹1,690 together.
     const l = losses(family(40_000, ['A', 'B']));
     expect(l.map((m) => m.isin)).toEqual(['A', 'B']);
-    for (const m of l) {
-      expect(m).toMatchObject({ loss: rs(4_200), qty: q(10), value: rs(5_800), term: 'st', taxAvoided: 873_60 });
+    for (const [i, m] of l.entries()) {
+      const saved = [rs(874), rs(873)][i]!;
+      expect(m).toMatchObject({ loss: rs(4_200), qty: q(10), value: rs(5_800), term: 'st', taxAvoided: saved });
       expect(m.costs).toBe(roundTripCost({ listed: true }, rs(5_800), R));
-      expect(m.saving).toBe(873_60 - m.costs);
+      expect(m.saving).toBe(saved - m.costs);
       expect(m.saving).toBeLessThan(rs(1_000));
     }
     expect(l.reduce((a, m) => a + m.saving, 0)).toBeGreaterThanOrEqual(rs(1_000));
@@ -1021,10 +1100,10 @@ describe('small loss moves count together against the cutoff (#147)', () => {
   });
 
   it('never offsets more gain than is booked: the second loss takes only what is left', () => {
-    // ₹6,000 booked. A offsets ₹4,200 (₹873.60 less tax). B has ₹1,800 left to offset: ceil(10 × 1,800 / 4,200) = 5 shares,
-    // ₹1,800 × 20.8% = ₹374.40 less tax. Together about ₹1,190 net after costs.
+    // ₹6,000 booked: ₹1,248 tax. A offsets ₹4,200, leaving 1,800 × 20.8% = ₹374.40, rounded ₹374, so A saves ₹874.
+    // B has ₹1,800 left to offset: ceil(10 × 1,800 / 4,200) = 5 shares, saving the last ₹374. Together about ₹1,190 net after costs.
     const l = losses(family(6_000, ['A', 'B']));
-    expect(l.map((m) => [m.isin, m.loss, m.qty, m.taxAvoided])).toEqual([['A', rs(4_200), q(10), 873_60], ['B', rs(1_800), q(5), 374_40]]);
+    expect(l.map((m) => [m.isin, m.loss, m.qty, m.taxAvoided])).toEqual([['A', rs(4_200), q(10), rs(874)], ['B', rs(1_800), q(5), rs(374)]]);
     expect(l.reduce((a, m) => a + m.loss, 0)).toBe(rs(6_000));
     expect(l.reduce((a, m) => a + m.saving, 0)).toBeGreaterThanOrEqual(rs(1_000));
   });
@@ -1049,7 +1128,9 @@ describe('small loss moves count together against the cutoff (#147)', () => {
 
   it('a loss that is dropped gives its share of the tax due back to the next one', () => {
     // ₹8,400 booked. C (₹99,000 held, so it comes first) would offset ₹1,000 but loses money and is dropped; its ₹1,000
-    // goes back, so A and B still offset ₹4,200 each. Without the give-back B would get only ₹3,200.
+    // goes back, so A and B still offset ₹4,200 each. Without the give-back B would get only ₹3,200. Tax rounded to the rupee:
+    // 8,400 × 20.8% = ₹1,747 (1,747.20), 4,200 × 20.8% = ₹874 (873.60), then nil: A saves ₹873. B saves ₹874 on top of
+    // A but ₹873 alone, and claims the lower.
     const fam = computeFamily({
       members: [person('a', 'self')],
       securities: [sec('W', 100), sec('A', 580), sec('B', 580), sec('C', 9_900)],
@@ -1058,7 +1139,7 @@ describe('small loss moves count together against the cutoff (#147)', () => {
         buy('a', 'C', '2026-06-01', 10, 10_000), buy('a', 'A', '2026-06-01', 10, 1000), buy('a', 'B', '2026-06-01', 10, 1000),
       ],
     }, ASOF, R);
-    expect(losses(fam).map((m) => [m.isin, m.loss, m.taxAvoided])).toEqual([['A', rs(4_200), 873_60], ['B', rs(4_200), 873_60]]);
+    expect(losses(fam).map((m) => [m.isin, m.loss, m.taxAvoided])).toEqual([['A', rs(4_200), rs(873)], ['B', rs(4_200), rs(873)]]);
   });
 
   it('a dated loss still counts toward the cutoff for the undated one', () => {
