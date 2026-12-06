@@ -298,6 +298,8 @@ describe('old-data marks (plan)', () => {
     expect(run([{ kind: 'other', amount: 24_00_000_00, from: 'band', band: 'Above ₹24 L (30%)' }]).find((g) => g.key === 'income_needed')?.text)
       .toBe("Add Asha's income as amounts to see their harvest room. The top tax slab doesn't say how near ₹50 L of income it is, where a harvest can cost tax.");
     expect(run([]).map((g) => g.key)).not.toContain('income_needed');
+    const you = computeFamily({ members: [{ ...asha(undefined), name: 'You' }], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', estimated: false }] }, '2026-11-22', FY_2026_27);
+    expect(planGaps(you, []).find((g) => g.key === 'income_needed')?.text).toMatch(/^Add your income to see your harvest room\./);
   });
 
   it('planGaps adds one old_room line per member, after their old_data lines', () => {

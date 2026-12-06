@@ -286,11 +286,12 @@ export function planGaps(
     }
     // Income too vague to size room by: no harvest until it is added (#193).
     if (v.year.room.incomeNeeded) {
+      const whose = possessive(name) === 'Your' ? 'your' : possessive(name), their = whose === 'your' ? 'your' : 'their';
       out.push({
         memberId: id, key: 'income_needed', href: '#family', action: 'Add income',
         text: v.member.income == null
-          ? `Add ${possessive(name)} income to see their harvest room. Until then no harvest is suggested: near ₹12 L or ₹50 L of income, a harvest can cost tax.`
-          : `Add ${possessive(name)} income as amounts to see their harvest room. The top tax slab doesn't say how near ₹50 L of income it is, where a harvest can cost tax.`,
+          ? `Add ${whose} income to see ${their} harvest room. Until then no harvest is suggested: near ₹12 L or ₹50 L of income, a harvest can cost tax.`
+          : `Add ${whose} income as amounts to see ${their} harvest room. The top tax slab doesn't say how near ₹50 L of income it is, where a harvest can cost tax.`,
       });
     }
     // Accounts whose newest data is old: their moves are marked and left out of the headline.
