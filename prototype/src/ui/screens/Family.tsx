@@ -50,7 +50,9 @@ function MemberForm({ initial, onSave, onCancel }: { initial: Member; onSave: (m
         // Link problems are shown next to the fields; don't save until they are fixed.
         const linked = autoLink(others.map((x) => (x.id === m.id ? m : x)));
         if (linkProblems(linked.find((x) => x.id === m.id)!, linked).length) return;
-        const business = { intraday: toSignedPaise(intraday), fno: toSignedPaise(fno), fnoTurnover: toOptionalPaise(turnover), year };
+        const entered = { intraday: toSignedPaise(intraday), fno: toSignedPaise(fno), fnoTurnover: toOptionalPaise(turnover) };
+        // Another year's figures stay as they were when nothing was entered for this year.
+        const business = !biz && Object.values(entered).every((v) => v == null) ? initial.business : { ...entered, year };
         onSave({ ...m, name: m.name.trim() || 'Member', business });
       }}
     >

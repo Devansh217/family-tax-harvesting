@@ -7,7 +7,7 @@ import type { RecommendationRecord } from './engine/records';
 import { isHoldingsFileFund, isHoldingsFileRow, isTaxPnlSource, normAccount } from './engine/openingLots';
 import { accountKey, newestEvidence } from './engine/freshness';
 import { todayISO } from './engine/dates';
-import { FY_2026_27, rulesFor } from './engine/rules';
+import { FY_2026_27 } from './engine/rules';
 import type { ISODate, Member, Paise, Qty, Security, TaxType, TermAnswer, Txn } from './engine/types';
 import type { BrokerSummary, ParsedPrice, ParseResult } from './parsers';
 
@@ -344,7 +344,9 @@ export function applyImport(state: AppState, memberId: string, fileName: string,
     const b = r.brokerSummary;
     s.brokerSummaries.push({ importId, memberId, account: opts.account ?? '', summary: b });
     // The F&O figure belongs to the P&L's tax year; an older year's P&L never replaces a newer year's figure (#182).
-    const year = rulesFor(b.to ?? b.from ?? todayISO()).label;
+    // From the P&L's own date, not rulesFor: that gives FY 2026-27 for any earlier date, so a FY 2025-26 P&L would count this year.
+    const d = b.to ?? b.from ?? todayISO(), y = +d.slice(0, 4) - (d.slice(5) < '04-01' ? 1 : 0);
+    const year = `FY ${y}-${String((y + 1) % 100).padStart(2, '0')}`;
     if (b.fno != null) {
       s.members = s.members.map((m) => {
         if (m.id !== memberId || (m.business?.year && m.business.year > year)) return m;

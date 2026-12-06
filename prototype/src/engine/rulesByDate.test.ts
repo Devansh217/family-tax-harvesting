@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeState } from '../store';
+import { applyImport, emptyState, normalizeState } from '../store';
 import { computeFamily, type FamilyState } from './family';
 import { rulesFor } from './rules';
 import { holidaysFor, NSE_HOLIDAYS_2027 } from './season';
@@ -52,5 +52,22 @@ describe('#182 the rules follow the date', () => {
     const s = normalizeState({ version: 1, members: [{ ...me, carriedLoss: { st: 1, lt: 2 }, business: { fno: 3, year: 7 } }] } as never)!;
     expect(s.members[0]!.carriedLoss?.year).toBe('FY 2026-27');
     expect(s.members[0]!.business?.year).toBe('FY 2026-27');
+  });
+
+  it('a carried loss with no year (an unmigrated copy, as the alerts function reads) is FY 2026-27 and not used in FY 2027-28', () => {
+    expect(yearOf({ ...me, carriedLoss: { st: 0, lt: rs(3_00_000) } }).members[0]!.year.tax).toBe(rs(16_250));
+  });
+
+  it("a FY 2025-26 Tax P&L's F&O figure is stamped FY 2025-26, so it never counts as this year's", () => {
+    const pnl = (from: string, to: string, fno: number) => ({ format: 'Zerodha Tax P&L', txns: [], prices: [], skipped: 0, warnings: [],
+      brokerSummary: { broker: 'Zerodha', from, to, intraday: null, equityShortTerm: 0, equityLongTerm: 0, mfShortTerm: null, mfLongTerm: null, fno: rs(fno), fnoTurnover: null } });
+    let s = { ...emptyState(), members: [me] };
+    s = applyImport(s, 'a', 'old-pnl', pnl('2025-04-01', '2026-03-31', -5_00_000));
+    expect(s.members[0]!.business).toMatchObject({ fno: -rs(5_00_000), year: 'FY 2025-26' });
+    s = applyImport(s, 'a', 'now-pnl', pnl('2026-04-01', '2026-11-30', -1_000));
+    expect(s.members[0]!.business).toMatchObject({ fno: -rs(1_000), year: 'FY 2026-27' });
+    // An older year's P&L imported after never replaces this year's figure.
+    s = applyImport(s, 'a', 'old-pnl-2', pnl('2025-04-01', '2026-03-31', -5_00_000));
+    expect(s.members[0]!.business).toMatchObject({ fno: -rs(1_000), year: 'FY 2026-27' });
   });
 });

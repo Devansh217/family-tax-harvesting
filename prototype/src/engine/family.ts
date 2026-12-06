@@ -480,7 +480,8 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
 
 export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules): FamilyView {
   // A carried loss or trading figure entered for another tax year is not this year's: left out, so it never makes room (#182).
-  const other = (x?: { year?: string }) => !!x?.year && x.year !== rules.label;
+  // One with no year was saved before years were kept, when FY 2026-27 was the only year (the alerts function reads unmigrated copies).
+  const other = (x?: { year?: string }) => !!x && (x.year ?? 'FY 2026-27') !== rules.label;
   state = { ...state, members: state.members.map((m) => (other(m.carriedLoss) || other(m.business)
     ? { ...m, carriedLoss: other(m.carriedLoss) ? undefined : m.carriedLoss, business: other(m.business) ? undefined : m.business } : m)) };
   const { txns: effective, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers);
