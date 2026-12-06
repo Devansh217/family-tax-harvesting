@@ -257,7 +257,7 @@ describe('#190 fund correction of unknown type', () => {
 
 describe('#190 held members on Home', () => {
   it('names one or several', () => {
-    expect(heldLine(['Asha'])).toBe('Asha gets no moves until a fund sold this year has its tax type checked.');
+    expect(heldLine(['Asha'])).toBe('Asha gets no moves until we know what kind of holding a sale this year was.');
     expect(heldLine(['Asha', 'Ravi', 'Meera'])).toMatch(/^Asha, Ravi and Meera get no moves/);
   });
 });

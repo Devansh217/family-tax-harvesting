@@ -354,6 +354,13 @@ describe('#196 a broker correction to share gains is equity only when every list
     expect(fam.members[0]!.year.room.free).toBe(rs(55_000));
   });
 
+  it('no listed sale in the history (a buyback beside a tradebook): stays equity, as before', () => {
+    const fam = family([], 50_000);
+    expect(fam.brokerAdjustments[0]).toMatchObject({ label: 'Shares, long-term', gain: rs(50_000) });
+    expect(fam.brokerAdjustments[0]!.fundTypeUnknown).toBeUndefined();
+    expect(fam.heldMembers).toEqual([]);
+  });
+
   it('a share correction that lowers gains stays equity', () => {
     const fam = family(niftySale, 5_000);
     expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(-15_000) });

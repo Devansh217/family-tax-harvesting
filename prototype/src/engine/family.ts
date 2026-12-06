@@ -556,9 +556,12 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       if (gain === 0) return;
       // A missing sale is equity only if every sale of its kind there over the P&L's dates was. A loss stays equity: it
       // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
-      // Shares lines hold listed sales (a gold or debt ETF too, #196); fund lines hold fund sales (#190).
+      // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
+      // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
+      // equity: a buyback beside a tradebook reaches the engine only as a correction, and no import would clear it.
       const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r)));
-      const unknown = gain > 0 && !(sold.length && sold.every((r) => r.taxType === 'equity'));
+      const notEquity = sold.some((r) => r.taxType !== 'equity');
+      const unknown = gain > 0 && (eq ? notEquity : !sold.length || notEquity);
       brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
     });
   }

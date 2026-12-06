@@ -207,7 +207,7 @@ export function bookedDisplay(year: Pick<YearSummary, 'stLosses' | 'ltLosses'>, 
 /** Home banner line for members with a sale of unknown fund type this year (#190). */
 export function heldLine(names: string[]): string {
   const who = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-  return `${who} ${names.length === 1 ? 'gets' : 'get'} no moves until a fund sold this year has its tax type checked.`;
+  return `${who} ${names.length === 1 ? 'gets' : 'get'} no moves until we know what kind of holding a sale this year was.`;
 }
 
 /** Under a "Check against" card when a correction's type is unknown (#190, #196): which account, and how to settle it. */

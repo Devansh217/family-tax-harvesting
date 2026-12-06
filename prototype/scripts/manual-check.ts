@@ -224,7 +224,8 @@ export async function runCheck(profile: Profile): Promise<CheckRun> {
   // it lowers gains; else of unknown type (#190), read every way in cgTax and freeRoom.
   const soldAllEquity = (m: string, acct: string, eq: boolean) => {
     const f = realised.filter((r) => r.m === m && r.acct === acct && inFY(r.sell) && isEq(r.isin) === eq);
-    return f.length > 0 && f.every((r) => r.type === 'equity');
+    // Shares lines: only a listed sale that is not equity makes it unknown (#196); fund lines need a known equity sale (#190).
+    return f.every((r) => r.type === 'equity') && (eq || f.length > 0);
   };
   // Broker totals win where history is incomplete: own correction per Tax P&L that covers this year.
   const adj: Row[] = [];
