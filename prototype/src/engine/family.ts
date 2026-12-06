@@ -554,7 +554,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const asOne = broker - mine.filter((r) => inCat(r) && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r))).reduce((x, r) => x + r.gain, 0);
       const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
       if (gain === 0) return;
-      // A missing sale is equity only if every sale of its kind there over the P&L's dates was. A loss stays equity: it
+      // Whether a missing sale is known to be equity (rules below). A loss stays equity: it
       // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
       // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
       // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
@@ -1011,7 +1011,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (!h || (p.kind === 'gift' && !views.some((v) => v.member.id === toId))) continue;
     const fromHuf = p.kind === 'gift' && views.find((v) => v.member.id === first)?.member.type === 'huf';
     const onHold = held.has(first!) || (!!toId && held.has(toId));
-    const base = { isin: p.isin, name: h.name, account: p.account, qty: 0, value: 0, taxAvoided: 0, costs: 0, saving: 0, reasons: [onHold ? 'On hold: a fund sale this year needs its tax type checked first'
+    const base = { isin: p.isin, name: h.name, account: p.account, qty: 0, value: 0, taxAvoided: 0, costs: 0, saving: 0, reasons: [onHold ? 'On hold until we know what kind of holding a sale this year was'
       : p.kind === 'harvest_loss' ? 'Nothing left to do for this move'
       : fromHuf ? 'Gifts from an HUF to a member are not suggested until a CA confirms they are allowed, so this move no longer applies'
       : isClosedScheme(secs.get(p.isin) ?? { name: h.name }) ? 'This is a close-ended or interval scheme: it cannot be bought back, so this move no longer applies'
