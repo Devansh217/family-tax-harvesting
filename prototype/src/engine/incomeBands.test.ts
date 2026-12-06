@@ -18,6 +18,14 @@ describe('the slab an income lands in (#137)', () => {
     expect(bandFor(rs(50_00_000), o, R).label).toBe('Above ₹10 L (30%)');
   });
 
+  it('slabRate reads the open top slab answer at 30%, not the slab below (#166)', () => {
+    expect(slabRate(m({ income: [{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }] }), R)).toBe(0.3);
+    expect(slabRate(m({ regime: 'old', income: [{ kind: 'other', amount: rs(10_00_000), from: 'band', band: 'Above ₹10 L (30%)' }] }), R)).toBe(0.3);
+    // The closed slab just below keeps its own rate.
+    expect(slabRate(m({ income: [{ kind: 'other', amount: rs(24_00_000), from: 'band', band: '₹20–24 L (25%)' }] }), R)).toBe(0.25);
+    expect(slabRate(m({ regime: 'old', income: [{ kind: 'other', amount: rs(10_00_000), from: 'band', band: '₹5–10 L (20%)' }] }), R)).toBe(0.2);
+  });
+
   it('slabRate reads income after deductions, as the tax engine does (#140)', () => {
     expect(slabRate(m({ income: [{ kind: 'other', amount: rs(10_00_000), from: 'manual' }] }), R)).toBe(0.1);
     expect(slabRate(m({ income: [{ kind: 'other', amount: rs(30_00_000), from: 'manual' }] }), R)).toBe(0.3);

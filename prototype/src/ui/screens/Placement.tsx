@@ -264,11 +264,15 @@ export function Placement() {
       {view.clubbedLeftOut.length > 0 && (
         <p className="small muted" style={{ maxWidth: '72ch' }}>{`Not suggested for ${nameList(view.clubbedLeftOut.map(nameOf))}: income on money given to them is still taxed as the giver's, or a parent's for a child under 18.`}</p>
       )}
-      {view.missingIncome.map((id) => (
-        <p key={id} className="small"><a href={`#member-${id}`}>{view.missingGiverIncome.includes(id)
-          ? `Add ${nameOf(id)}'s income to see what moving their money could save.`
-          : `Add ${nameOf(id)}'s income to see what moving money to them could save.`}</a></p>
-      ))}
+      {view.missingIncome.map((id) => {
+        // A top-slab answer was given but can't size the tax (#194): ask for amounts.
+        const how = state.members.find((m) => m.id === id)?.income == null ? 'income' : 'income as amounts';
+        return (
+          <p key={id} className="small"><a href={`#member-${id}`}>{view.missingGiverIncome.includes(id)
+            ? `Add ${nameOf(id)}'s ${how} to see what moving their money could save.`
+            : `Add ${nameOf(id)}'s ${how} to see what moving money to them could save.`}</a></p>
+        );
+      })}
     </section>
   );
 }

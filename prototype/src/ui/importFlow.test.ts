@@ -95,6 +95,14 @@ describe('direct vs regular from the ISIN (B4)', () => {
       expect(fam.totals.laterSaving).toBe(0);
     });
 
+    it('no card for a top-slab member: the tax both ways would be worked out at ₹24 L, missing the surcharge (#199)', () => {
+      const read = readHoldings([sheet]);
+      if (read.confidence !== 'high') throw new Error('holdings not read');
+      const top = { ...member, income: [{ kind: 'other' as const, amount: rs(24_00_000), from: 'band' as const, band: 'Above ₹24 L (30%)' }] };
+      const s = applyImport({ ...emptyState(), members: [top] }, 'a', 'holdings.xlsx', read.result, { openingDate: '2025-10-29' });
+      expect(computeFamily({ ...s, securities: withFunds(s.securities, funds, {}), funds: funds.funds }, '2026-11-29', R).undatedSwitches).toEqual([]);
+    });
+
     it('the tax both ways comes from the one tax function: a gain that crosses the ₹12 lakh line loses the rebate', () => {
       const read = readHoldings([sheet]);
       if (read.confidence !== 'high') throw new Error('holdings not read');

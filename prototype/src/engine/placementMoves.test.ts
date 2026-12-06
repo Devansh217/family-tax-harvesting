@@ -296,6 +296,19 @@ describe('placement moves', () => {
     expect(view.moves).toEqual([]);
   });
 
+  it('a top-slab member is left out like one without income, and asked for amounts (#194)', () => {
+    // "Above ₹24 L" doesn't say how near ₹50 L the income is, so the ten-year projection can't size their yearly room
+    // or tax. As a receiver or as a giver they get no placement and are asked for their income.
+    const top = (id: string, relation: Member['relation']) => person(id, relation, null, { income: [{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }] });
+    const asReceiver = run({ members: [earner(), top('p', 'parent')], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed()] }).view;
+    expect(asReceiver.moves).toEqual([]);
+    expect(asReceiver.missingIncome).toEqual(['p']);
+    const asGiver = run({ members: [top('e', 'self'), parent()], securities: [hybrid], txns: [], confirmedSips: [sipConfirmed()] });
+    expect(asGiver.view.moves).toEqual([]);
+    expect(asGiver.view.missingGiverIncome).toEqual(['e']);
+    expect(asGiver.problem.starts.e).toBeNull();
+  });
+
   it('a giver without income is asked for it, not told the money is already placed', () => {
     // The earner runs a confirmed SIP but has no income entered: their tax is unknown, so nothing is placed and the
     // section asks for their income. The parent has income, so is not asked.

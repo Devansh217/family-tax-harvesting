@@ -629,6 +629,25 @@ describe('switch regular plans to direct', () => {
     expect(withTwin.reasons.join(' ')).toMatch(/Check the exit load in your fund statement before selling/);
   });
 
+  it('a paying switch is not shown for a top-slab member: its tax would be worked out at ₹24 L, missing the surcharge (#199)', () => {
+    // Made-up: a regular gilt fund (slab-taxed), 3,000 units bought at ₹100 in Jan 2024, now ₹200: ₹3,00,000 of gain.
+    // At ₹60 L of income the switch costs ₹3 L × 30% × 1.10 surcharge × 1.04 cess = ₹1,02,960 now. Read at the top
+    // slab's ₹24 L, the same sale shows ₹93,600 (no surcharge): too low. So the top-slab member gets no paying switch,
+    // and the plan asks for the income as amounts instead (plan.ts, #193).
+    const debt: Security = { isin: 'INFDEBT', name: 'Gilt Fund - Regular Plan - Growth', taxType: 'slab', listed: false, category: 'Debt Scheme - Gilt Fund', plan: 'regular', price: rs(200) };
+    const run = (income: Member['income']) => computeFamily({
+      members: [person('a', 'self', { income })], securities: [debt], txns: [buy('a', 'INFDEBT', '2024-01-01', 3000, 100)],
+    }, ASOF, R).moves.filter((m) => m.kind === 'switch_direct');
+    const known = run([{ kind: 'other', amount: rs(60_00_000), from: 'manual' }]);
+    expect(known).toHaveLength(1);
+    // ₹2,400 a year of fees doesn't pay for that tax, so the card says to wait for next year's room, quoting it.
+    expect(known[0]).toMatchObject({ when: 'next_year' });
+    expect(known[0]!.reasons.join(' ')).toMatch(/paying ₹1,02,960 of tax now/);
+    expect(run([{ kind: 'other', amount: rs(24_00_000), from: 'band', band: 'Above ₹24 L (30%)' }])).toEqual([]);
+    expect(run([{ kind: 'other', amount: rs(10_00_000), from: 'band', band: 'Above ₹10 L (30%)' }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
   it('beyond the room: waits for long-term, replacing the generic wait move', () => {
     const securities = fundsOf([{ isin: 'INFREG', name: 'Reg Fund - Regular Plan - Growth', plan: 'regular', option: 'growth', price: rs(180) }]);
     const fam = computeFamily({ members: [person('a', 'self')], securities, txns: [buy('a', 'INFREG', '2025-12-01', 1000, 100)] }, ASOF, R);
