@@ -3,7 +3,7 @@ import { computeFamily } from './family';
 import { buildLedger, splitIntraday } from './ledger';
 import { APPROX_MARGIN, decidingFiles, effectiveTxns, effectiveTxnsWithNotes, normAccount, type HeldPosition } from './openingLots';
 import { FY_2026_27 as R } from './rules';
-import { QTY_SCALE, type Member, type Txn } from './types';
+import { QTY_SCALE, type Member, type TermAnswer, type Txn } from './types';
 
 const q = (n: number) => Math.round(n * QTY_SCALE);
 const rs = (n: number) => Math.round(n * 100);
@@ -634,5 +634,54 @@ describe('fill-in on every compute: cost never stacks', () => {
         expect([f.name, p.isin, cost <= p.cost!]).toEqual([f.name, p.isin, true]);
       }
     }
+  });
+});
+
+describe('shares bought before the tradebook, answered "yes, all before <date>" (#180)', () => {
+  const me: Member = { id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'other', amount: rs(20_00_000), from: 'manual' }] };
+  const sec = { isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(2000) };
+  // Tradebook starts 15 Jan 2026 with 10 units at ₹1,500. The holdings file of 31 Mar 2026 lists 160 units, none
+  // long-term yet, at ₹1,65,000: ₹15,000 for the tradebook's 10, so ₹1,50,000 (₹1,000 each) for the older 150.
+  const txns = [trade('buy', '2026-01-15', 10, 1500)];
+  const file = (asOf: string) => [pos(160, 0, undefined, { cost: rs(1_65_000), asOf })];
+  const ASKED = '2025-11-22'; // today (22 Nov 2026) less 12 months
+  const yes = { memberId: 'a', account: 'Zerodha', isin: 'X', sellDate: ASOF, buyDate: ASKED, held: true as const };
+  const family = (positions: HeldPosition[], termAnswers = [yes]) =>
+    computeFamily({ members: [me], securities: [sec], txns, positions, termAnswers }, ASOF, R);
+
+  it('without an answer the older units are guessed and get no move', () => {
+    const fam = family(file('2026-03-31'), []);
+    expect(fam.moves.filter((m) => m.kind === 'harvest_gain')).toEqual([]);
+    expect(fam.holdingsNotes.undatedShares).toMatchObject([{ memberId: 'a', isin: 'X', account: 'Zerodha', qty: q(150) }]);
+  });
+
+  it('a yes makes them long-term at the average cost, and the harvest keeps the 10% cushion', () => {
+    const fam = family(file('2026-03-31'));
+    const m = fam.moves.find((x) => x.kind === 'harvest_gain')!;
+    // ₹1,000 gain a unit counts ₹1,100 against the ₹1,25,000 room: 113 units (₹1,24,300), not 114 (₹1,25,400).
+    // Without the cushion it would be 125 units.
+    expect(m).toMatchObject({ qty: q(113), approx: true, answered: true });
+    expect(m.kind === 'harvest_gain' && m.gain).toBe(rs(1_13_000));
+    expect(m.reasons.join(' ')).toMatch(/your answer/);
+    expect(fam.totals.uncertainLots).toBe(0);
+    // Dated the day before the asked date: long-term today.
+    expect(fam.ledger.lots.get('a|X|Zerodha')![0]).toMatchObject({ date: '2025-11-21', qty: q(150), cost: rs(1_50_000), approx: true, answered: true });
+  });
+
+  it('is ignored when the holdings file says the units were still short-term on that date', () => {
+    // A file of today with no long-term units: the broker says none was bought before 22 Nov 2025.
+    const fam = family(file(ASOF));
+    expect(fam.moves.filter((m) => m.kind === 'harvest_gain')).toEqual([]);
+    expect(fam.ledger.lots.get('a|X|Zerodha')![0]).toMatchObject({ estimated: true });
+  });
+
+  it('a held answer never sets the term of a sale: the sale keeps its own answer, or stays term unknown', () => {
+    // 5 units sold today take the older units first. The yes fits, so the answered lot is in use.
+    const sold = [...txns, trade('sell', ASOF, 5, 2000)];
+    const run = (termAnswers: TermAnswer[]) => computeFamily({ members: [me], securities: [sec], txns: sold, positions: file('2026-03-31'), termAnswers }, ASOF, R);
+    expect(run([yes]).ledger.lots.get('a|X|Zerodha')![0]).toMatchObject({ answered: true });
+    const saleSaid = { memberId: 'a', account: 'Zerodha', isin: 'X', sellDate: ASOF, term: 'st' as const };
+    expect(run([yes, saleSaid]).ledger.realised).toMatchObject([{ qty: q(5), term: 'st' }]);
+    expect(run([yes]).ledger.realised).toMatchObject([{ qty: q(5), term: 'lt', termUnknown: true }]);
   });
 });

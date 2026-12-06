@@ -1,6 +1,7 @@
-import { countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
+import { computeFamily, countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyState, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
-import { APPROX_MARGIN, normAccount, isHoldingsFileRow } from '../engine/openingLots';
+import { APPROX_MARGIN, heldAnswerFits, normAccount, isHoldingsFileRow, type UndatedShare } from '../engine/openingLots';
+import { addDays, addMonths } from '../engine/dates';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
 import { isBondLike } from '../engine/isin';
 import { dateLabel, inr, possessive, twinName, units, unitWord } from './format';
@@ -147,6 +148,8 @@ export interface PlanGap {
   /** Where to fix it. */
   href: string;
   action: string;
+  /** The value left out, where the card shows it (funds with no buy dates). */
+  value?: Paise;
 }
 
 type HeldPositionLike = { memberId: string; isin?: string; qty?: number; source?: string; ltQty?: number; cost?: number; account?: string; asOf?: ISODate };
@@ -168,7 +171,7 @@ export function unexplainedValue(
 
 /** The gap for mutual funds with no buy dates, worth `funds`: the detailed CAS has every purchase. */
 export const fundsNoDatesGap = (memberId: string, name: string, funds: Paise): PlanGap => ({
-  memberId, key: 'funds_no_dates', href: importHref(memberId), action: 'Import',
+  memberId, key: 'funds_no_dates', href: importHref(memberId), action: 'Import', value: funds,
   text: `${name}: ${rupees(funds)} in mutual funds has no buy dates, so it gets no moves. Import their detailed CAS (free from MF Central, CAMS or KFintech): it has every purchase.`,
 });
 
@@ -299,6 +302,99 @@ export function planGaps(
     }
   }
   return out;
+}
+
+type ShareNotes = Pick<FamilyView, 'asOf' | 'holdingsNotes' | 'securities'>;
+const withNames = (fam: ShareNotes, list: UndatedShare[]) => list.map((u) => {
+  const sec = fam.securities.get(u.isin);
+  return { ...u, name: sec?.name ?? u.isin, value: Math.round(((sec?.price ?? 0) * u.qty) / QTY_SCALE) };
+});
+
+/**
+ * The date question for one member's shares bought before the tradebook (#180): "bought all of these before `asked`?",
+ * today less 12 months. Only shares a yes can count (`heldAnswerFits`) and not yet answered. `from`–`to` is the year
+ * before the first listed share's tradebook, the tradebook that would date them instead. Null when nothing to ask.
+ */
+export function shareQuestion(fam: ShareNotes, memberId: string) {
+  const asked = addMonths(fam.asOf, -12);
+  const shares = withNames(fam, fam.holdingsNotes.undatedShares.filter((u) => u.memberId === memberId && !u.answered && heldAnswerFits(u, asked)));
+  if (shares.length === 0) return null;
+  const { account, before } = shares[0]!;
+  return { asked, shares, value: shares.reduce((a, x) => a + x.value, 0), account, from: addMonths(addDays(before, 1), -12), to: before };
+}
+
+/** Shares whose date answer is in use, for "You said … Change answer". */
+export const heldAnswers = (fam: ShareNotes, memberId: string) =>
+  withNames(fam, fam.holdingsNotes.undatedShares.filter((u) => u.memberId === memberId && u.answered));
+
+/** Tax-free gain across every move, marked ones too: what a gap card can promise, or a cleared one report. */
+export const taxFreeTotal = (moves: Move[]): Paise => moves.reduce((a, m) => a + taxFreeGainOf(m), 0);
+
+/**
+ * The money a gap card can name (#180), always a ceiling (`upTo`): funds with no dates, their unsold equity-fund gain
+ * within the member's room left; a member with nothing imported, that room. Null for every other gap: they change how
+ * sure the plan is, not how much it holds. The share question's exact figure is `answerGain`.
+ */
+export function gapBenefit(fam: Pick<FamilyView, 'members'>, gap: Pick<PlanGap, 'memberId' | 'key'>): { amount: Paise; upTo: true } | null {
+  const v = fam.members.find((x) => x.member.id === gap.memberId);
+  if (!v) return null;
+  let amount = 0;
+  if (gap.key === 'no_holdings') amount = v.roomAfterPlan;
+  if (gap.key === 'funds_no_dates') {
+    const gain = v.holdings.filter((h) => h.isin.startsWith('INF') && h.taxType === 'equity')
+      .reduce((a, h) => a + h.lots.filter((l) => !l.certain).reduce((b, l) => b + Math.max(0, l.gain ?? 0), 0), 0);
+    amount = Math.min(gain, v.roomAfterPlan);
+  }
+  return amount > 0 ? { amount, upTo: true } : null;
+}
+
+/** The held answers a yes to `q` saves (`TermAnswer.held`), dated the day it is given. */
+export const yesAnswers = (memberId: string, q: NonNullable<ReturnType<typeof shareQuestion>>, today: ISODate) =>
+  q.shares.map((u) => ({ memberId, account: u.account, isin: u.isin, sellDate: today, buyDate: q.asked, held: true as const }));
+
+/**
+ * The tax-free gain a yes to the share question would add to the plan, worked out both ways from the same input so
+ * only the answer differs (room is shared, so a yes can also squeeze other moves; this is the net).
+ */
+export function answerGain(input: FamilyState, fam: Pick<FamilyView, 'asOf' | 'rules'>, memberId: string, q: NonNullable<ReturnType<typeof shareQuestion>>): Paise {
+  const run = (extra: FamilyState['termAnswers']) => taxFreeTotal(computeFamily({ ...input, termAnswers: [...(input.termAnswers ?? []), ...(extra ?? [])] }, fam.asOf, fam.rules).moves);
+  return Math.max(0, run(yesAnswers(memberId, q, fam.asOf)) - run([]));
+}
+
+/** What the Plan remembers about its gap cards for this visit and this family (`checkGaps`). */
+export const gapMemory = () => ({
+  family: '',
+  seen: new Map<string, { label: string; total: Paise; imports: number }>(),
+  /** Gaps cleared on the same render share one line, keyed by their keys joined with a space. */
+  cleared: new Map<string, { keys: string[]; label: string; gained: Paise }>(),
+});
+
+/**
+ * The check behind each card (#180). Gaps seen before and gone now are cleared, on one line, with the tax-free gain the
+ * plan gained since they were last seen. A gap still there after a file that could fix it was imported (`imports`, counted
+ * by the caller) is still missing. A gap that comes back (an answer taken back) takes its line off the cleared list.
+ * Another family (`family`) starts afresh. Mutates `memory`.
+ */
+export function checkGaps(
+  memory: ReturnType<typeof gapMemory>, family: string, gaps: Array<{ k: string; memberId: string; label: string; imports: number }>, total: Paise,
+): { cleared: Array<{ k: string; label: string; gained: Paise }>; stillMissing: string[] } {
+  if (memory.family !== family) { memory.family = family; memory.seen.clear(); memory.cleared.clear(); }
+  const now = new Set(gaps.map((g) => g.k));
+  const gone = [...memory.seen].filter(([k]) => !now.has(k));
+  if (gone.length) {
+    const keys = gone.map(([k]) => k);
+    memory.cleared.set(keys.join(' '), { keys, label: nameList(gone.map(([, s]) => s.label)), gained: Math.max(0, total - gone[0]![1].total) });
+    keys.forEach((k) => memory.seen.delete(k));
+  }
+  const stillMissing: string[] = [];
+  for (const g of gaps) {
+    for (const [ck, c] of memory.cleared) if (c.keys.includes(g.k)) memory.cleared.delete(ck);
+    const s = memory.seen.get(g.k);
+    if (!s) { memory.seen.set(g.k, { label: g.label, total, imports: g.imports }); continue; }
+    s.total = total;
+    if (g.imports > s.imports) stillMissing.push(g.k);
+  }
+  return { cleared: [...memory.cleared].map(([k, { label, gained }]) => ({ k, label, gained })), stillMissing };
 }
 
 /** Shown only when the room left spare is at least this much. */
