@@ -865,7 +865,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   // 3. Loss harvesting against tax already due this year, and 4. wait alerts. Known-data lots only.
   for (const v of views) {
     if (held.has(v.member.id)) continue;
-    let stDue = v.plan.stTaxable, ltDue = v.plan.ltTaxable;
+    // Loss rows of the moves kept so far: each loss move is priced on top of them, through the one tax function (#189).
+    const keptLossRows: Realised[] = [];
+    const lossSummary = (rows: Realised[]) => summaryWith(v, [...keptLossRows, ...rows]);
     const waits: Array<{ move: Extract<Move, { kind: 'wait' }>; front: Lot; sec: Security }> = [];
     const items = v.holdings
       .filter((h) => h.taxType === 'equity' && h.price != null)
@@ -880,27 +882,32 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const isDated = dated.has(idFor('harvest_loss', v.member.id, h.isin, account));
       // Units already used by a harvest, switch or gift are not sold again.
       const rest = remainingLots(lots, usedQty.get(lotKey(v.member.id, h.isin, account)) ?? 0);
-      if (stDue + ltDue > 0) {
-        const dueBefore = { st: stDue, lt: ltDue };
-        let qty = 0, saved = 0, lossTotal = 0, term: Term = 'st';
+      const before = lossSummary([]);
+      if (before.tax > 0) {
+        // The known loss lots at the front of the queue, sold first-in-first-out.
+        const front: Lot[] = [];
         for (const l of rest) {
-          if (!isCertain(l, sec, rules) || l.answered || isLocked(l, sec, asOf)) break;
-          const g = lotGain(l, l.qty, sec, rules);
-          if (g >= 0) break;
-          term = isLongTerm(l.date, asOf, rules.longTermMonths) ? 'lt' : 'st';
-          const loss = -g;
-          const offsetSt = term === 'st' ? Math.min(loss, stDue) : 0;
-          stDue -= offsetSt;
-          const offsetLt = Math.min(loss - offsetSt, ltDue);
-          ltDue -= offsetLt;
-          const used = offsetSt + offsetLt;
-          if (used === 0) break;
-          saved += offsetSt * ST + offsetLt * LT;
-          const take = used >= loss ? l.qty : Math.ceil((l.qty * used) / loss / unitStep(sec)) * unitStep(sec);
-          qty += Math.min(take, l.qty);
-          lossTotal += used;
-          if (used < loss) break;
+          if (!isCertain(l, sec, rules) || l.answered || isLocked(l, sec, asOf) || lotGain(l, l.qty, sec, rules) >= 0) break;
+          front.push(l);
         }
+        const maxQty = front.reduce((a, l) => a + l.qty, 0);
+        const rowsFor = (n: number) => previewSale(front, Math.min(n * unitStep(sec), maxQty), sec, saleDay, rules);
+        const steps = Math.ceil(maxQty / unitStep(sec));
+        // The fewest units that save all the tax these lots can save: tax never rises as the loss grows, so a binary search works.
+        const best = lossSummary(rowsFor(steps)).tax;
+        let lo = 0, hi = best < before.tax ? steps : 0;
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (lossSummary(rowsFor(mid)).tax === best) hi = mid; else lo = mid + 1;
+        }
+        const rows = lo ? rowsFor(lo) : [];
+        const after = lossSummary(rows);
+        const qty = rows.reduce((a, r) => a + r.qty, 0);
+        // The loss set against gains: what the sale books less what it adds to the loss carried forward.
+        const cf = (s: YearSummary) => s.lossCarriedForward.st + s.lossCarriedForward.lt;
+        const lossTotal = -rows.reduce((a, r) => a + r.gain, 0) - (cf(after) - cf(before));
+        const term: Term = rows.at(-1)?.term ?? 'st';
+        const saved = before.tax - after.tax;
         let kept = false;
         if (lossTotal >= MIN_GAIN || (isDated && qty > 0)) {
           const value = valueOf(sec, qty);
@@ -923,7 +930,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
               ] } });
           }
         }
-        if (!kept) { stDue = dueBefore.st; ltDue = dueBefore.lt; }
+        if (kept) keptLossRows.push(...rows);
       }
     }
     // Dated moves always show; the undated ones only when the member's loss moves clear the cutoff together. The group
