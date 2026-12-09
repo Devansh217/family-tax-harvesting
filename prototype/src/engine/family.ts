@@ -283,7 +283,7 @@ export interface FamilyView {
   oldRoom: Array<{ memberId: string; since: ISODate }>;
   /** Regular-plan funds with guessed buy dates: a switch to direct shown with the tax both ways, never a move (#82). */
   undatedSwitches: UndatedSwitch[];
-  /** Members with a sale of unknown fund type this year: no moves for them, in or out, until it is known (#190). */
+  /** Members with a sale of unknown fund type this year: only their own sell-and-buy-back, inside the least room, until it is known (#190). */
   heldMembers: string[];
   /** The saved positions that count (`countingPositions`): older holdings files of an account with a newer one left out. */
   positions: HeldPosition[];
