@@ -143,7 +143,7 @@ export const importMemberOf = (route: string) => (route.startsWith('import-') ? 
 
 export interface PlanGap {
   memberId: string;
-  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed';
+  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown';
   text: string;
   /** Where to fix it. */
   href: string;
@@ -186,7 +186,7 @@ export const sharesNoDatesGap = (memberId: string, name: string, shares: Paise):
  * buy dates get no moves; funds with an unknown tax type get none either.
  */
 export function planGaps(
-  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
+  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
   imports: ImportLike[] = [],
 ): PlanGap[] {
   const out: PlanGap[] = [];
@@ -282,6 +282,18 @@ export function planGaps(
       out.push({
         memberId: id, key: 'funds_to_check', href: `#member-${id}`, action: 'Pick',
         text: `${name}: ${check} ${check === 1 ? 'fund needs' : 'funds need'} a tax type before they get moves.`,
+      });
+    }
+    // A broker sale the history doesn't show, of unknown kind (#190, #196): only sell-and-buy-back until it is known.
+    // One card per account, naming the file that settles it.
+    const unknown = (fam.brokerAdjustments ?? []).filter((a) => a.memberId === id && a.fundTypeUnknown);
+    for (const account of [...new Set(unknown.map((a) => a.account))]) {
+      const mine = unknown.filter((a) => a.account === account);
+      const funds = mine.some((a) => /mutual fund/i.test(a.label));
+      const file = funds ? `the fund tradebook for ${account} (or the detailed CAS) covering this year's sales` : `${account}'s tradebooks going back to when the sold units were bought`;
+      out.push({
+        memberId: id, key: 'sale_type_unknown', href: importHref(id), action: 'Import',
+        text: `${name}: ${mine[0]!.broker}'s tax P&L has sales the trade history doesn't show, so we can't tell what kind of holding they were. Until then only sell-and-buy-back moves are suggested, sized as if those sales used the tax-free room. Import ${file}.`,
       });
     }
     // Income too vague to size room by: no harvest until it is added (#193).
@@ -517,6 +529,7 @@ const LEFT_BY_GAP: Partial<Record<PlanGap['key'], (whose: string) => string>> = 
   funds_no_dates: (w) => `Import ${w} detailed CAS.`,
   funds_to_check: (w) => `Pick a tax type for ${w} funds to check.`,
   income_needed: (w) => `Add ${w} income on the Family page.`,
+  sale_type_unknown: (w) => `Import ${w} full trade history.`,
 };
 
 /**

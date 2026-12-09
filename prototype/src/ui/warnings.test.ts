@@ -249,7 +249,7 @@ describe('#190 fund correction of unknown type', () => {
   it('names the broker and account and says how to settle it', () => {
     const n = fundTypeNote('Zerodha', 'Zerodha · AB1234');
     expect(n).toContain('Zerodha\u2019s tax P&L (Zerodha · AB1234)');
-    expect(n).toMatch(/highest tax.*no moves.*full trade history/);
+    expect(n).toMatch(/highest tax.*only sell-and-buy-back.*full trade history/);
     expect(n).not.toContain("'");
     expect(fundTypeNote('Zerodha', '')).not.toContain('()');
   });
@@ -257,7 +257,7 @@ describe('#190 fund correction of unknown type', () => {
 
 describe('#190 held members on Home', () => {
   it('names one or several', () => {
-    expect(heldLine(['Asha'])).toBe('Asha gets no moves until we know what kind of holding a sale this year was.');
-    expect(heldLine(['Asha', 'Ravi', 'Meera'])).toMatch(/^Asha, Ravi and Meera get no moves/);
+    expect(heldLine(['Asha'])).toBe('Asha gets only sell-and-buy-back moves until we know what kind of holding a sale this year was.');
+    expect(heldLine(['Asha', 'Ravi', 'Meera'])).toMatch(/^Asha, Ravi and Meera get only sell-and-buy-back moves/);
   });
 });
