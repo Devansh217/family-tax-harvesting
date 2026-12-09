@@ -7,7 +7,7 @@ import { PLACEMENT_YEARS, tenYearTax, type ProjectionStart, type Slice, type Tax
 import { nominalReturn } from './returns';
 import { doneThisSeason, moveId, type MoveDraft } from './records';
 import { canGift, clubbing, isRelative } from './relations';
-import { normalIncomeOf } from './rules';
+import { incomeTooVagueForRoom, normalIncomeOf } from './rules';
 import { activeSips, guessSips, type SipGuess } from './sips';
 import { QTY_SCALE, type ISODate, type Member, type Paise, type Qty, type Security } from './types';
 
@@ -175,7 +175,9 @@ function build(state: FamilyState, fam: FamilyView) {
   const starts: Record<string, ProjectionStart | null> = {};
   for (const v of live) {
     const normal = normalIncomeOf(v.member, rules, asOf);
-    if (normal == null) { starts[v.member.id] = null; continue; }
+    // The open top slab is left out too: it can't say how near ₹50 L the income is, so neither the yearly room nor the
+    // tax of keeping can be sized (#194, founder 6 Dec 2026). They are asked for amounts, like a missing income.
+    if (normal == null || incomeTooVagueForRoom(v.member, rules)) { starts[v.member.id] = null; continue; }
     // Room this season's moves used, cushion included (`roomAfterPlan` drops by each move's `used`).
     const used = Math.max(0, v.plan.room.free + v.plan.bonus.free - v.roomAfterPlan);
     starts[v.member.id] = { normal, year1: { ...v.plan.buckets, equityLt: v.plan.buckets.equityLt + used } };
