@@ -168,6 +168,8 @@ for (const size of SIZES) {
       });
 
       test('tick and untick a move on Plan', async ({ page }) => {
+        // The sample's dates are fixed: its HDFC Bank "Wait" move (the one that cuts this year's tax) ended on 7 Dec 2026.
+        await page.clock.setFixedTime(new Date('2026-11-14T10:00:00+05:30'));
         await open(page, 'plan');
         // Nothing ticked yet: the line says what the moves can cut, not that tax was cut (GUARDRAILS §1).
         const nowLine = page.getByTestId('now-total');
