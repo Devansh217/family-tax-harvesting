@@ -294,7 +294,7 @@ describe('#190 a broker correction to fund gains is equity only when every fund 
   });
 });
 
-describe('#190 a member with a gain of unknown fund type gets no moves until it is known', () => {
+describe('#190 a member with a gain of unknown fund type gets only their own harvests until it is known', () => {
   // Made-up: ₹20 L salary. A ₹2 L "Mutual funds, long-term" correction with no fund sales in the history, so its type
   // is unknown. The member also holds a share with a ₹50,000 long-term gain. B holds the same share and has no unknown.
   const rs = (n: number) => Math.round(n * 100);
@@ -306,13 +306,31 @@ describe('#190 a member with a gain of unknown fund type gets no moves until it 
   const family = (lt: number) => computeFamily({ members: [a, b], securities: [share], txns: [buy('a'), buy('b')], positions: [],
     brokerSummaries: [{ memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: null, mfLongTerm: rs(lt) } }] } as unknown as FamilyState, '2026-11-29', R);
 
-  it('no move for that member, in or out, even with room left; the other member keeps theirs', () => {
+  it('only a sell-and-buy-back for that member, inside the room the worst reading leaves; the other member keeps theirs', () => {
     const fam = family(50_000);
     expect(fam.members[0]!.year.room.free).toBe(rs(75_000));
     expect(fam.brokerAdjustments[0]).toMatchObject({ fundTypeUnknown: true });
     const involves = (id: string) => fam.moves.filter((m) => ('fromId' in m ? [m.fromId, m.toId] : [m.memberId]).includes(id));
-    expect(involves('a')).toEqual([]);
+    // ₹50,000 of gain fits in the ₹75,000 left if the unknown sale was an equity fund.
+    expect(involves('a').map((m) => [m.kind, m.kind === 'harvest_gain' && m.gain])).toEqual([['harvest_gain', rs(50_000)]]);
+    expect(involves('a')[0]!.reasons.join(' ')).toContain('whatever that sale was');
     expect(involves('b').length).toBeGreaterThan(0);
+  });
+
+  it('no move for that member when the worst reading leaves no room', () => {
+    const fam = family(2_00_000);
+    expect(fam.members[0]!.year.room.free).toBe(0);
+    expect(fam.moves.filter((m) => ('fromId' in m ? [m.fromId, m.toId] : [m.memberId]).includes('a'))).toEqual([]);
+  });
+
+  it('a harvest is never sized past the worst room, and adds no tax in any reading', () => {
+    const fam = family(1_00_000);
+    const mine = fam.moves.flatMap((m) => (m.kind === 'harvest_gain' && m.memberId === 'a' ? [m] : []));
+    expect(mine.reduce((x, m) => x + m.gain, 0)).toBeLessThanOrEqual(rs(25_000));
+    for (const m of mine) {
+      const r = simulateSale(fam, 'a', share.isin, m.qty, '2026-11-29', R);
+      expect(r.extraTax).toBe(0);
+    }
   });
 
   it('Simulate counts the extra tax of the worst reading: ₹50,000 at 12.5% + cess if the fund was equity', () => {

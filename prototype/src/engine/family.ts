@@ -113,7 +113,7 @@ export function pnlGroups<S extends SummaryRow>(summaries: S[]): Array<S & { gro
 /** One booked-gain correction per category where the broker's total and the engine's differ. */
 export interface BrokerAdjustment {
   memberId: string; account: string; broker: string; label: string; term: Term; gain: Paise;
-  /** A gain from an account whose sales of that kind (funds #190, listed #196) are not all known equity, or none: typed `check`, read every way, and the member gets no moves. */
+  /** A gain from an account whose sales of that kind (funds #190, listed #196) are not all known equity, or none: typed `check`, read every way, and the member gets only their own sell-and-buy-back moves. */
   fundTypeUnknown?: true;
 }
 
@@ -283,7 +283,7 @@ export interface FamilyView {
   oldRoom: Array<{ memberId: string; since: ISODate }>;
   /** Regular-plan funds with guessed buy dates: a switch to direct shown with the tax both ways, never a move (#82). */
   undatedSwitches: UndatedSwitch[];
-  /** Members with a sale of unknown fund type this year: no moves for them, in or out, until it is known (#190). */
+  /** Members with a sale of unknown fund type this year: only their own sell-and-buy-back, inside the least room, until it is known (#190). */
   heldMembers: string[];
   /** The saved positions that count (`countingPositions`): older holdings files of an account with a newer one left out. */
   positions: HeldPosition[];
@@ -499,8 +499,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const retired = retiredMoveIds(state.recommendations ?? []);
   for (const d of state.datedMoves ?? []) if (!retired.has(d.moveId)) dated.set(d.moveId, d.date);
   const made = new Set<string>();
-  // A member with a sale of unknown fund type this year gets no moves, in or out, until it is known (#190): a move's tax
-  // and room would depend on what that fund was. Each step skips them before sizing, so nothing is used up for them.
+  // A member with a sale of unknown fund type this year gets no moves, in or out, until it is known (#190), except their
+  // own sell-and-buy-back: sized inside the room left in the reading where the sale used the most (the year's room is
+  // already that least), and only when no reading taxes it. Every other step skips them, so nothing else is used up.
   const held = new Set<string>();
   const push = (m: MoveDraft) => {
     const id = moveId(m, rules);
@@ -718,8 +719,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
 
   // 1. Each member fills their own room from their own long-term lots, biggest gains first.
   for (const v of views) {
-    if (held.has(v.member.id)) continue;
-    let room = v.roomAfterPlan;
+    const onHold = held.has(v.member.id);
+    // On hold: exemption room only, never the bonus room below the basic exemption, which the readings can split.
+    const startRoom = onHold ? Math.min(v.roomAfterPlan, v.plan.room.free) : v.roomAfterPlan;
+    let room = startRoom;
     // Regular-plan lots inside the room switch to direct first: the same room also stops a fee.
     const switched = new Set<string>();
     type Q = { account: string; lots: Lot[] };
@@ -727,7 +730,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const trySwitch = (h: Holding, q: Q) => {
       const id = idFor('switch_direct', v.member.id, h.isin, q.account);
       const isDated = dated.has(id);
-      if (made.has(id) || (room < MIN_GAIN && !isDated)) return;
+      if (onHold || made.has(id) || (room < MIN_GAIN && !isDated)) return;
       const sec = secs.get(h.isin)!;
       const r = harvestableQty(q.lots, sec, asOf, rules, room, usedQty.get(takenKey(h.isin, q.account)) ?? 0);
       if (isDated ? r.qty === 0 : r.gain < MIN_GAIN) return;
@@ -753,8 +756,15 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const costs = roundTripCost(sec, value, rules);
       const taxAvoided = Math.round(r.gain * LT);
       if (!isDated && taxAvoided - costs < MIN_NET_SAVING) return;
+      if (onHold) {
+        // Checked in every reading of the unknown sale, at the cushioned gain: a move never creates tax.
+        const base = [...booked, ...plannedRealised.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? [])];
+        const row: Realised = { memberId: v.member.id, isin: h.isin, account: '', buyDate: rules.start, sellDate: saleDay, qty: 0, proceeds: 0, cost: 0, gain: r.used, term: 'lt', taxType: 'equity' };
+        if (extraTaxOf(v.member, base, [row], rules, v.business) > 0) return;
+      }
       push({ kind: 'harvest_gain', memberId: v.member.id, isin: h.isin, name: h.name, account: q.account, qty: r.qty, value, gain: r.gain, taxAvoided, costs, saving: taxAvoided - costs, ...approxOf(r),
-        reasons: [`Uses ${rupees(r.gain)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March`, `Selling and buying back the next day resets the cost, so ${rupees(taxAvoided)} less tax when sold later`, ...approxWhy(r)] });
+        reasons: [`Uses ${rupees(r.gain)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March`, `Selling and buying back the next day resets the cost, so ${rupees(taxAvoided)} less tax when sold later`, ...approxWhy(r),
+          ...(onHold ? [`Sized as if a sale this year of unknown kind used ${v.member.name}'s room, so it stays tax-free whatever that sale was`] : [])] });
       usedQty.set(takenKey(h.isin, q.account), (usedQty.get(takenKey(h.isin, q.account)) ?? 0) + r.qty);
       room -= r.used;
       bookLt(v.member.id, h.isin, r.gain);
@@ -783,7 +793,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     // Regular-plan units beyond the room: switch now (paying tax), wait, or next tax year.
     const slabNow = (slabRate(v.member, rules) ?? 0.3) * (1 + rules.cess);
     const vague = incomeTooVagueForRoom(v.member, rules);
-    for (const h of v.holdings) {
+    for (const h of onHold ? [] : v.holdings) {
       const sec = secs.get(h.isin)!;
       if (h.price == null || !isRegular(sec) || needSoon(v.member.id, h.isin) || (sec.taxType !== 'equity' && sec.taxType !== 'slab')) continue;
       for (const { account, lots } of queues(ledger, v.member.id, h.isin)) {
@@ -861,7 +871,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         }
       }
     }
-    v.roomAfterPlan = room;
+    v.roomAfterPlan = onHold ? v.roomAfterPlan - (startRoom - room) : room;
   }
 
   // 2. Gifts of listed shares from members with gains left over to members with room left over.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeFamily } from '../engine/family';
 import { FY_2026_27 } from '../engine/rules';
 import type { Member, Security, Txn } from '../engine/types';
-import type { Move } from '../engine/family';
+import type { FamilyState, Move } from '../engine/family';
 import { statusRecord } from '../engine/records';
 import { answerGain, checkGaps, gapBenefit, gapMemory, shareQuestion, heldAnswers } from './plan';
 import type { UndatedShare } from '../engine/openingLots';
@@ -300,6 +300,17 @@ describe('old-data marks (plan)', () => {
     expect(run([]).map((g) => g.key)).not.toContain('income_needed');
     const you = computeFamily({ members: [{ ...asha(undefined), name: 'You' }], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', estimated: false }] }, '2026-11-22', FY_2026_27);
     expect(planGaps(you, []).find((g) => g.key === 'income_needed')?.text).toMatch(/^Add your income to see your harvest room\./);
+  });
+
+  it('planGaps names a broker sale of unknown kind, one card per account, with the file that settles it (#190)', () => {
+    const asha: Member = { id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'salary', amount: 20_00_000_00, from: 'manual' }] };
+    const f = computeFamily({ members: [asha], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', account: 'Z', estimated: false }],
+      brokerSummaries: [{ memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: null, mfLongTerm: 50_000_00 } }] } as unknown as FamilyState, '2026-11-22', FY_2026_27);
+    const cards = planGaps(f, []).filter((g) => g.key === 'sale_type_unknown');
+    expect(cards).toEqual([{
+      memberId: 'a', key: 'sale_type_unknown', href: '#import-a', action: 'Import',
+      text: "Asha: Zerodha's tax P&L has sales the trade history doesn't show, so we can't tell what kind of holding they were. Until then only sell-and-buy-back moves are suggested, sized as if those sales used the tax-free room. Import the fund tradebook for Z (or the detailed CAS) covering this year's sales.",
+    }]);
   });
 
   it('planGaps adds one old_room line per member, after their old_data lines', () => {

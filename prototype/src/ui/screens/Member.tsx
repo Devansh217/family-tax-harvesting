@@ -257,7 +257,7 @@ export function MemberScreen({ id }: { id: string }) {
 
       {fam.heldMembers.includes(id) && (
         <div className="banner warn" role="note">
-          <span className="grow">No moves for {member.name} this year until we know what kind of holding a sale this year was: the tax and the tax-free room depend on it. Until then, the tax shown is the highest it could be.</span>
+          <span className="grow">Until we know what kind of holding a sale this year was, {member.name} gets only sell-and-buy-back moves, sized as if that sale used the tax-free room. The tax shown is the highest it could be.</span>
         </div>
       )}
 

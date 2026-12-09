@@ -232,7 +232,7 @@ export interface BusinessIncome { speculative: Paise; nonSpeculative: Paise }
  * The ways a year can be read while some sales' fund type is still to check (#190): short-term ones as slab or equity,
  * long-term ones as slab, equity or other long-term. One reading when there are none. Each reading types every unknown
  * short-term sale alike and every unknown long-term sale alike; two long-term ones of different real types can still
- * fall outside them, which is one reason a member with any unknown sale gets no moves.
+ * fall outside them, which is one reason a member with any unknown sale gets only exemption-room harvests (`computeFamily`).
  */
 export function typeReadings(rows: Realised[]): Realised[][] {
   if (!rows.some((x) => x.taxType === 'check')) return [rows];
