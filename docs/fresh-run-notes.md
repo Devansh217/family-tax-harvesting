@@ -1,6 +1,6 @@
 # Fresh-run notes (22 Nov 2026), anonymised
 
-The founder re-imported a real family from scratch on the live site; these are the findings. **Names, share names, unit counts and rupee figures are replaced.** Members are A (self, Zerodha shares and Coin funds), B (a parent, Zerodha shares) and C (a spouse, Angel One). Shares are S1, S2 and so on; funds are F1, F2 and so on. Figures are illustrative but keep the real order of magnitude. Where each point is handled: the findings table in `docs/NEXT-WORK.md`.
+The founder re-imported a real family from scratch on the live site; these are the findings. **Names, share names, unit counts and rupee figures are replaced.** Members are A (self, Zerodha shares and Coin funds), B (a parent, Zerodha shares) and C (a spouse, Angel One). Shares are S1, S2 and so on; funds are F1, F2 and so on. Amounts are shown as ₹X or in relative terms. Where each point is handled: the findings table in `docs/NEXT-WORK.md`.
 
 ## Points
 
@@ -42,7 +42,7 @@ The founder re-imported a real family from scratch on the live site; these are t
 
 11. **The broker correction showed as "Losses set off ₹X"** in B's Booked this year, plus a "Broker figure: −₹X" row. B had no such loss; it's the gap between the app's figure and the broker's.
 
-12. **IPO shares blamed on missing history.** "Sold 15 more units… Import older statements" appeared for shares allotted in an IPO three days before the sale; no older statement has them. A and B had the same for another IPO a year earlier. Where the Tax P&L covers the sale, drop the line. Otherwise say "possibly an IPO allotment or transfer in".
+12. **IPO shares blamed on missing history.** "Sold N more units… Import older statements" appeared for shares allotted in an IPO three days before the sale; no older statement has them. A and B had the same for another IPO a year earlier. Where the Tax P&L covers the sale, drop the line. Otherwise say "possibly an IPO allotment or transfer in".
 
 13. **Check: a long-term holding wasn't suggested for B** (a small lot with a modest gain), though B's room seemed to fit it even with the 10% cushion. Is it a minimum size, or the cushion counted differently?
 
