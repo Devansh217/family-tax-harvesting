@@ -318,6 +318,22 @@ describe('wait and loss moves', () => {
     expect(l).toMatchObject({ loss: rs(30_000), taxAvoided: rs(6_240) });
   });
 
+  it('with the open top slab, a loss is priced without the surcharge of the assumed income (#205)', () => {
+    // As for an income not entered: 30,000 × 20% × 1.04 = ₹6,240, not with the top surcharge.
+    const l = computeFamily({
+      members: [person('a', 'self', { income: [{ kind: 'other' as const, amount: rs(24_00_000), from: 'band' as const, band: 'Above ₹24 L (30%)' }] })],
+      securities: [
+        { isin: 'W', name: 'Winner', taxType: 'equity' as const, listed: true, price: rs(100) },
+        { isin: 'L', name: 'Loser', taxType: 'equity' as const, listed: true, price: rs(700) },
+      ],
+      txns: [
+        buy('a', 'W', '2026-05-01', 1000, 50), { id: 'sw', memberId: 'a', isin: 'W', date: '2026-08-01', side: 'sell' as const, qty: q(1000), amount: rs(1_00_000), source: 't' },
+        buy('a', 'L', '2026-05-14', 100, 1000),
+      ],
+    }, ASOF, R).moves.find((x) => x.kind === 'harvest_loss')!;
+    expect(l).toMatchObject({ loss: rs(30_000), taxAvoided: rs(6_240) });
+  });
+
   it('a loss on a close-ended or interval scheme costs only the sale and has no buy-back day (#80)', () => {
     const run = (loser: Partial<Security>, datedMoves: Array<{ moveId: string; date: string }> = []) => computeFamily({
       members: [person('a', 'self')],

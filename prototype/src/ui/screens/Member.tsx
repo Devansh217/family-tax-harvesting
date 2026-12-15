@@ -198,6 +198,10 @@ export function MemberScreen({ id }: { id: string }) {
             )}
             {booked.adjustments.map((line) => <div className="li" key={line}><span className="grow muted small">{line}</span></div>)}
             <div className="li"><span className="grow muted">Tax on gains so far, with cess</span><span className={`fig ${year.tax > 0 ? 'bad' : ''}`}>{inr(year.tax)}</span></div>
+            {year.room.incomeNeeded && year.tax > 0 && (
+              // Income not entered, or the open top slab: tax is worked out at the highest rate it can be (#205).
+              <div className="li"><span className="grow muted small">The most it can be: worked out at the top rate and surcharge until {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} income is added{member.income == null ? '' : ' as amounts'}.</span></div>
+            )}
             {(year.lossCarriedForward.st > 0 || year.lossCarriedForward.lt > 0) && (
               <div className="li"><span className="grow muted">Losses to carry forward</span><span className="fig">{inr(year.lossCarriedForward.st + year.lossCarriedForward.lt)}</span></div>
             )}
@@ -211,7 +215,7 @@ export function MemberScreen({ id }: { id: string }) {
             <div className="li"><span className="grow">Intraday {member.business?.intraday == null ? <span className="tiny muted">(from tradebooks)</span> : null}</span><span className={`fig ${v.business.speculative < 0 ? 'bad' : ''}`}>{inr(v.business.speculative)}</span></div>
             <div className="li"><span className="grow">Futures and options</span><span className={`fig ${v.business.nonSpeculative < 0 ? 'bad' : ''}`}>{inr(v.business.nonSpeculative)}</span></div>
             {year.business.setOffAgainstGains > 0 && <div className="li"><span className="grow muted">F&amp;O loss set off against capital gains</span><span className="fig good">{inr(year.business.setOffAgainstGains)}</span></div>}
-            {year.business.tax > 0 && <div className="li"><span className="grow muted">Tax on trading profit at your slab{year.business.assumedTopSlab ? ' (top rate assumed: income not entered)' : ''}</span><span className="fig bad">{inr(year.business.tax)}</span></div>}
+            {year.business.tax > 0 && <div className="li"><span className="grow muted">Tax on trading profit at your slab{year.business.assumedTopSlab ? (member.income == null ? ' (top rate assumed: income not entered)' : ' (top rate assumed: top slab answer)') : ''}</span><span className="fig bad">{inr(year.business.tax)}</span></div>}
             {(year.business.carryForward.speculative > 0 || year.business.carryForward.nonSpeculative > 0) && (
               <div className="li"><span className="grow muted">Carried forward: intraday loss {inr(year.business.carryForward.speculative)} (4 years), F&amp;O loss {inr(year.business.carryForward.nonSpeculative)} (8 years)</span></div>
             )}
