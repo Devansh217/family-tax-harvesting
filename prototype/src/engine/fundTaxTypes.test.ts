@@ -242,6 +242,14 @@ describe('the notice: funds whose type this build now knows', () => {
   it('lists funds typed by a name word or a curated entry, not ones typed by heading alone or still check', () => {
     expect(newlyKnownFunds(secs).map((x) => x.isin)).toEqual([gold, tataFof]);
   });
+  it('leaves out an equity index fund found by its index name, under the old heading too (#131)', () => {
+    // The notice says these funds were taxed at slab with no moves until now. Nifty, Sensex and BSE index funds have
+    // been equity by name since the first fund-type build, so naming them would tell every such family something false.
+    const taurus = 'INF000TAU001';
+    const old = withFunds([s(taurus)], { date: '2026-11-28', funds: { [taurus]: { c: OLD_INDEX, n: 'Taurus Nifty 50 Index Fund' } } }, {});
+    expect(old[0]!.taxType).toBe('equity');
+    expect(newlyKnownFunds(old)).toEqual([]);
+  });
   it('leaves out a fund the family picked itself', () => {
     expect(newlyKnownFunds(withFunds([s(gold), s(tataFof)], file, { [gold]: 'slab' })).map((x) => x.isin)).toEqual([tataFof]);
   });

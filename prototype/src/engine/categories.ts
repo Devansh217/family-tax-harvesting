@@ -23,7 +23,11 @@ export interface Classification {
 const c = (taxType: TaxType, listed: boolean, returnClass: ReturnClass | null): Classification => ({ taxType, listed, returnClass });
 const byName = (x: Classification): Classification => ({ ...x, byName: true });
 
-/** Index funds and ETFs that track Indian equity indices, by name; anything foreign, debt or commodity is excluded. */
+/**
+ * Index funds and ETFs that track Indian equity indices, by name; anything foreign, debt or commodity is excluded.
+ * A match does not set `byName` (#131): these funds have been equity by name since the first fund-type build, and the
+ * member-page notice says the funds it names were taxed at slab with no moves until now, which isn't true of them.
+ */
 const DOMESTIC_EQUITY = /nifty|sensex|bse/i;
 /**
  * Debt words (#130) guard "Nifty 50 Plus G Sec / T-Bill / AAA …" mixes, now that "us" no longer catches "Plus". Only
