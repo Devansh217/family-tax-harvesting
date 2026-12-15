@@ -11,7 +11,7 @@ import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type Recommendation
 import { canGift } from './relations';
 import type { ConfirmedSip } from './sips';
 import { buybackDate, holidaysIn } from './season';
-import { extraRoomOf, extraTaxOf, lotTaxType, normalIncomeOf, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
+import { compactRows, extraRoomOf, extraTaxOf, lotTaxType, normalIncomeOf, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
   QTY_SCALE, type ISODate, type Ledger, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
@@ -956,7 +956,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     // The open top slab is taxed like an income not entered (#205), but its slab gains are surely at 30%: only the
     // surcharge, which it may not reach, is left out of a loss's price.
     const lossRules: TaxRules = incomeKnown && !incomeTooVagueForRoom(v.member, rules) ? rules : { ...rules, surcharge: { ...rules.surcharge, bands: rules.surcharge.bands.map((b) => ({ ...b, rate: 0 })) } };
-    const lossSummary = (rows: Realised[], stacked = true) => summaryWith(v, stacked ? [...keptLossRows, ...rows] : rows, keep, lossRules);
+    // The member's booked, planned and move rows don't change in this step: summed once, so each of the many calls
+    // while sizing loss lots doesn't walk every sale again (#198). `compactRows` gives the same year.
+    const fixedRows = compactRows(v.member, [...booked, ...plannedRealised, ...(moveGains.get(v.member.id) ?? [])].filter(keep), lossRules);
+    const lossSummary = (rows: Realised[], stacked = true) =>
+      summariseYear(v.member, [...fixedRows, ...(stacked ? keptLossRows : []), ...rows].filter(keep), lossRules, v.business);
     let before: YearSummary | null = null, alone0: YearSummary | null = null;
     const waits: Array<{ move: Extract<Move, { kind: 'wait' }>; front: Lot; sec: Security }> = [];
     const items = v.holdings

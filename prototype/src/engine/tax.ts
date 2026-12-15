@@ -91,6 +91,13 @@ const bucketOf = (x: Pick<Realised, 'taxType' | 'term'>): keyof GainBuckets =>
  * rules. Long-term losses go first because they have fewer places to go. `exempt` sales are ignored.
  */
 export function setOff(realised: Realised[], carried: { st: Paise; lt: Paise }, order: { st: StOrder; lt: LtOrder }) {
+  return setOffTally(tally(realised), carried, order);
+}
+
+interface Tally { net: GainBuckets; stLoss: Paise; ltLoss: Paise; unchecked: Paise }
+
+/** Gains by bucket and losses by term: the part of the set-off that no order changes, so it is added up once (#198). */
+function tally(realised: Realised[]): Tally {
   const net: GainBuckets = { ...NONE };
   let stLoss = 0, ltLoss = 0, unchecked = 0;
   for (const x of realised) {
@@ -101,15 +108,20 @@ export function setOff(realised: Realised[], carried: { st: Paise; lt: Paise }, 
     } else if (bucketOf(x) === 'equityLt' || bucketOf(x) === 'otherLt') ltLoss -= x.gain;
     else stLoss -= x.gain;
   }
+  return { net, stLoss, ltLoss, unchecked };
+}
+
+function setOffTally(t: Tally, carried: { st: Paise; lt: Paise }, order: { st: StOrder; lt: LtOrder }) {
+  const net: GainBuckets = { ...t.net };
   const apply = (loss: Paise, buckets: Array<keyof GainBuckets>) => {
     for (const k of buckets) { const u = Math.min(loss, net[k]); net[k] -= u; loss -= u; }
     return loss;
   };
-  ltLoss = apply(ltLoss, order.lt);
-  stLoss = apply(stLoss, order.st);
+  const ltLoss = apply(t.ltLoss, order.lt);
+  const stLoss = apply(t.stLoss, order.st);
   const cfLt = apply(carried.lt, order.lt);
   const cfSt = apply(carried.st, order.st);
-  return { net, carryForward: { st: stLoss + cfSt, lt: ltLoss + cfLt }, unchecked };
+  return { net, carryForward: { st: stLoss + cfSt, lt: ltLoss + cfLt }, unchecked: t.unchecked };
 }
 
 function permutations<T>(xs: T[]): T[][] {
@@ -125,8 +137,9 @@ const LT_ORDERS: LtOrder[] = [DEFAULT_LT, ['equityLt', 'otherLt']];
 export function bestSetOff(realised: Realised[], carried: { st: Paise; lt: Paise }, m: Member, normal: Paise, r: TaxRules, asOf: ISODate) {
   let best: (ReturnType<typeof setOff> & { order: { st: StOrder; lt: LtOrder } }) | null = null;
   let bestTax = Infinity;
+  const sums = tally(realised);
   for (const lt of LT_ORDERS) for (const st of ST_ORDERS) {
-    const res = setOff(realised, carried, { st, lt });
+    const res = setOffTally(sums, carried, { st, lt });
     const t = taxForYear(m, normal, res.net, r, asOf).tax;
     if (t < bestTax) { bestTax = t; best = { ...res, order: { st, lt } }; }
   }
@@ -250,6 +263,24 @@ export function typeReadings(rows: Realised[]): Realised[][] {
  * Trading profit is taxed at slab rates and shrinks the basic exemption left for bonus room. When income was not
  * entered, no basic room is assumed and trading profit is taxed at the top rate (30% plus the top surcharge).
  */
+/**
+ * The member's in-year rows summed into one row per tax type, term and sign (at most 20): `summariseYear` gives the same
+ * year for them, since it only adds gains and losses up by those three (exempt ones count in the gain totals). For a
+ * fixed base summarised many times with a few rows added, so each call doesn't walk every sale (#198). Other members'
+ * rows and rows outside the year drop out.
+ */
+export function compactRows(member: Member, rows: Realised[], rules: TaxRules): Realised[] {
+  const sums = new Map<string, Realised>();
+  for (const x of rows) {
+    if (x.memberId !== member.id || !inRange(x.sellDate, rules.start, rules.end)) continue;
+    const key = `${x.taxType}|${x.term}|${x.gain >= 0 ? '+' : '-'}`;
+    const s = sums.get(key);
+    if (s) s.gain += x.gain;
+    else sums.set(key, { memberId: member.id, isin: '', account: '', buyDate: rules.start, sellDate: rules.start, qty: 0, proceeds: 0, cost: 0, gain: x.gain, term: x.term, taxType: x.taxType });
+  }
+  return [...sums.values()];
+}
+
 export function summariseYear(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome = { speculative: 0, nonSpeculative: 0 }): YearSummary {
   const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
   const readings = typeReadings(mine).map((rows) => summariseReading(member, rows, rules, biz));
