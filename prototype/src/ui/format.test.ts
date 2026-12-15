@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ltLabel, unitWord } from './format';
+import { importCounts, ltLabel, unitWord } from './format';
 
 describe('ltLabel', () => {
   it('a net loss reads as a loss', () => {
@@ -16,5 +16,24 @@ describe('unitWord', () => {
     expect(unitWord('INE154A01025', 10_000)).toBe('share');
     expect(unitWord('INF0SAMPLE01', 1_811.111 * 10_000)).toBe('units');
     expect(unitWord('INF0SAMPLE01', 10_000)).toBe('unit');
+  });
+});
+
+describe('importCounts (#33)', () => {
+  const rec = { id: 'imp1', txns: 11, prices: 11 };
+  const lot = (isin: string, estimated?: true) => ({ importId: 'imp1', isin, ...(estimated ? { estimated } : {}) });
+  it('names guessed fund lots apart from transactions', () => {
+    const txns = Array.from({ length: 11 }, (_, k) => lot(`INF00000000${k}`, true));
+    expect(importCounts(rec, txns)).toBe('11 fund lots with guessed dates · 11 prices');
+  });
+  it('counts real trades as transactions, singular when one', () => {
+    expect(importCounts({ id: 'imp1', txns: 2, prices: 1 }, [lot('INE1'), lot('INF1', true), { importId: 'other', isin: 'X', estimated: true }]))
+      .toBe('1 transaction · 1 fund lot with a guessed date · 1 price');
+  });
+  it('says lots, not fund lots, when a guessed lot is a share', () => {
+    expect(importCounts({ id: 'imp1', txns: 2, prices: 0 }, [lot('INE1', true), lot('INF1', true)])).toBe('2 lots with guessed dates · 0 prices');
+  });
+  it('a file with no trades says 0 transactions, as before', () => {
+    expect(importCounts({ id: 'imp1', txns: 0, prices: 4 }, [])).toBe('0 transactions · 4 prices');
   });
 });

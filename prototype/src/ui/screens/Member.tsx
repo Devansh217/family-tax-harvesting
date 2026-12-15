@@ -5,7 +5,7 @@ import { longTermFrom } from '../../engine/dates';
 import type { Paise } from '../../engine/types';
 import { useApp } from '../app-context';
 import { FundsToCheck, NewlyKnownFunds, TaxTypeChip } from './FundsToCheck';
-import { dateLabel, inr, possessive, RELATIONS, units } from '../format';
+import { dateLabel, importCounts, inr, possessive, RELATIONS, units } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
 import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
@@ -379,7 +379,7 @@ export function MemberScreen({ id }: { id: string }) {
           <div className="sheet">
             {imports.map((i) => (
               <div className="li" key={i.id}>
-                <span className="grow stack" style={{ gap: 0 }}><span>{i.fileName}</span><span className="tiny muted">{i.format} · {i.txns} transactions · {i.prices} prices</span></span>
+                <span className="grow stack" style={{ gap: 0 }}><span>{i.fileName}</span><span className="tiny muted">{i.format} · {importCounts(i, state.txns)}</span></span>
               </div>
             ))}
           </div>

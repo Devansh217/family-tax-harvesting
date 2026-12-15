@@ -55,3 +55,21 @@ export const twinName = (held: string, twin: string | undefined): string | undef
   const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   return twin && norm(twin) !== norm(held) ? twin : undefined;
 };
+
+/**
+ * The counts line under an imported file: real trades as transactions, and lots saved with a guessed buy date (an
+ * opening balance) as "fund lots with guessed dates", since they are not trades (fresh-run finding 5, #33).
+ */
+export function importCounts(i: { id: string; txns: number; prices: number }, txns: ReadonlyArray<{ importId?: string; isin: string; estimated?: boolean }>): string {
+  const guessed = txns.filter((t) => t.importId === i.id && t.estimated);
+  const real = Math.max(0, i.txns - guessed.length);
+  const n = guessed.length;
+  const parts: string[] = [];
+  if (real > 0 || n === 0) parts.push(`${real} transaction${real === 1 ? '' : 's'}`);
+  if (n > 0) {
+    const kind = guessed.every((t) => t.isin.startsWith('INF')) ? 'fund lot' : 'lot';
+    parts.push(n === 1 ? `1 ${kind} with a guessed date` : `${n} ${kind}s with guessed dates`);
+  }
+  parts.push(`${i.prices} price${i.prices === 1 ? '' : 's'}`);
+  return parts.join(' · ');
+}
