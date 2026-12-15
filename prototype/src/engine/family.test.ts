@@ -4,6 +4,7 @@ import { NSE_HOLIDAYS_2027, buybackDate } from './season';
 import { FY_2026_27 as R, roundTripCost, saleCost } from './rules';
 import { QTY_SCALE, type Member, type Security, type Txn } from './types';
 import type { HeldPosition } from './openingLots';
+import { summariseYear } from './tax';
 
 const q = (n: number) => Math.round(n * QTY_SCALE);
 const rs = (n: number) => Math.round(n * 100);
@@ -746,6 +747,32 @@ describe('switch fix round 1', () => {
     expect(sw.reasons.join(' ')).not.toMatch(/tax-free room/);
   });
 
+  describe('a switch at a loss or no gain says so, not room or low income (#207)', () => {
+    const rich = person('a', 'self', { income: [{ kind: 'salary', amount: rs(30_00_000), from: 'manual' }] });
+    const switchOf = (sec: Security, buyRs: number) => {
+      const fam = computeFamily({ members: [rich], securities: [sec], txns: [buy('a', 'INFREG', '2023-01-01', 3000, buyRs)] }, ASOF, R);
+      return fam.moves.find((x) => x.kind === 'switch_direct')!;
+    };
+    it('an equity switch at a loss', () => {
+      const sw = switchOf(reg({ price: rs(180) }), 200);
+      expect(sw.when).toBe('now');
+      expect(sw.reasons).toContain('No tax: these units are at a loss');
+      expect(sw.reasons.join(' ')).not.toMatch(/tax-free room|taxable limit/);
+    });
+    it('an equity switch at no gain', () => {
+      const sw = switchOf(reg({ price: rs(180) }), 180);
+      expect(sw.when).toBe('now');
+      expect(sw.reasons).toContain('No tax: these units have no gain');
+      expect(sw.reasons.join(' ')).not.toMatch(/tax-free room|taxable limit/);
+    });
+    it('a slab-fund switch at a loss for a member well over the taxable limit', () => {
+      const sw = switchOf(reg({ taxType: 'slab', category: 'Debt Scheme - Gilt Fund', price: rs(180) }), 200);
+      expect(sw.when).toBe('now');
+      expect(sw.reasons).toContain('No tax: these units are at a loss');
+      expect(sw.reasons.join(' ')).not.toMatch(/tax-free room|taxable limit/);
+    });
+  });
+
   it('wait date is plain English', () => {
     const fam = computeFamily({ members: [person('a', 'self')], securities: [reg()], txns: [buy('a', 'INFREG', '2025-12-01', 1000, 100)] }, ASOF, R);
     expect(fam.moves.find((x) => x.kind === 'switch_direct')!.reasons.join(' ')).toMatch(/Waiting until 2 Dec 2026/);
@@ -1320,5 +1347,104 @@ describe('wait cards name the room left for the gain (#149)', () => {
     const w = waitOf(fam, 'H');
     expect(w.oldData).toBeDefined();
     expect(w).not.toHaveProperty('harvestRoom');
+  });
+});
+
+describe('a long-term loss left over this year (#188)', () => {
+  // Made-up: long-term gains ₹40,000 and losses ₹60,000 booked this year, so ₹20,000 carries forward. A later long-term
+  // gain must absorb it before the ₹1.25 L exemption: ₹1,45,000 can be booked with no tax (founder, 6 Dec 2026).
+  const sellOf = (id: string, isin: string, date: string, units: number, priceRs: number): Txn => ({
+    id, memberId: 'a', isin, date, side: 'sell', qty: q(units), amount: rs(units * priceRs), source: 'test',
+  });
+  const secs: Security[] = [
+    { isin: 'X', name: 'X Ltd', taxType: 'equity', listed: true, price: rs(2000) },
+    { isin: 'G', name: 'G Ltd', taxType: 'equity', listed: true, price: rs(140) },
+    { isin: 'L', name: 'L Ltd', taxType: 'equity', listed: true, price: rs(40) },
+  ];
+  const booked = (extra: Txn[]) => [
+    buy('a', 'X', '2023-01-01', 500, 1000), // ₹1,000 gain a share
+    buy('a', 'G', '2022-01-01', 1000, 100), sellOf('sg', 'G', '2026-06-01', 1000, 140), // LT +₹40,000
+    ...extra,
+  ];
+
+  it('counts the leftover long-term loss as room and names it on the card', () => {
+    const fam = computeFamily({
+      members: [person('a', 'self')], securities: secs,
+      txns: booked([buy('a', 'L', '2022-01-01', 1000, 100), sellOf('sl', 'L', '2026-07-01', 1000, 40)]), // LT −₹60,000
+    }, ASOF, R);
+    expect(fam.members[0]!.plan.lossCarriedForward.lt).toBe(rs(20_000));
+    const m = fam.moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ isin: 'X', qty: q(145), gain: rs(1_45_000) });
+    expect(m.reasons[0]).toBe("Uses ₹20,000 of a's long-term loss carried forward and ₹1,25,000 of a's ₹1,25,000 tax-free room for this year, which lapses on 31 March");
+    // Booked, the move leaves no loss to carry forward and no tax.
+    expect(simulateSale(fam, 'a', 'X', q(145), ASOF, R).extraTax).toBe(0);
+    const row = { memberId: 'a', isin: 'X', account: '', buyDate: '2023-01-01', sellDate: ASOF, qty: q(145), proceeds: rs(2_90_000), cost: rs(1_45_000), gain: rs(1_45_000), term: 'lt' as const, taxType: 'equity' as const };
+    const after = summariseYear(fam.members[0]!.member, [...fam.booked, row], R);
+    expect(after.lossCarriedForward.lt).toBe(0);
+    expect(after.exemptionUsed).toBe(rs(1_25_000));
+  });
+
+  it('a gift to a member with a leftover long-term loss uses it first and says so', () => {
+    const lossOfP = [buy('p', 'L', '2022-01-01', 1000, 100), { ...sellOf('sl', 'L', '2026-07-01', 1000, 80), memberId: 'p' }]; // LT −₹20,000
+    const fam = computeFamily({
+      members: [person('a', 'self', { income: undefined }), person('p', 'parent')], securities: secs,
+      txns: [buy('a', 'X', '2023-01-01', 500, 1000), ...lossOfP],
+    }, ASOF, R);
+    const gift = fam.moves.find((x) => x.kind === 'gift')!;
+    expect(gift).toMatchObject({ fromId: 'a', toId: 'p', qty: q(145), gain: rs(1_45_000) });
+    expect(gift.reasons).toContain("Uses ₹20,000 of p's long-term loss carried forward and ₹1,25,000 of p's ₹1,25,000 tax-free room for this year, which lapses on 31 March");
+  });
+
+  it('a leftover short-term loss is not room: the card says it will be used up', () => {
+    const fam = computeFamily({
+      members: [person('a', 'self')], securities: secs,
+      txns: booked([buy('a', 'L', '2026-05-01', 1000, 100), sellOf('sl', 'L', '2026-07-01', 1000, 30)]), // ST −₹70,000
+    }, ASOF, R);
+    expect(fam.members[0]!.plan.lossCarriedForward).toEqual({ st: rs(30_000), lt: 0 });
+    const m = fam.moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ isin: 'X', qty: q(125), gain: rs(1_25_000) });
+    expect(m.reasons).toContain("Also uses up ₹30,000 of a's short-term loss carried forward: by law it is set off against this gain first");
+  });
+});
+
+describe('one account under labels typed differently (#84)', () => {
+  // Made-up: "Angel One" holds a guessed 40 and a dated 30; a second tradebook labels the same account "angel one" (a
+  // dated 30). First in, first out across the real account sells the guessed units first, so no move is safe.
+  const tx = (account: string, date: string, units: number, estimated = false): Txn => ({ ...buy('a', 'X', date, units, 1000), account, ...(estimated ? { estimated: true } : {}) });
+  const state = (labels: [string, string]) => ({
+    members: [person('a', 'self')],
+    securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(3000) }],
+    txns: [tx(labels[0], '2022-06-01', 40, true), tx(labels[0], '2023-01-10', 30), tx(labels[1], '2024-01-10', 30)],
+  });
+
+  it('keeps one queue, so the guessed lot ahead blocks every move', () => {
+    const fam = computeFamily(state(['Angel One', 'angel one ']), ASOF, R);
+    expect([...fam.ledger.lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|Angel One']);
+    expect(fam.moves.filter((m) => m.kind === 'harvest_gain')).toHaveLength(0);
+  });
+
+  it('older trades imported later under another spelling keep the label, so move ids and picked days stay', () => {
+    const fam = computeFamily({ ...state(['Angel One', 'Angel One']), txns: [tx('Angel One', '2023-01-10', 30), tx('angel one', '2021-01-10', 30)] }, ASOF, R);
+    expect([...fam.ledger.lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|Angel One']);
+  });
+
+  it('two real accounts still keep two queues', () => {
+    const fam = computeFamily(state(['Angel One', 'Zerodha']), ASOF, R);
+    expect(fam.moves.filter((m) => m.kind === 'harvest_gain').map((m) => m.account)).toEqual(['Zerodha']);
+  });
+});
+
+describe('a Tax P&L matches its sales whatever the label case (#84 review)', () => {
+  // Made-up: a long-term loss of ₹50,000 sold in "Zerodha"; the broker's P&L, labelled "zerodha", says the same.
+  it('books no second correction', () => {
+    const sale: Txn = { id: 's', memberId: 'a', isin: 'L', date: '2026-07-01', side: 'sell', qty: q(1000), amount: rs(50_000), source: 'test', account: 'Zerodha' };
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'L', name: 'L Ltd', taxType: 'equity', listed: true, price: rs(40) }],
+      txns: [{ ...buy('a', 'L', '2022-01-01', 1000, 100), account: 'Zerodha' }, sale],
+      brokerSummaries: [{ memberId: 'a', account: 'zerodha', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-10', equityShortTerm: null, equityLongTerm: rs(-50_000), mfShortTerm: null, mfLongTerm: null } }],
+    } as unknown as Parameters<typeof computeFamily>[0], ASOF, R);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.members[0]!.year.lossCarriedForward.lt).toBe(rs(50_000));
   });
 });

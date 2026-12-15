@@ -28,12 +28,14 @@ const db: FamilyDb = {
     if (error) throw error;
     return !!data?.length;
   },
-  async removeAll(userId) {
+  async deleteAccount(userId) {
+    // Deleting the sign-in account cascades to families, profiles and admins (foreign keys on delete cascade).
+    const { error } = await service.auth.admin.deleteUser(userId);
+    if (error) throw error;
+  },
+  async deleteReadLog(userId) {
     const { error } = await service.from('admin_reads').delete().eq('family_user_id', userId);
     if (error) throw error;
-    // Deleting the sign-in account cascades to families, profiles and admins (foreign keys on delete cascade).
-    const { error: e2 } = await service.auth.admin.deleteUser(userId);
-    if (e2) throw e2;
   },
   async isInvited(email, userId) {
     const { data, error } = await service.from('beta_invites').select('email').eq('email', email).maybeSingle();

@@ -5,7 +5,7 @@ import { longTermFrom } from '../../engine/dates';
 import type { Paise } from '../../engine/types';
 import { useApp } from '../app-context';
 import { FundsToCheck, NewlyKnownFunds, TaxTypeChip } from './FundsToCheck';
-import { dateLabel, inr, possessive, RELATIONS, units } from '../format';
+import { dateLabel, importCounts, inr, possessive, RELATIONS, units } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
 import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
@@ -184,7 +184,7 @@ export function MemberScreen({ id }: { id: string }) {
             {year.room.incomeNeeded
               ? <>Enter {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} other income{incomeTotal(member) == null ? '' : ' as amounts'} on the <a href="#family">Family</a> page to see the harvest room. Near ₹12 L or ₹50 L of income a harvest can cost tax, so none is suggested until then.</>
               : year.bonus.total > 0
-                ? `${possessive(member.name)} other income is below the ${inr(year.bonus.total + (incomeTotal(member) ?? 0))} basic exemption, so ${inr(year.bonus.total)} more of gains can be tax-free this year.`
+                ? `${possessive(member.name)} other income is below the ${inr(year.bonus.basic)} basic exemption, so ${inr(year.bonus.total)} more of gains can be tax-free this year.`
                 : 'No bonus room: other income is above the basic exemption.'}
           </p>
         </section>
@@ -379,7 +379,7 @@ export function MemberScreen({ id }: { id: string }) {
           <div className="sheet">
             {imports.map((i) => (
               <div className="li" key={i.id}>
-                <span className="grow stack" style={{ gap: 0 }}><span>{i.fileName}</span><span className="tiny muted">{i.format} · {i.txns} transactions · {i.prices} prices</span></span>
+                <span className="grow stack" style={{ gap: 0 }}><span>{i.fileName}</span><span className="tiny muted">{i.format} · {importCounts(i, state.txns)}</span></span>
               </div>
             ))}
           </div>

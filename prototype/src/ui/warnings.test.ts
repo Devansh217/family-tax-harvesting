@@ -79,10 +79,11 @@ describe('Tax P&L coverage', () => {
     expect(covered('a', 'Zerodha', '2026-10-10')).toBe(false);
     expect(covered('a', 'Angel', '2026-06-10')).toBe(false);
     expect(covered('b', 'Zerodha', '2026-06-10')).toBe(false);
-    // The buyback caveat matches labels exactly too, as the engine applies a P&L.
+    // The buyback caveat matches accounts as the engine applies a P&L: whatever the case or spaces (#84).
     const year = hasYearPnl(summaries, R);
     expect(year('a', 'Zerodha')).toBe(true);
-    expect(year('a', ' zerodha ')).toBe(false);
+    expect(year('a', ' zerodha ')).toBe(true);
+    expect(covered('a', ' zerodha ', '2026-06-10')).toBe(true);
     expect(hasYearPnl([{ ...summaries[0]!, summary: { broker: 'Zerodha', from: '2025-04-01', to: '2026-03-31' } }], R)('a', 'Zerodha')).toBe(false);
     // No dates: the whole tax year.
     expect(pnlCoverage([{ ...summaries[0]!, summary: { broker: 'Zerodha', from: null, to: null } }], R)('a', 'Zerodha', '2027-02-01')).toBe(true);

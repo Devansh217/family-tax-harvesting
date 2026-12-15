@@ -178,7 +178,9 @@ function build(state: FamilyState, fam: FamilyView) {
     // The open top slab is left out too: it can't say how near ₹50 L the income is, so neither the yearly room nor the
     // tax of keeping can be sized (#194, founder 6 Dec 2026). They are asked for amounts, like a missing income.
     if (normal == null || incomeTooVagueForRoom(v.member, rules)) { starts[v.member.id] = null; continue; }
-    // Room this season's moves used, cushion included (`roomAfterPlan` drops by each move's `used`).
+    // Room this season's moves used, cushion included (`roomAfterPlan` drops by each move's `used`). It also counts a
+    // long-term loss carried forward (`freeRoom`), which absorbs the first gains: leaving it out here keeps only the
+    // gain that lands in the year's long-term bucket.
     const used = Math.max(0, v.plan.room.free + v.plan.bonus.free - v.roomAfterPlan);
     starts[v.member.id] = { normal, year1: { ...v.plan.buckets, equityLt: v.plan.buckets.equityLt + used } };
   }

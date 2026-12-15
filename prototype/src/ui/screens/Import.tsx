@@ -5,7 +5,7 @@ import { parsePdfStatement, PdfPasswordError, previewTable, type ParseResult } f
 import { removeImport, setNoFiles, type AppState, type ImportOptions } from '../../store';
 import { importAndDetect } from '../importFlow';
 import { useApp } from '../app-context';
-import { dateLabel, inr, possessive } from '../format';
+import { dateLabel, importCounts, inr, possessive } from '../format';
 import {
   everythingWeNeed, familyGuide, familyRow, fileNotes, guideSummary, readLine, successDiff, UNCHANGED, whereSteps,
   type AccountGuide, type Broker, type FamilyGuide, type GuideStep, type GuideSummary, type Success,
@@ -14,6 +14,7 @@ import { DUR, fade, instant, Presence, SPRING, useInstant } from '../motion';
 import { Icon, Svg } from '../parts';
 import { importHref } from '../plan';
 import { isPdf, readPdf as readPdfFile, readSpreadsheet } from '../readers';
+import { fileTooLarge } from '../fileSize';
 import { SampleBanner } from './Home';
 import { ItemCard, nextItemId, resultOf, type Item } from './ImportCard';
 import { Figure } from '../Figure';
@@ -129,7 +130,7 @@ function FamilyTable() {
 
       <section className="stack" aria-labelledby="all-files-h">
         <h2 id="all-files-h">All files</h2>
-        <FileList imports={[...state.imports].reverse()} nameOf={(id) => state.members.find((m) => m.id === id)?.name}
+        <FileList imports={[...state.imports].reverse()} txns={state.txns} nameOf={(id) => state.members.find((m) => m.id === id)?.name}
           onRemove={(id) => { update((s) => removeImport(s, id)); toast('Import removed'); }} />
       </section>
     </>
@@ -142,7 +143,7 @@ function Cell({ label, text }: { label: string; text: string }) {
   return <td role="cell" data-label={label}><span className={cls}>{text}</span></td>;
 }
 
-function FileList({ imports, nameOf, onRemove }: { imports: AppState['imports']; nameOf?: (memberId: string) => string | undefined; onRemove: (id: string) => void }) {
+function FileList({ imports, txns, nameOf, onRemove }: { imports: AppState['imports']; txns: AppState['txns']; nameOf?: (memberId: string) => string | undefined; onRemove: (id: string) => void }) {
   if (imports.length === 0) return <p className="small muted">Nothing yet</p>;
   return (
     <div className="sheet">
@@ -150,7 +151,7 @@ function FileList({ imports, nameOf, onRemove }: { imports: AppState['imports'];
         <div className="li" key={i.id}>
           <span className="grow stack" style={{ gap: 0 }}>
             <span style={{ overflowWrap: 'anywhere' }}>{i.fileName}{nameOf && <span className="muted"> · {nameOf(i.memberId)}</span>}</span>
-            <span className="tiny muted">{i.format} · {i.txns} transactions · {i.prices} prices · {dateLabel(i.at.slice(0, 10))}</span>
+            <span className="tiny muted">{i.format} · {importCounts(i, txns)} · {dateLabel(i.at.slice(0, 10))}</span>
           </span>
           <button className="btn sm ghost" type="button" style={{ color: 'var(--tax)' }} onClick={() => onRemove(i.id)}>Remove</button>
         </div>
@@ -207,6 +208,8 @@ function MemberChecklist({ memberId }: { memberId: string }) {
   const addFiles = async (files: FileList | File[]) => {
     for (const file of Array.from(files)) {
       const id = nextItemId();
+      const tooLarge = fileTooLarge(file);
+      if (tooLarge) { setItems((xs) => [{ id, name: file.name, status: 'error', error: tooLarge }, ...xs]); continue; }
       setItems((xs) => [{ id, name: file.name, file, status: 'reading' }, ...xs]);
       if (isPdf(file)) { void readPdf(id, file); continue; }
       try {
@@ -347,7 +350,7 @@ function MemberChecklist({ memberId }: { memberId: string }) {
 
       <section className="stack" aria-labelledby="member-files-h">
         <h2 id="member-files-h">Files for {member.name}</h2>
-        <FileList imports={files} onRemove={(id) => { update((s) => removeImport(s, id)); toast('Import removed'); }} />
+        <FileList imports={files} txns={state.txns} onRemove={(id) => { update((s) => removeImport(s, id)); toast('Import removed'); }} />
       </section>
     </>
   );

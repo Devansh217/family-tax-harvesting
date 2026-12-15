@@ -237,7 +237,7 @@ export const DEMAT_SNAPSHOT_SOURCE = 'Demat CAS (NSDL / CDSL)';
 export interface ImportOptions {
   /** Demat account or platform for rows the file does not label, e.g. "Zerodha". */
   account?: string;
-  /** Keep only the broker's totals and F&O figures, not the trades (when tradebooks cover the same dates). */
+  /** Keep only the broker's totals, F&O figures and buyback exits, not the other trades (when tradebooks cover the same dates). */
   checkOnly?: boolean;
   /** For holdings with no trade history: create an opening lot dated this, at the statement's cost if known. */
   openingDate?: ISODate;
@@ -246,7 +246,7 @@ export interface ImportOptions {
 /**
  * Each of a file's transactions with its resolved ISIN and the id it is saved under: its content plus its occurrence
  * count within the file, so identical fills stay separate but repeats merge. `securities` must already hold the file's
- * securities. A check-only import saves no transactions.
+ * securities. A check-only import saves only buyback rows (#203).
  *
  * A Tax P&L and a tradebook list the same sale with the same content, but they are not the same row: the engine drops
  * an account's Tax P&L trades when it has a tradebook, so merging them would lose the sale from both. A row whose
@@ -255,7 +255,9 @@ export interface ImportOptions {
 function keyedTxns(securities: Security[], memberId: string, r: ParseResult, opts: ImportOptions, saved: Map<string, Txn>) {
   const seen = new Map<string, number>();
   const pnl = isTaxPnlSource(r.format);
-  return (opts.checkOnly ? [] : r.txns).map((t) => {
+  // Check-only (beside a tradebook) still keeps a buyback's rows: a tender is in no tradebook, and without them it came in
+  // only as a broker correction, which a non-equity ETF sale in the account could turn into a hold (#203).
+  return (opts.checkOnly ? r.txns.filter((t) => t.buyback) : r.txns).map((t) => {
     const isin = resolveIsin(t.isin, t.name, securities);
     const base = `${memberId}|${t.ref ?? isin}|${t.date}|${t.side}|${t.qty}|${t.amount}`;
     const n = (seen.get(base) ?? 0) + 1;

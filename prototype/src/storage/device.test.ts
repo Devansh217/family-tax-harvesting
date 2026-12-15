@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyState, type AppState } from '../store';
-import { initialFamily, LOCAL_KEY, loadLocal, memoryKeyStore, saveLocal } from './device';
+import { initialFamily, LOCAL_KEY, loadLocal, localSaves, memoryKeyStore, saveLocal } from './device';
 
 const mem = new Map<string, string>();
 (globalThis as { localStorage?: unknown }).localStorage = {
@@ -45,6 +45,31 @@ describe('the family saved in this browser', () => {
     expect(initialFamily({ state: null, status: 'unreadable' }, true).members).toEqual([]);
     expect(initialFamily({ state: null, status: 'empty' }, false).isSample).toBe(true);
     expect(initialFamily({ state: family(), status: 'ok' }, true)).toEqual(family());
+  });
+
+  it('an unreadable copy is never saved over until the person chooses to replace it (#181)', async () => {
+    const ks = memoryKeyStore();
+    await saveLocal(family(), memoryKeyStore()); // saved under a key this store doesn't have: unreadable here
+    const stored = mem.get(LOCAL_KEY);
+    const load = await loadLocal(ks);
+    expect(load.status).toBe('unreadable');
+    const saves = localSaves(load.status, ks);
+    expect(saves.held()).toBe(true);
+    expect(await saves.save(initialFamily(load, false))).toBeNull();
+    expect(mem.get(LOCAL_KEY)).toBe(stored);
+    saves.release();
+    expect(saves.held()).toBe(false);
+    expect(await saves.save(family())).toBe(true);
+    expect(mem.get(LOCAL_KEY)).not.toBe(stored);
+    expect((await loadLocal(ks)).state).toEqual(family());
+  });
+
+  it('a readable or empty load saves as before (#181)', async () => {
+    const ks = memoryKeyStore();
+    const saves = localSaves('empty', ks);
+    expect(saves.held()).toBe(false);
+    expect(await saves.save(family())).toBe(true);
+    expect((await loadLocal(ks)).state).toEqual(family());
   });
 
   it('the real key store keeps a non-extractable key in IndexedDB', async () => {

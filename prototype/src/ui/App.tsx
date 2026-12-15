@@ -8,7 +8,7 @@ import { autoLink } from '../engine/links';
 import { newShownRecords } from '../engine/records';
 import { rulesFor } from '../engine/rules';
 import type { AppState } from '../store';
-import { initialFamily, loadLocal, saveLocal } from '../storage/device';
+import { initialFamily, loadLocal, localSaves } from '../storage/device';
 import { supabase } from '../cloud';
 import { AppCtx, useApp, type Ctx, type ToastAction } from './app-context';
 import { loadFeatures } from './motion';
@@ -44,9 +44,10 @@ const readRoute = () => (location.hash.replace(/^#/, '') || 'home');
 
 /** Opens the family saved in this browser (it is encrypted, so this is asynchronous), then shows the app. */
 export function App() {
-  const [initial, setInitial] = useState<AppState | null>(null);
+  const [initial, setInitial] = useState<{ state: AppState; saves: ReturnType<typeof localSaves> } | null>(null);
   useEffect(() => {
-    void Promise.all([loadLocal(), supabase.auth.getSession()]).then(([local, { data }]) => setInitial(initialFamily(local, !!data.session)));
+    void Promise.all([loadLocal(), supabase.auth.getSession()])
+      .then(([local, { data }]) => setInitial({ state: initialFamily(local, !!data.session), saves: localSaves(local.status) }));
   }, []);
   if (!initial) {
     return (
@@ -55,7 +56,7 @@ export function App() {
   }
   return (
     <LazyMotion features={loadFeatures} strict>
-      <MotionConfig reducedMotion="user"><Main initial={initial} /></MotionConfig>
+      <MotionConfig reducedMotion="user"><Main initial={initial.state} saves={initial.saves} /></MotionConfig>
     </LazyMotion>
   );
 }
@@ -71,7 +72,7 @@ function InviteOnly() {
   );
 }
 
-function Main({ initial }: { initial: AppState }) {
+function Main({ initial, saves }: { initial: AppState; saves: ReturnType<typeof localSaves> }) {
   const [state, setState] = useState<AppState>(initial);
   const [route, setRoute] = useState(readRoute);
   const [toastNow, setToast] = useState<ToastState | null>(null);
@@ -79,7 +80,9 @@ function Main({ initial }: { initial: AppState }) {
   const timer = useRef<number>();
   const asOf = todayISO();
 
-  useEffect(() => { void saveLocal(state).then((ok) => setSaveFailed(!ok)); }, [state]);
+  // While the saved copy could not be opened, nothing is saved over it until the person chooses to replace it (#181).
+  const [localHeld, setLocalHeld] = useState(saves.held);
+  useEffect(() => { void saves.save(state).then((ok) => { if (ok !== null) setSaveFailed(!ok); }); }, [state, saves, localHeld]);
   useEffect(() => {
     const on = () => { setRoute(readRoute()); window.scrollTo({ top: 0 }); };
     window.addEventListener('hashchange', on);
@@ -196,6 +199,12 @@ function Main({ initial }: { initial: AppState }) {
           </div>
         </header>
         <main>
+          {localHeld && (
+            <div className="banner warn" role="alert">
+              <span className="grow">The family saved in this browser could not be opened. To keep it safe, this browser saves nothing until you choose. Reload the page to try again. To use a backup or start again, do that here, then replace the saved copy with it.</span>
+              <button className="btn sm" type="button" onClick={() => { saves.release(); setLocalHeld(false); }}>Replace it with this family</button>
+            </div>
+          )}
           {saveFailed && (
             <div className="banner warn" role="status">This browser is not saving data (private window or storage blocked). Changes will be lost when you close the tab.</div>
           )}

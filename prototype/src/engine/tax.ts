@@ -32,7 +32,8 @@ export interface YearSummary {
     assumedTopSlab: boolean;
     carryForward: { speculative: Paise; nonSpeculative: Paise };
   };
-  bonus: { total: Paise; used: Paise; free: Paise };
+  /** `basic`: the member's basic exemption itself; `total` is what is left of it after income (after deductions). */
+  bonus: { total: Paise; used: Paise; free: Paise; basic: Paise };
   lossCarriedForward: { st: Paise; lt: Paise };
   /** Gains by how they are taxed, after set-off. */
   buckets: GainBuckets;
@@ -332,7 +333,7 @@ function summariseReading(member: Member, realised: Realised[], rules: TaxRules,
     stNet: g.equitySt, ltNet: g.equityLt,
     exemptionUsed: full.exemptionUsed, stTaxable, ltTaxable, tax,
     room: incomeNeeded ? { limit: full.exemptionUsed, used: full.exemptionUsed, free: 0, incomeNeeded } : { limit: rules.ltcgExemption, used: full.exemptionUsed, free: roomFree },
-    bonus: { total: bonusTotal, used: bonusTotal - bonusFree, free: bonusFree },
+    bonus: { total: bonusTotal, used: bonusTotal - bonusFree, free: bonusFree, basic },
     lossCarriedForward: best.carryForward,
     business: {
       speculative: spec, nonSpeculative: ns, setOffAgainstGains, tax: bizTax,

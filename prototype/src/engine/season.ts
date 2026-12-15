@@ -1,14 +1,15 @@
 import { addDays } from './dates';
 import type { ISODate } from './types';
 
+import { NSE_HOLIDAYS_2026 } from './data/holidays-2026';
 import { NSE_HOLIDAYS_2027 } from './data/holidays-2027';
 import type { TaxRules } from './rules';
 
-export { NSE_HOLIDAYS_2027 };
+export { NSE_HOLIDAYS_2026, NSE_HOLIDAYS_2027 };
 
 /** The NSE holiday list for a calendar year, or undefined when none is in the app yet. */
 export const holidaysIn = (year: string): { published: boolean; dates: ISODate[] } | undefined =>
-  year === '2027' ? NSE_HOLIDAYS_2027 : undefined;
+  year === '2026' ? NSE_HOLIDAYS_2026 : year === '2027' ? NSE_HOLIDAYS_2027 : undefined;
 
 /** The list for the calendar year a tax year ends in, for the last safe day (#182). A buy-back day uses its own year's. */
 export const holidaysFor = (rules: Pick<TaxRules, 'end'>) => holidaysIn(rules.end.slice(0, 4));

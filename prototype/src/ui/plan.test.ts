@@ -313,6 +313,15 @@ describe('old-data marks (plan)', () => {
     }]);
   });
 
+  it('a shares sale of unknown kind also asks for the tax P&L again, for a buyback saved before #203', () => {
+    const asha: Member = { id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'salary', amount: 20_00_000_00, from: 'manual' }] };
+    // A gold ETF sold in the account this year makes a Shares correction of unknown kind.
+    const f = computeFamily({ members: [asha], securities: [{ isin: 'INF000GLD099', name: 'Gold ETF', taxType: 'other_lt', listed: true, price: 100_00 }, { isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }],
+      txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', account: 'Z' }, { id: 'b', memberId: 'a', isin: 'INF000GLD099', date: '2024-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', account: 'Z' }, { id: 's', memberId: 'a', isin: 'INF000GLD099', date: '2026-06-01', side: 'sell', qty: 10_000, amount: 80_00, source: 'x', account: 'Z' }],
+      brokerSummaries: [{ memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: 5_030_00, mfShortTerm: null, mfLongTerm: null } }] } as unknown as FamilyState, '2026-11-22', FY_2026_27);
+    expect(planGaps(f, []).find((g) => g.key === 'sale_type_unknown')?.text).toMatch(/Import Z's tradebooks going back to when the sold units were bought\. If shares left Z in a buyback this year, import Zerodha's tax P&L again too\.$/);
+  });
+
   it('planGaps adds one old_room line per member, after their old_data lines', () => {
     const f = computeFamily({ members: [{ id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', income: [] }], securities: [{ isin: 'INE1', name: 'S', taxType: 'equity', listed: true, price: 100_00 }], txns: [{ id: 't', memberId: 'a', isin: 'INE1', date: '2025-01-01', side: 'buy', qty: 10_000, amount: 50_00, source: 'x', estimated: false }] }, '2026-11-22', FY_2026_27);
     const gaps = planGaps({ ...f, oldAccounts: [{ memberId: 'a', account: 'Zerodha', newest: '2026-03-31' }], oldRoom: [{ memberId: 'a', since: '2026-03-31' }] }, []);
