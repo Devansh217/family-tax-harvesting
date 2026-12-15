@@ -1406,3 +1406,25 @@ describe('a long-term loss left over this year (#188)', () => {
     expect(m.reasons).toContain("Also uses up ₹30,000 of a's short-term loss carried forward: by law it is set off against this gain first");
   });
 });
+
+describe('one account under labels typed differently (#84)', () => {
+  // Made-up: "Angel One" holds a guessed 40 and a dated 30; a second tradebook labels the same account "angel one" (a
+  // dated 30). First in, first out across the real account sells the guessed units first, so no move is safe.
+  const tx = (account: string, date: string, units: number, estimated = false): Txn => ({ ...buy('a', 'X', date, units, 1000), account, ...(estimated ? { estimated: true } : {}) });
+  const state = (labels: [string, string]) => ({
+    members: [person('a', 'self')],
+    securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(3000) }],
+    txns: [tx(labels[0], '2022-06-01', 40, true), tx(labels[0], '2023-01-10', 30), tx(labels[1], '2024-01-10', 30)],
+  });
+
+  it('keeps one queue, so the guessed lot ahead blocks every move', () => {
+    const fam = computeFamily(state(['Angel One', 'angel one ']), ASOF, R);
+    expect([...fam.ledger.lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|Angel One']);
+    expect(fam.moves.filter((m) => m.kind === 'harvest_gain')).toHaveLength(0);
+  });
+
+  it('two real accounts still keep two queues', () => {
+    const fam = computeFamily(state(['Angel One', 'Zerodha']), ASOF, R);
+    expect(fam.moves.filter((m) => m.kind === 'harvest_gain').map((m) => m.account)).toEqual(['Zerodha']);
+  });
+});

@@ -84,8 +84,17 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
   const realised: Realised[] = [];
   const warnings: Ledger['warnings'] = [];
 
+  // One queue per real account: labels typed differently ("Angel One", "angel one") share the first label seen, so a
+  // guessed lot ahead in one blocks the units behind it in the other (#84). One spelling keeps its label as it was.
+  const labels = new Map<string, string>();
+  const labelOf = (t: Txn) => {
+    const k = `${t.memberId}|${normAccount(t.account)}`;
+    if (!labels.has(k)) labels.set(k, t.account ?? '');
+    return labels.get(k)!;
+  };
+
   for (const t of ordered) {
-    const account = t.account ?? '';
+    const account = labelOf(t);
     const key = lotKey(t.memberId, t.isin, account);
     const queue = lots.get(key) ?? [];
     lots.set(key, queue);
