@@ -43,7 +43,7 @@ describe('the note under tax on gains for an income too vague to size it by (#22
   // every rupee over ₹50 L). The figure is the very high income's, so the note never calls it the most it can be.
   it('income not entered: names the surcharge lines where tax can be much higher', () => {
     const line = vagueIncomeTaxLine(m({ income: undefined }));
-    expect(line).toBe('Worked out as if Asha’s income were very high. Near ₹50 L, ₹1 Cr or ₹2 Cr of income it can be much higher. Add Asha’s income for the real figure.');
+    expect(line).toBe('Worked out as if Asha’s income were very high. Near ₹12 L, ₹50 L, ₹1 Cr or ₹2 Cr of income it can be much higher. Add Asha’s income for the real figure.');
     expect(line).not.toMatch(/most it can be/);
   });
 
@@ -51,7 +51,13 @@ describe('the note under tax on gains for an income too vague to size it by (#22
     expect(vagueIncomeTaxLine(m({ regime: 'old', income: slab('Above ₹10 L (30%)', 10 * L) }))).toBe('Worked out as if Asha’s income were very high. Near ₹50 L, ₹1 Cr, ₹2 Cr or ₹5 Cr of income it can be much higher. Add Asha’s income as amounts for the real figure.');
   });
 
+  it('the rebate line only where it can apply: an HUF or a non-resident gets no rebate; the old regime\'s is ₹5 L', () => {
+    expect(vagueIncomeTaxLine(m({ type: 'huf', income: undefined }))).toMatch(/^Worked out as if Asha’s income were very high\. Near ₹50 L,/);
+    expect(vagueIncomeTaxLine(m({ resident: false, income: undefined }))).toMatch(/Near ₹50 L,/);
+    expect(vagueIncomeTaxLine(m({ regime: 'old', income: undefined }))).toMatch(/Near ₹5 L, ₹50 L, ₹1 Cr, ₹2 Cr or ₹5 Cr of income/);
+  });
+
   it('speaks to you', () => {
-    expect(vagueIncomeTaxLine(m({ name: 'You', income: undefined }))).toBe('Worked out as if your income were very high. Near ₹50 L, ₹1 Cr or ₹2 Cr of income it can be much higher. Add your income for the real figure.');
+    expect(vagueIncomeTaxLine(m({ name: 'You', income: undefined }))).toBe('Worked out as if your income were very high. Near ₹12 L, ₹50 L, ₹1 Cr or ₹2 Cr of income it can be much higher. Add your income for the real figure.');
   });
 });

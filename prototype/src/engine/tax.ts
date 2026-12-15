@@ -237,7 +237,7 @@ export function freeEquityLtRoom(m: Member, normal: Paise, g: GainBuckets, r: Ta
 /**
  * Normal income assumed when it was not entered: well above the top surcharge edge (₹5 Cr) and its relief, so no
  * rebate or basic room is assumed and gains carry the highest surcharge rate (#187). Not the most the tax can be: just
- * under a surcharge edge, marginal relief takes almost every extra rupee, so the Member page says so and asks for the
+ * under a surcharge edge marginal relief takes almost every extra rupee, and just under ₹12 L gains can cost the rebate, so the Member page says so and asks for the
  * income (#223). Taking the highest over such incomes would show about 104% of every gain as tax, and price loss moves
  * by their best case, so it is not done.
  */

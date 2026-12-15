@@ -368,7 +368,7 @@ for (const size of SIZES) {
         await expect(page.getByRole('heading', { name: '2 things to clear up' })).toBeVisible();
         await page.getByRole('button', { name: 'Show all' }).click();
         await expect(page.getByText(/Olga's Zerodha: newest data from 31 Mar 2026/)).toBeVisible();
-        await expect(page.getByText("Olga's tax-free room: gains booked since 31 Mar 2026 aren't counted. Import this year's tax P&L.")).toBeVisible();
+        await expect(page.getByText("Olga's tax-free room: gains booked since 31 Mar 2026 may not be counted. Import this year's tax P&L.")).toBeVisible();
         await open(page, 'home');
         await expect(page.getByText('Based on data from 31 Mar 2026. Check you still hold these before acting.').first()).toBeVisible();
         await expect(page.getByText(/^Leaves out (1 move that rests|\d+ moves that rest) on old data\. See the plan\.$/)).toBeVisible();

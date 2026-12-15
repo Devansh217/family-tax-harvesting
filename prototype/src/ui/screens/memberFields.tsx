@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ageOn } from '../../engine/dates';
 import { m as motion } from 'motion/react';
-import { bandInRegime, FY_2026_27, incomeBands, rulesFor, incomeTotal, normalIncomeOf, slabRate, type IncomeBand } from '../../engine/rules';
+import { bandInRegime, FY_2026_27, incomeBands, rulesFor, incomeTotal, normalIncomeOf, rebateEligible, slabRate, type IncomeBand } from '../../engine/rules';
 import { DUR, fade, Presence, useInstant } from '../motion';
 import type { IncomeKind, IncomeSource, ISODate, Member } from '../../engine/types';
 import type { TaxRules } from '../../engine/rules';
@@ -206,13 +206,17 @@ export function planSlabLine(m: Member, r: TaxRules = FY_2026_27): string {
 /**
  * The note under tax on gains when income is not entered or is the open top slab (#223). The figure is worked out at a
  * very high income (`UNKNOWN_INCOME`); just under a surcharge line, marginal relief takes almost every extra rupee, so
- * the tax there can be far higher. The note names those lines and never calls the figure the most it can be.
+ * the tax there can be far higher, as it can just under the rebate line. The note names those lines and never calls the
+ * figure the most it can be.
  */
 export function vagueIncomeTaxLine(m: Member, r: TaxRules = FY_2026_27): string {
   const n = m.name.trim();
   const whose = n.toLowerCase() === 'you' ? 'your' : n ? `${n}’s` : 'this';
   // The new regime's surcharge stops at its cap, so a line past it changes nothing there.
-  const lines = r.surcharge.bands.filter((b) => m.regime === 'old' || b.rate <= r.surcharge.newRegimeMax).map((b) => inrShort(b.over));
+  // Not entered, income may also sit just under the rebate line, where gains can cost the whole rebate. The open top
+  // slab is above it.
+  const rebate = m.income == null && rebateEligible(m) ? [inrShort(r.rebate[m.regime].limit)] : [];
+  const lines = [...rebate, ...r.surcharge.bands.filter((b) => m.regime === 'old' || b.rate <= r.surcharge.newRegimeMax).map((b) => inrShort(b.over))];
   const list = lines.length > 1 ? `${lines.slice(0, -1).join(', ')} or ${lines.at(-1)}` : lines[0];
   const asAmounts = m.income == null ? '' : ' as amounts';
   return `Worked out as if ${whose} income were very high. Near ${list} of income it can be much higher. Add ${whose} income${asAmounts} for the real figure.`;

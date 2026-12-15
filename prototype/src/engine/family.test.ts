@@ -1449,12 +1449,31 @@ describe('a harvest that uses a loss carried forward saves only what uses the ex
     expect(m).toMatchObject({ qty: q(625), gain: rs(6_25_000), taxAvoided: rs(16_250) });
     expect(m.saving).toBe(rs(16_250) - m.costs);
     expect(m.reasons).toContain('Selling and buying back the next day resets the cost, so ₹16,250 less tax when sold later');
-    expect(m.reasons).toContain('The ₹5,00,000 that uses the loss carried forward saves no tax later: kept, the loss would have cut a later gain just the same');
+    expect(m.reasons).toContain('The ₹5,00,000 that uses the long-term loss carried forward saves no tax later: kept, the loss would have cut a later gain just the same');
   });
 
   it('₹20,000 brought forward (the #188 example): ₹16,250, not ₹18,850', () => {
     const m = fam(20_000).moves.find((x) => x.kind === 'harvest_gain')!;
     expect(m).toMatchObject({ gain: rs(1_45_000), taxAvoided: rs(16_250) });
+  });
+});
+
+describe('a harvest that uses up a short-term loss carried forward counts what that loss could have saved (#222 review)', () => {
+  // Made-up: ₹20 L income, the same holding, and a short-term loss brought forward. Kept, that loss could cut a later
+  // short-term gain taxed at 20% + cess, so using it up now costs 20.8% of it.
+  const secs: Security[] = [{ isin: 'X', name: 'X Ltd', taxType: 'equity', listed: true, price: rs(2000) }];
+  const fam = (st: number) => computeFamily({
+    members: [person('a', 'self', { income: [{ kind: 'salary', amount: rs(20_00_000), from: 'manual' }], carriedLoss: { st: rs(st), lt: 0 } })], securities: secs, txns: [buy('a', 'X', '2023-01-01', 1000, 1000)],
+  }, ASOF, R);
+
+  it('₹1,00,000 brought forward: a ₹1,25,000 harvest saves ₹16,250 later but uses up ₹20,800 of loss value, so none is suggested', () => {
+    expect(fam(1_00_000).moves.filter((x) => x.kind === 'harvest_gain' && !x.noRoom)).toHaveLength(0);
+  });
+
+  it('₹10,000 brought forward: ₹16,250 − ₹2,080 = ₹14,170, and the room line counts only the exemption used', () => {
+    const m = fam(10_000).moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ gain: rs(1_25_000), taxAvoided: rs(14_170) });
+    expect(m.reasons.some((r) => r.startsWith("Uses ₹1,15,000 of a's ₹1,25,000 tax-free room"))).toBe(true);
   });
 });
 

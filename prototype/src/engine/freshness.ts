@@ -13,7 +13,8 @@ export const accountKey = (memberId: string, account?: string) => `${memberId}|$
 const isFundStatement = (t: Txn) => t.source.startsWith('Mutual fund CAS') || t.source.startsWith('Combined CAS');
 
 type EvidenceState = {
-  txns: Txn[];
+  /** `importId`: the file a trade came from, when known (saved families have it). */
+  txns: Array<Txn & { importId?: string }>;
   positions?: HeldPosition[];
   brokerSummaries?: Array<{ memberId: string; account: string; summary: { from: ISODate | null; to: ISODate | null } }>;
   /** Imported files; a fund statement's period end dates each folio it lists. */
@@ -28,9 +29,9 @@ type EvidenceState = {
  * date's tax year (#48): a file of part of the year says nothing about a sale before it. So a P&L counts when it
  * starts by that 1 April; a fund statement through its chain of periods (`statementCover`), and a folio that has a
  * period is never dated by its trades; other trades when the account's trades of that kind in any file reach back to
- * that 1 April or earlier. Tradebooks carry no period, so a gap between two of them can't be seen: reaching back is
- * the most the files can show. An account with trades or a P&L but no such date gets the day before 1 April of its
- * newest one's tax year: gains booked since may be missing.
+ * that 1 April or earlier in the same file. Tradebooks carry no period, so a gap inside one file can't be seen:
+ * reaching back is the most it can show. An account with trades or a P&L is dated no earlier than the day before
+ * 1 April of its newest one's tax year: gains booked since may be missing.
  */
 function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
   const out = new Map<string, ISODate>();
@@ -43,10 +44,12 @@ function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
   // The earliest trade of each kind per account, in any file: how far back that kind of file reaches.
   const kindOf = (t: Txn) => (isTradebook(t) ? 'tb' : isFundStatement(t) ? 'fs' : null);
   const earliest = new Map<string, ISODate>();
+  // Per file (`importId`): a later file of the last month doesn't reach back because an older file did.
+  const fileKey = (t: Txn & { importId?: string }, kind: string) => `${kind}|${t.importId ?? ''}|${accountKey(t.memberId, t.account)}`;
   for (const t of state.txns) {
     const kind = kindOf(t);
-    const k = `${kind}|${accountKey(t.memberId, t.account)}`;
-    if (kind && t.date < (earliest.get(k) ?? '9999')) earliest.set(k, t.date);
+    const k = kind && fileKey(t, kind);
+    if (k && t.date < (earliest.get(k) ?? '9999')) earliest.set(k, t.date);
   }
   const unseen = new Map<string, ISODate>();
   const seen = (k: string, d: ISODate) => { if (d > (unseen.get(k) ?? '')) unseen.set(k, d); };
@@ -57,7 +60,7 @@ function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
     if (!room) { see(k, t.date); continue; }
     seen(k, t.date);
     if (kind === 'fs' && withPeriod.has(k)) continue;
-    if (earliest.get(`${kind}|${k}`)! <= taxYearStart(t.date)) see(k, t.date);
+    if (earliest.get(fileKey(t, kind))! <= taxYearStart(t.date)) see(k, t.date);
   }
   if (holdings) for (const p of state.positions ?? []) see(accountKey(p.memberId, p.account), p.asOf);
   for (const [k, d] of cover) see(k, d);
@@ -66,7 +69,8 @@ function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
     if (!room) see(k, to);
     else if (to) { seen(k, to); if (b.summary.from && b.summary.from <= taxYearStart(to)) see(k, to); }
   }
-  for (const [k, d] of unseen) if (!out.has(k)) out.set(k, addDays(taxYearStart(d), -1));
+  // Gains before 1 April don't touch this year's room, so the day before it is the earliest a room date need be.
+  for (const [k, d] of unseen) see(k, addDays(taxYearStart(d), -1));
   return out;
 }
 

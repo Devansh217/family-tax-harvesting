@@ -712,21 +712,26 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     return { st: before.st - after.st, lt: before.lt - after.lt };
   };
   /**
-   * The tax a gain booked now avoids later (#222): only the part that uses the exemption. The part a loss carried forward
-   * absorbs saves nothing, since kept, the loss would have cut a later gain just the same.
+   * The tax a gain booked now avoids later, less what the losses carried forward that it uses up could have saved
+   * (#222). Kept, a long-term loss would cut a later gain just the same, so the part it absorbs saves nothing; a
+   * short-term loss could cut a later short-term gain, so using it up costs it at the short-term rate. Never below 0.
    */
-  const avoidedBy = (gain: Paise, used: { st: Paise; lt: Paise }): Paise => Math.round(Math.max(0, gain - used.lt - used.st) * LT);
-  /** The card line for the part of a gain that uses a loss carried forward (#222). */
-  const lossSavesNothing = (used: { st: Paise; lt: Paise }): string[] => (used.lt + used.st > 0
-    ? [`The ${rupees(used.lt + used.st)} that uses the loss carried forward saves no tax later: kept, the loss would have cut a later gain just the same`]
-    : []);
-  /** The card's room line, naming a long-term loss carried forward that the gain uses first, then a short-term one it uses up. */
-  const roomWords = (v: MemberView, gain: Paise, used: { st: Paise; lt: Paise }, roomLine: string): string[] => [
-    used.lt > 0
-      ? `Uses ${rupees(used.lt)} of ${v.member.name}'s long-term loss carried forward${gain > used.lt ? ` and ${rupees(gain - used.lt)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March` : ''}`
-      : roomLine,
-    ...(used.st > 0 ? [`Also uses up ${rupees(used.st)} of ${v.member.name}'s short-term loss carried forward: by law it is set off against this gain first`] : []),
+  const avoidedBy = (gain: Paise, used: { st: Paise; lt: Paise }): Paise => Math.max(0, Math.round((gain - used.lt) * LT - used.st * ST));
+  /** The card lines for the part of a gain that uses a loss carried forward (#222). */
+  const lossSavesNothing = (used: { st: Paise; lt: Paise }): string[] => [
+    ...(used.lt > 0 ? [`The ${rupees(used.lt)} that uses the long-term loss carried forward saves no tax later: kept, the loss would have cut a later gain just the same`] : []),
+    ...(used.st > 0 ? [`Kept, the ${rupees(used.st)} of short-term loss could have cut a later short-term gain: ${rupees(Math.round(used.st * ST))} is taken off what this saves`] : []),
   ];
+  /** The card's room line, naming a long-term loss carried forward that the gain uses first, then a short-term one it uses up. */
+  const roomWords = (v: MemberView, gain: Paise, used: { st: Paise; lt: Paise }, roomLine: string): string[] => {
+    const inRoom = gain - used.lt - used.st;
+    const roomPart = `${rupees(inRoom)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March`;
+    return [
+      used.lt > 0 ? `Uses ${rupees(used.lt)} of ${v.member.name}'s long-term loss carried forward${inRoom > 0 ? ` and ${roomPart}` : ''}`
+        : used.st > 0 ? (inRoom > 0 ? `Uses ${roomPart}` : '') : roomLine,
+      ...(used.st > 0 ? [`Also uses up ${rupees(used.st)} of ${v.member.name}'s short-term loss carried forward: by law it is set off against this gain first`] : []),
+    ];
+  };
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
   // A listed fund (an ETF) has no direct plan to switch to, and a close-ended or interval scheme's direct plan cannot be

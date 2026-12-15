@@ -206,7 +206,7 @@ function PlacementRow({ move }: { move: PlacementMove }) {
           <span>{`${nameOf(move.fromId)} to ${nameOf(move.toId)}${move.account ? ` · ${move.account}` : ''}`}</span>
         </p>
         {move.oldData && <p className="tiny" style={{ color: 'var(--time)' }}>{`Based on data from ${dateLabel(move.oldData)}. Check you still hold these before acting.`}</p>}
-        {move.roomMayBeSmaller && <p className="tiny" style={{ color: 'var(--time)' }}>{`Gains booked since ${dateLabel(move.roomMayBeSmaller)} aren't counted, so the tax-free room may be smaller. Import this year's tax P&L before acting.`}</p>}
+        {move.roomMayBeSmaller && <p className="tiny" style={{ color: 'var(--time)' }}>{`Gains booked since ${dateLabel(move.roomMayBeSmaller)} may not be counted, so the tax-free room may be smaller. Import this year's tax P&L before acting.`}</p>}
         {asking && (
           <div className="stack" style={{ gap: 6 }}>
             <p className="small">{`This is ${inr(move.value)} that becomes ${nameOf(move.toId)}'s for good. Sleep on it?`}</p>
