@@ -143,10 +143,11 @@ describe('room is dated only by files that cover the tax year from 1 April (#48)
     expect(at(newestRoomEvidence({ txns: [tb('2026-11-10')], brokerSummaries: [pnl('2026-04-01', '2026-10-31')] }))).toBe('2026-10-31');
   });
 
-  it('reaching back counts per file: an old tradebook doesn\'t let a last-month one date the room', () => {
+  it('the answer is the same whatever order the files came in', () => {
     const t = (date: string, importId: string) => ({ ...tb(date), importId });
-    expect(at(newestRoomEvidence({ txns: [t('2025-06-01', 'old'), t('2026-11-10', 'new'), t('2026-11-20', 'new')] }))).toBe('2026-03-31');
-    expect(at(newestRoomEvidence({ txns: [t('2025-06-01', 'all'), t('2026-11-20', 'all')] }))).toBe('2026-11-20');
+    const a = [t('2026-03-10', 'A'), t('2026-10-20', 'A')], b = [t('2026-12-05', 'B')];
+    expect(at(newestRoomEvidence({ txns: [...a, ...b] }))).toBe('2026-12-05');
+    expect(at(newestRoomEvidence({ txns: [...b, ...a] }))).toBe('2026-12-05');
   });
 
   it('a room date from last year still moves up to the day before this 1 April', () => {

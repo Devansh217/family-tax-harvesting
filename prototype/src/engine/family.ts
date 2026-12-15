@@ -730,7 +730,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       used.lt > 0 ? `Uses ${rupees(used.lt)} of ${v.member.name}'s long-term loss carried forward${inRoom > 0 ? ` and ${roomPart}` : ''}`
         : used.st > 0 ? (inRoom > 0 ? `Uses ${roomPart}` : '') : roomLine,
       ...(used.st > 0 ? [`Also uses up ${rupees(used.st)} of ${v.member.name}'s short-term loss carried forward: by law it is set off against this gain first`] : []),
-    ];
+    ].filter((x) => x);
   };
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
