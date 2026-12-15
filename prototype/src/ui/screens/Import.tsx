@@ -14,6 +14,7 @@ import { DUR, fade, instant, Presence, SPRING, useInstant } from '../motion';
 import { Icon, Svg } from '../parts';
 import { importHref } from '../plan';
 import { isPdf, readPdf as readPdfFile, readSpreadsheet } from '../readers';
+import { fileTooLarge } from '../fileSize';
 import { SampleBanner } from './Home';
 import { ItemCard, nextItemId, resultOf, type Item } from './ImportCard';
 import { Figure } from '../Figure';
@@ -207,6 +208,8 @@ function MemberChecklist({ memberId }: { memberId: string }) {
   const addFiles = async (files: FileList | File[]) => {
     for (const file of Array.from(files)) {
       const id = nextItemId();
+      const tooLarge = fileTooLarge(file);
+      if (tooLarge) { setItems((xs) => [{ id, name: file.name, status: 'error', error: tooLarge }, ...xs]); continue; }
       setItems((xs) => [{ id, name: file.name, file, status: 'reading' }, ...xs]);
       if (isPdf(file)) { void readPdf(id, file); continue; }
       try {
