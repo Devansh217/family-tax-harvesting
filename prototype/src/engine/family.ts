@@ -582,8 +582,13 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   for (const g of pnlGroups(thisYear)) {
     const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
     const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
+    // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
+    // ETFs, and the engine can't tell those apart. So a listed sale that isn't equity counts against Zerodha's Shares
+    // totals only when it is a loss: the correction is then never below the true one, whichever row Zerodha used (#202).
+    const zerodha = g.group.some((b) => b.summary.broker === 'Zerodha');
+    const outOfZerodhaEquity = (r: Realised) => zerodha && r.taxType !== 'equity' && r.gain >= 0;
     catsOf(g.summary).forEach(([label, , term, eq], i) => {
-      const inCat = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
+      const inCat = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq && !(eq && outOfZerodhaEquity(r));
       const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
       if (!withTotal.length) return;
       const perPnl = withTotal.reduce((a, b) => {
