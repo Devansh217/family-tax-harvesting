@@ -1052,7 +1052,7 @@ describe('old data marks', () => {
   it('flags room on a fresh account\'s harvest when the same member has an old account', () => {
     const fam = computeFamily({
       members: [person('a', 'self')], securities: [sec('X', 2000), sec('Y', 1000)],
-      txns: [tb('a', 'X', '2023-01-01', 500, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('a', 'Y', OLD, 10, 1000, 'Angel One')],
+      txns: [tb('a', 'X', '2023-01-01', 500, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('a', 'Y', '2024-01-01', 10, 1000, 'Angel One'), tb('a', 'Y', OLD, 10, 1000, 'Angel One')],
     }, ASOF, R);
     const h = fam.moves.find((x) => x.kind === 'harvest_gain' && x.isin === 'X')!;
     expect(h.oldData).toBeUndefined();
@@ -1063,7 +1063,7 @@ describe('old data marks', () => {
     const fam = computeFamily({
       members: [person('a', 'self'), person('p', 'parent', { age: 64 })],
       securities: [sec('X', 2000), sec('Z', 1000)],
-      txns: [tb('a', 'X', '2020-01-01', 1000, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('p', 'Z', OLD, 10, 1000, 'Angel One')],
+      txns: [tb('a', 'X', '2020-01-01', 1000, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('p', 'Z', '2024-01-01', 10, 1000, 'Angel One'), tb('p', 'Z', OLD, 10, 1000, 'Angel One')],
     }, ASOF, R);
     const g = fam.moves.find((x) => x.kind === 'gift')!;
     expect(g.roomMayBeSmaller).toBe(OLD);
@@ -1151,6 +1151,18 @@ describe('old data marks', () => {
     expect(m.oldData).toBeUndefined();
     expect(m.roomMayBeSmaller).toBeUndefined();
     expect(fam.oldRoom).toEqual([]);
+  });
+
+  it('a fresh tradebook of the last month alone still marks the room: a sale earlier this year may be in no file (#48)', () => {
+    const fam = computeFamily({
+      members: [person('a', 'self')], securities: [sec('X', 2000)],
+      // Units from an earlier file of another kind; the only tradebook covers November.
+      txns: [{ ...buy('a', 'X', '2023-01-01', 500, 1000), account: 'Zerodha' }, tb('a', 'X', '2026-11-01', 1, 1000, 'Zerodha'), tb('a', 'X', '2026-11-20', 1, 1000, 'Zerodha')],
+    }, '2026-11-25', R);
+    const h = fam.moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(h).toBeDefined();
+    expect(h.oldData).toBeUndefined();
+    expect(h.roomMayBeSmaller).toBe('2026-03-31');
   });
 
   it('fresh tradebook account plus old holdings-only account: the room is marked from the holdings date', () => {
@@ -1423,6 +1435,48 @@ describe('a long-term loss left over this year (#188)', () => {
   });
 });
 
+describe('a harvest that uses a loss carried forward saves only what uses the exemption (#222)', () => {
+  // Made-up: ₹20 L income, 1,000 shares bought at ₹1,000 in 2023, now ₹2,000, and ₹5,00,000 of long-term loss brought
+  // forward. A ₹6,25,000 harvest is the right size, but kept, the loss would cut a later long-term gain just the same:
+  // only the ₹1,25,000 inside the exemption saves tax, ₹1,25,000 × 13% = ₹16,250 (hand-checked).
+  const secs: Security[] = [{ isin: 'X', name: 'X Ltd', taxType: 'equity', listed: true, price: rs(2000) }];
+  const fam = (lt: number) => computeFamily({
+    members: [person('a', 'self', { carriedLoss: { st: 0, lt: rs(lt) } })], securities: secs, txns: [buy('a', 'X', '2023-01-01', 1000, 1000)],
+  }, ASOF, R);
+
+  it('₹5 L brought forward: ₹16,250 less tax later, and the card says the loss part saves nothing', () => {
+    const m = fam(5_00_000).moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ qty: q(625), gain: rs(6_25_000), taxAvoided: rs(16_250) });
+    expect(m.saving).toBe(rs(16_250) - m.costs);
+    expect(m.reasons).toContain('Selling and buying back the next day resets the cost, so ₹16,250 less tax when sold later');
+    expect(m.reasons).toContain('The ₹5,00,000 that uses the long-term loss carried forward saves no tax later: kept, the loss would have cut a later gain just the same');
+  });
+
+  it('₹20,000 brought forward (the #188 example): ₹16,250, not ₹18,850', () => {
+    const m = fam(20_000).moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ gain: rs(1_45_000), taxAvoided: rs(16_250) });
+  });
+});
+
+describe('a harvest that uses up a short-term loss carried forward counts what that loss could have saved (#222 review)', () => {
+  // Made-up: ₹20 L income, the same holding, and a short-term loss brought forward. Kept, that loss could cut a later
+  // short-term gain taxed at 20% + cess, so using it up now costs 20.8% of it.
+  const secs: Security[] = [{ isin: 'X', name: 'X Ltd', taxType: 'equity', listed: true, price: rs(2000) }];
+  const fam = (st: number) => computeFamily({
+    members: [person('a', 'self', { income: [{ kind: 'salary', amount: rs(20_00_000), from: 'manual' }], carriedLoss: { st: rs(st), lt: 0 } })], securities: secs, txns: [buy('a', 'X', '2023-01-01', 1000, 1000)],
+  }, ASOF, R);
+
+  it('₹1,00,000 brought forward: a ₹1,25,000 harvest saves ₹16,250 later but uses up ₹20,800 of loss value, so none is suggested', () => {
+    expect(fam(1_00_000).moves.filter((x) => x.kind === 'harvest_gain' && !x.noRoom)).toHaveLength(0);
+  });
+
+  it('₹10,000 brought forward: ₹16,250 − ₹2,080 = ₹14,170, and the room line counts only the exemption used', () => {
+    const m = fam(10_000).moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ gain: rs(1_25_000), taxAvoided: rs(14_170) });
+    expect(m.reasons.some((r) => r.startsWith("Uses ₹1,15,000 of a's ₹1,25,000 tax-free room"))).toBe(true);
+  });
+});
+
 describe('one account under labels typed differently (#84)', () => {
   // Made-up: "Angel One" holds a guessed 40 and a dated 30; a second tradebook labels the same account "angel one" (a
   // dated 30). First in, first out across the real account sells the guessed units first, so no move is safe.
@@ -1447,6 +1501,22 @@ describe('one account under labels typed differently (#84)', () => {
   it('two real accounts still keep two queues', () => {
     const fam = computeFamily(state(['Angel One', 'Zerodha']), ASOF, R);
     expect(fam.moves.filter((m) => m.kind === 'harvest_gain').map((m) => m.account)).toEqual(['Zerodha']);
+  });
+
+  it('a same-day sell and buy-back under two spellings is squared off as intraday, as under one (#224)', () => {
+    // Made-up: 10 bought in 2022; on 1 Sep 2026, 5 sold as "Angel One" and 5 bought back as "angel one".
+    const t = (account: string, date: string, side: 'buy' | 'sell', units: number, price: number): Txn =>
+      ({ id: `${account}${date}${side}`, memberId: 'a', isin: 'X', date, side, qty: units * QTY_SCALE, amount: rs(units * price), source: 't', account });
+    const run = (second: string) => computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(300) }],
+      txns: [t('Angel One', '2022-01-10', 'buy', 10, 100), t('Angel One', '2026-09-01', 'sell', 5, 200), t(second, '2026-09-01', 'buy', 5, 200)],
+    }, ASOF, R).ledger;
+    const one = run('Angel One'), two = run('angel one');
+    expect(two.intraday).toEqual(one.intraday);
+    expect(two.intraday).toEqual([expect.objectContaining({ account: 'Angel One', qty: 5 * QTY_SCALE })]);
+    expect(two.realised).toEqual([]);
+    expect(two.lots.get('a|X|Angel One')).toEqual(one.lots.get('a|X|Angel One'));
   });
 });
 

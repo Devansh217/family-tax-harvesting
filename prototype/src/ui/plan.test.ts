@@ -199,7 +199,7 @@ describe('old-data marks (plan)', () => {
     expect(v.done.map((d) => d.note)).toEqual([
       undefined,
       'Left out of the totals: it was based on data from 31 Mar 2026.',
-      "Left out of the totals: gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller.",
+      "Left out of the totals: gains booked since 15 Apr 2026 may not have been counted, so the tax-free room may have been smaller.",
     ]);
   });
 
@@ -330,7 +330,7 @@ describe('old-data marks (plan)', () => {
     expect(keys.indexOf('old_room')).toBe(keys.indexOf('old_data') + 1);
     expect(gaps.find((g) => g.key === 'old_room')).toMatchObject({
       memberId: 'a', href: '#import-a', action: 'Import',
-      text: "Asha's tax-free room: gains booked since 31 Mar 2026 aren't counted. Import this year's tax P&L.",
+      text: "Asha's tax-free room: gains booked since 31 Mar 2026 may not be counted. Import this year's tax P&L.",
     });
   });
 });
@@ -435,7 +435,7 @@ describe('the savings moment (#108)', () => {
     expect(rows.filter((r) => r.counted).map((r) => [r.move.isin.slice(3), r.gain, r.done])).toEqual([['1', 10_000_00, true], ['2', 30_000_00, false], ['8', 2_500_00, false]]);
     expect(rows.filter((r) => r.counted).reduce((x, r) => x + r.gain, 0)).toBe(v.gainTotal);
     expect(rows.filter((r) => !r.counted).map((r) => [r.move.isin.slice(3), r.reason])).toEqual([
-      ['4', "gains booked since 15 Apr 2026 weren't counted, so the tax-free room may have been smaller"],
+      ['4', "gains booked since 15 Apr 2026 may not have been counted, so the tax-free room may have been smaller"],
       ['3', 'it was based on data from 31 Mar 2026'],
     ]);
   });

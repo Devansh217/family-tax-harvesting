@@ -23,16 +23,54 @@ type EvidenceState = {
 /**
  * Per account, the newest of: the last tradebook or fund-statement trade, a fund statement's period end, the end of a
  * counting Tax P&L, and (when `holdings`) a holdings file's date.
+ *
+ * For the room (`holdings` false) a date counts only when the files show the account's gains from 1 April of that
+ * date's tax year (#48): a file of part of the year says nothing about a sale before it. So a P&L counts when it
+ * starts by that 1 April; a fund statement through its chain of periods (`statementCover`), and a folio that has a
+ * period is never dated by its trades; other trades when the account's trades of that kind in any file reach back to
+ * that 1 April or earlier. Tradebooks carry no period, so a gap between two of them can't be seen: reaching back is
+ * the most the files can show (#225). An account with trades or a P&L is dated no earlier than the day before
+ * 1 April of its newest one's tax year: gains booked since may be missing.
  */
 function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
   const out = new Map<string, ISODate>();
   const see = (k: string, d: ISODate | null | undefined) => {
     if (d && d > (out.get(k) ?? '')) out.set(k, d);
   };
-  for (const t of state.txns) if (isTradebook(t) || isFundStatement(t)) see(accountKey(t.memberId, t.account), t.date);
+  const room = !holdings;
+  const cover = statementCover(state);
+  const withPeriod = new Set((state.imports ?? []).flatMap((i) => (i.statementFrom && i.statementTo ? (i.accounts ?? []).map((a) => accountKey(i.memberId, a)) : [])));
+  // The earliest trade of each kind per account, in any file: how far back that kind of file reaches.
+  const kindOf = (t: Txn) => (isTradebook(t) ? 'tb' : isFundStatement(t) ? 'fs' : null);
+  const earliest = new Map<string, ISODate>();
+  // Per account, not per file: a trade already held keeps the first file's import id, so a per-file test would depend
+  // on import order. An old file plus one of the last month still reaches back: tradebook spans aren't kept yet (#225).
+  const fileKey = (t: Txn, kind: string) => `${kind}|${accountKey(t.memberId, t.account)}`;
+  for (const t of state.txns) {
+    const kind = kindOf(t);
+    const k = kind && fileKey(t, kind);
+    if (k && t.date < (earliest.get(k) ?? '9999')) earliest.set(k, t.date);
+  }
+  const unseen = new Map<string, ISODate>();
+  const seen = (k: string, d: ISODate) => { if (d > (unseen.get(k) ?? '')) unseen.set(k, d); };
+  for (const t of state.txns) {
+    const kind = kindOf(t);
+    if (!kind) continue;
+    const k = accountKey(t.memberId, t.account);
+    if (!room) { see(k, t.date); continue; }
+    seen(k, t.date);
+    if (kind === 'fs' && withPeriod.has(k)) continue;
+    if (earliest.get(fileKey(t, kind))! <= taxYearStart(t.date)) see(k, t.date);
+  }
   if (holdings) for (const p of state.positions ?? []) see(accountKey(p.memberId, p.account), p.asOf);
-  for (const [k, d] of statementCover(state)) see(k, d);
-  for (const b of countingSummaries(state.brokerSummaries ?? [])) see(accountKey(b.memberId, b.account), b.summary.to);
+  for (const [k, d] of cover) see(k, d);
+  for (const b of countingSummaries(state.brokerSummaries ?? [])) {
+    const k = accountKey(b.memberId, b.account), to = b.summary.to;
+    if (!room) see(k, to);
+    else if (to) { seen(k, to); if (b.summary.from && b.summary.from <= taxYearStart(to)) see(k, to); }
+  }
+  // Gains before 1 April don't touch this year's room, so the day before it is the earliest a room date need be.
+  for (const [k, d] of unseen) see(k, addDays(taxYearStart(d), -1));
   return out;
 }
 

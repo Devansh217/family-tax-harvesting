@@ -43,7 +43,7 @@ function markedWhenDone(records: RecommendationRecord[]): Map<string, Move> {
 /** Why a move on old data, or with room that may be smaller, is not counted ("it was based on data from …"). */
 export const flaggedReason = (m: Move) =>
   m.oldData ? `it was based on data from ${dateLabel(m.oldData)}`
-    : m.roomMayBeSmaller ? `gains booked since ${dateLabel(m.roomMayBeSmaller)} weren't counted, so the tax-free room may have been smaller`
+    : m.roomMayBeSmaller ? `gains booked since ${dateLabel(m.roomMayBeSmaller)} may not have been counted, so the tax-free room may have been smaller`
       : undefined;
 
 /** Why a done move on old data, or with room that may be smaller, is left out of the totals. */
@@ -321,7 +321,7 @@ export function planGaps(
       if (o.memberId !== id) continue;
       out.push({
         memberId: id, key: 'old_room', href: importHref(id), action: 'Import',
-        text: `${possessive(name)} tax-free room: gains booked since ${dateLabel(o.since)} aren't counted. Import this year's tax P&L.`,
+        text: `${possessive(name)} tax-free room: gains booked since ${dateLabel(o.since)} may not be counted. Import this year's tax P&L.`,
       });
     }
   }

@@ -159,7 +159,8 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
       });
     }
   }
-  return { lots, realised, intraday, warnings };
+  // An intraday row carries its account's queue label, like the lots and sales (#224).
+  return { lots, realised, intraday: intraday.map((x) => ({ ...x, account: labels.get(`${x.memberId}|${normAccount(x.account)}`) ?? x.account })), warnings };
 }
 
 /**
@@ -174,7 +175,8 @@ export function splitIntraday(txns: Txn[]): { delivery: Txn[]; intraday: Intrada
   const intraday: IntradayTrade[] = [];
   for (const t of txns) {
     if (t.left) { delivery.push(t); continue; }
-    const k = `${t.memberId}|${t.account ?? ''}|${t.isin}|${t.date}`;
+    // One real account whatever the label's case or spaces, as the ledger's queues (#224).
+    const k = `${t.memberId}|${normAccount(t.account)}|${t.isin}|${t.date}`;
     const g = groups.get(k) ?? [];
     g.push(t);
     groups.set(k, g);
