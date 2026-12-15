@@ -1,5 +1,5 @@
 import { isClosedScheme, isElssFund } from './categories';
-import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
+import { accountKey, isOld, newestEvidence, newestRoomEvidence, type TradeSpan } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
 import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
 import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
@@ -34,8 +34,8 @@ export interface FamilyState {
   funds?: FundsMap;
   /** Units holdings files say each member holds: fill in lots bought before the trade history (openingLots.ts). */
   positions?: HeldPosition[];
-  /** Imported files; a fund statement's period end dates its folios for the old-data marks (freshness.ts). */
-  imports?: Array<{ memberId: string; statementTo?: ISODate; accounts?: string[] }>;
+  /** Imported files: a fund statement's period and a tradebook's span date accounts for the old-data marks (freshness.ts). */
+  imports?: Array<{ memberId: string; statementFrom?: ISODate; statementTo?: ISODate; accounts?: string[]; tradeSpans?: TradeSpan[] }>;
   /** Moves the family picked a day for. They are sized first, in date order, and hold their room. */
   datedMoves?: DatedMove[];
   /** The family's records. A dated move that is done (marked or seen in a statement) is retired: no longer sized first. */
