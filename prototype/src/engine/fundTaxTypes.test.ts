@@ -242,6 +242,14 @@ describe('the notice: funds whose type this build now knows', () => {
   it('lists funds typed by a name word or a curated entry, not ones typed by heading alone or still check', () => {
     expect(newlyKnownFunds(secs).map((x) => x.isin)).toEqual([gold, tataFof]);
   });
+  it('leaves out an equity index fund found by its index name, under the old heading too (#131)', () => {
+    // The notice says these funds were taxed at slab with no moves until now. Nifty, Sensex and BSE index funds have
+    // been equity by name since the first fund-type build, so naming them would tell every such family something false.
+    const taurus = 'INF000TAU001';
+    const old = withFunds([s(taurus)], { date: '2026-11-28', funds: { [taurus]: { c: OLD_INDEX, n: 'Taurus Nifty 50 Index Fund' } } }, {});
+    expect(old[0]!.taxType).toBe('equity');
+    expect(newlyKnownFunds(old)).toEqual([]);
+  });
   it('leaves out a fund the family picked itself', () => {
     expect(newlyKnownFunds(withFunds([s(gold), s(tataFof)], file, { [gold]: 'slab' })).map((x) => x.isin)).toEqual([tataFof]);
   });
@@ -401,5 +409,48 @@ describe('#196 a broker correction to share gains is equity only when every list
     const fam = family(niftySale, 5_000);
     expect(fam.brokerAdjustments[0]).toMatchObject({ gain: rs(-15_000) });
     expect(fam.brokerAdjustments[0]!.fundTypeUnknown).toBeUndefined();
+  });
+});
+
+describe('#202 Zerodha leaves gold, silver, debt and liquid ETFs out of its Equity rows', () => {
+  // Made-up: one member, ₹20 L salary, one listed ETF sale in the history, and a Zerodha Tax P&L for the year.
+  // Zerodha puts gold, debt and liquid ETFs under Non Equity, but international ETFs under Equity; the engine can't tell
+  // these apart (both are taxed as other long-term), so a non-equity listed sale counts against the Equity rows only
+  // when that gives the larger (safer) correction: never a gain a Zerodha Equity row may have left out.
+  const rs = (n: number) => Math.round(n * 100);
+  const me: Member = { id: 'a', name: 'T', relation: 'self', age: 40, regime: 'new', type: 'person', income: [{ kind: 'salary', amount: rs(20_00_000), from: 'manual' }] };
+  const etf: Security = { isin: 'INF000GLE002', name: 'Example Gold ETF', taxType: 'other_lt', listed: true, price: rs(150) };
+  const trade = (side: 'buy' | 'sell', date: string, amount: number) =>
+    ({ id: `e${side}`, memberId: 'a', isin: etf.isin, date, side, qty: 1000 * QTY_SCALE, amount: rs(amount), source: 't', account: 'Z' });
+  const pnl = (broker: string, lt: number) => ({ memberId: 'a', account: 'Z', summary: { broker, from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: rs(lt), mfShortTerm: null, mfLongTerm: null } });
+  const family = (sell: number, broker: string, lt: number) =>
+    computeFamily({ members: [me], securities: [etf], txns: [trade('buy', '2023-01-01', 1_00_000), trade('sell', '2026-08-01', sell)], positions: [], brokerSummaries: [pnl(broker, lt)] } as unknown as FamilyState, '2026-11-29', R);
+
+  it('a gold ETF gain that Zerodha keeps out of Equity books no share correction, so the room stays ₹1,25,000', () => {
+    const fam = family(1_30_000, 'Zerodha', 0);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.members[0]!.year.room.free).toBe(rs(1_25_000));
+  });
+
+  it('an ETF gain that Zerodha counts in Equity (an international ETF) matches the history: no correction, no hold', () => {
+    const fam = family(1_30_000, 'Zerodha', 30_000);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.heldMembers).toEqual([]);
+  });
+
+  it('with a sale missing as well, the ETF gain is left out of the comparison, so the missing gain is never smaller', () => {
+    // Zerodha's ₹50,000 is ₹30,000 of ETF plus ₹20,000 missing, or ₹50,000 missing beside a gold ETF it left out.
+    const fam = family(1_30_000, 'Zerodha', 50_000);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Shares, long-term', gain: rs(50_000), fundTypeUnknown: true })]);
+  });
+
+  it('an ETF loss still counts against the Equity rows, so a loss is never taken twice', () => {
+    const fam = family(90_000, 'Zerodha', -10_000);
+    expect(fam.brokerAdjustments).toEqual([]);
+  });
+
+  it('another broker\'s Shares totals still include every listed sale', () => {
+    const fam = family(1_30_000, 'Angel One', 30_000);
+    expect(fam.brokerAdjustments).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeFamily } from './engine/family';
-import { FY_2026_27 } from './engine/rules';
+import { FY_2026_27, rulesFor } from './engine/rules';
 import { parseTablePreview, previewTable, readHoldings, type ParseResult } from './parsers';
 import { sampleState } from './sample';
 import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, removeMember, RESTORE_ALERTS_NOTE, setNoFiles, setTermAnswer, type AppState } from './store';
@@ -206,7 +206,7 @@ describe('importing', () => {
 
 describe('sample family', () => {
   it('produces the numbers shown in the design', () => {
-    const s = sampleState();
+    const s = sampleState('2026-11-14');
     const fam = computeFamily(s, '2026-11-14', FY_2026_27);
     const by = (id: string) => fam.members.find((m) => m.member.id === id)!;
     expect(by('a').year.room.free).toBe(15_000_00);
@@ -216,6 +216,28 @@ describe('sample family', () => {
     expect(fam.moves.some((m) => m.kind === 'wait' && m.isin === 'INE040A01034')).toBe(true);
     expect(fam.moves.some((m) => m.kind === 'gift' && m.toId === 'k')).toBe(true);
     expect(fam.moves.some((m) => m.kind === 'gift' && m.toId === 'm')).toBe(false);
+  });
+
+  it('keeps its own dates in FY 2026-27 (#219)', () => {
+    const s = sampleState('2026-12-03');
+    expect(s.securities.every((x) => x.priceDate === '2026-11-13')).toBe(true);
+    expect(s.txns.map((x) => x.date)).toContain('2026-07-15');
+    expect(s.members.find((m) => m.id === 'a')!.dob).toBe('1988-06-15');
+  });
+
+  it('moves by whole tax years, so a later year shows the same plan (#219)', () => {
+    const now = sampleState('2026-11-14'), later = sampleState('2027-06-10');
+    expect(later.txns.map((x) => x.date)).toEqual(now.txns.map((x) => `${Number(x.date.slice(0, 4)) + 1}${x.date.slice(4)}`));
+    expect(later.securities.every((x) => x.priceDate === '2027-11-13')).toBe(true);
+    expect(later.members.find((m) => m.id === 'k')!.dob).toBe('2008-05-09');
+    const fam = computeFamily(later, '2027-11-14', rulesFor('2027-11-14'));
+    const by = (id: string) => fam.members.find((m) => m.member.id === id)!;
+    expect(by('a').year.room.free).toBe(15_000_00);
+    expect(by('m').year.room.free).toBe(1_05_000_00);
+    expect(by('r').year.stNet).toBe(12_400_00);
+    expect(by('k').year.bonus.free).toBe(4_00_000_00);
+    expect(fam.moves.some((m) => m.kind === 'wait' && m.isin === 'INE040A01034')).toBe(true);
+    expect(fam.moves.some((m) => m.kind === 'gift' && m.toId === 'k')).toBe(true);
   });
 });
 
@@ -366,7 +388,7 @@ describe('migrating saved families', () => {
 
   it('an equity-only family saved before the change keeps its tax figures', () => {
     // Review Focus #1. Figures recorded from the engine before the member change (sample family, 15 Nov 2026).
-    const old = sampleState();
+    const old = sampleState('2026-11-15');
     const legacy = { a: rs(30_00_000), m: rs(18_00_000), r: rs(4_60_000), s: rs(4_20_000), k: 0 } as Record<string, number>;
     const saved = oldState({}, {
       ...old,
