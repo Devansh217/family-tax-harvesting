@@ -5,7 +5,7 @@ import type { ConfirmedSip } from './engine/sips';
 import type { Snapshot } from './ui/market';
 import type { RecommendationRecord } from './engine/records';
 import { isHoldingsFileFund, isHoldingsFileRow, isTaxPnlSource, normAccount } from './engine/openingLots';
-import { accountKey, newestEvidence } from './engine/freshness';
+import { accountKey, newestEvidence, type TradeSpan } from './engine/freshness';
 import { todayISO } from './engine/dates';
 import { FY_2026_27 } from './engine/rules';
 import type { ISODate, Member, Paise, Qty, Security, TaxType, TermAnswer, Txn } from './engine/types';
@@ -24,6 +24,8 @@ export interface ImportRecord {
   statementFrom?: ISODate;
   statementTo?: ISODate;
   accounts?: string[];
+  /** A tradebook's first and last trade per account, from its own rows: dates the room (#225, freshness.ts). */
+  tradeSpans?: TradeSpan[];
 }
 
 /** Units a statement says a member holds, to check the trade history against. */
@@ -358,9 +360,22 @@ export function applyImport(state: AppState, memberId: string, fileName: string,
     }
   }
 
+  // A tradebook's own span per account, from every row it holds, kept or not: reading it after duplicates are dropped
+  // would depend on import order (#225).
+  const tradeSpans: TradeSpan[] = [];
+  if (r.format.startsWith('Trade history')) {
+    const by = new Map<string, TradeSpan>();
+    for (const t of r.txns) {
+      const account = t.account ?? opts.account ?? '', k = normAccount(account), sp = by.get(k);
+      if (!sp) by.set(k, { account, from: t.date, to: t.date });
+      else { if (t.date < sp.from) sp.from = t.date; if (t.date > sp.to) sp.to = t.date; }
+    }
+    tradeSpans.push(...by.values());
+  }
   s.imports.push({
     id: importId, memberId, fileName, format: r.format, at: new Date().toISOString(), txns: added, prices: r.prices.length, warnings: r.warnings,
     ...(validPeriod(r.statementFrom, r.statementTo) ? { statementFrom: r.statementFrom, statementTo: r.statementTo, accounts: r.statementAccounts ?? [] } : {}),
+    ...(tradeSpans.length ? { tradeSpans } : {}),
   });
   return s;
 }
@@ -373,9 +388,12 @@ function validPeriod(from: unknown, to: unknown): boolean {
 
 /** An import record from a saved copy or backup, keeping its statement period only when it is well formed. */
 function cleanImport(i: ImportRecord): ImportRecord {
-  const { statementFrom, statementTo, accounts, ...rest } = i;
+  const { statementFrom, statementTo, accounts, tradeSpans, ...rest } = i;
   const ok = validPeriod(statementFrom, statementTo) && Array.isArray(accounts) && accounts.every((a) => typeof a === 'string');
-  return ok ? { ...rest, statementFrom, statementTo, accounts } : rest;
+  // Tradebook spans (#225) are kept only when every one is well formed; without them the room falls back to the older rule.
+  const spansOk = Array.isArray(tradeSpans) && tradeSpans.length > 0
+    && tradeSpans.every((sp) => sp && typeof sp === 'object' && typeof sp.account === 'string' && validPeriod(sp.from, sp.to));
+  return { ...rest, ...(ok ? { statementFrom, statementTo, accounts } : {}), ...(spansOk ? { tradeSpans } : {}) };
 }
 
 /**

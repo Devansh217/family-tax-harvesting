@@ -154,3 +154,35 @@ describe('room is dated only by files that cover the tax year from 1 April (#48)
     expect(at(newestRoomEvidence({ txns: [tb('2026-11-10')], brokerSummaries: [pnl('2025-04-01', '2025-11-30')] }))).toBe('2026-03-31');
   });
 });
+
+describe('tradebook spans per file: a gap between two tradebooks is seen (#225)', () => {
+  const at = (m: Map<string, string>, k = 'a|zerodha') => m.get(k);
+  const tb = (date: string) => buy(date, 'Trade history (Zerodha)', 'Zerodha');
+  const span = (from: string, to: string, account = 'Zerodha') => ({ memberId: 'a', tradeSpans: [{ account, from, to }] });
+
+  it('an old tradebook plus one of the last month does not clear the mark', () => {
+    // File A: 1 Jun 2025. File B: 10 and 20 Nov 2026. A sale between them may be in no file.
+    const room = newestRoomEvidence({ txns: [tb('2025-06-01'), tb('2026-11-10'), tb('2026-11-20')], imports: [span('2025-06-01', '2025-06-01'), span('2026-11-10', '2026-11-20')] });
+    expect(at(room)).toBe('2026-03-31');
+  });
+
+  it('a re-exported full-year tradebook clears it, in either import order', () => {
+    const txns = [tb('2025-06-01'), tb('2026-03-20'), tb('2026-11-20')];
+    const older = span('2025-06-01', '2025-06-01'), full = span('2025-06-01', '2026-11-20');
+    expect(at(newestRoomEvidence({ txns, imports: [older, full] }))).toBe('2026-11-20');
+    expect(at(newestRoomEvidence({ txns, imports: [full, older] }))).toBe('2026-11-20');
+  });
+
+  it('spans are matched by account, whatever its spaces and case', () => {
+    expect(at(newestRoomEvidence({ txns: [tb('2026-03-20'), tb('2026-11-20')], imports: [span('2026-03-20', '2026-11-20', ' zerodha ')] }))).toBe('2026-11-20');
+  });
+
+  it('older saves, with no span on any import, keep the account-wide rule', () => {
+    expect(at(newestRoomEvidence({ txns: [tb('2025-06-01'), tb('2026-11-10'), tb('2026-11-20')], imports: [{ memberId: 'a' }] }))).toBe('2026-11-20');
+  });
+
+  it('the units are still dated by the newest trade', () => {
+    expect(at(newestEvidence({ txns: [tb('2025-06-01'), tb('2026-11-20')], imports: [span('2025-06-01', '2025-06-01'), span('2026-11-20', '2026-11-20')] }))).toBe('2026-11-20');
+  });
+});
+
