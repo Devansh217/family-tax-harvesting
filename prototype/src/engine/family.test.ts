@@ -746,6 +746,32 @@ describe('switch fix round 1', () => {
     expect(sw.reasons.join(' ')).not.toMatch(/tax-free room/);
   });
 
+  describe('a switch at a loss or no gain says so, not room or low income (#207)', () => {
+    const rich = person('a', 'self', { income: [{ kind: 'salary', amount: rs(30_00_000), from: 'manual' }] });
+    const switchOf = (sec: Security, buyRs: number) => {
+      const fam = computeFamily({ members: [rich], securities: [sec], txns: [buy('a', 'INFREG', '2023-01-01', 3000, buyRs)] }, ASOF, R);
+      return fam.moves.find((x) => x.kind === 'switch_direct')!;
+    };
+    it('an equity switch at a loss', () => {
+      const sw = switchOf(reg({ price: rs(180) }), 200);
+      expect(sw.when).toBe('now');
+      expect(sw.reasons).toContain('No tax: these units are at a loss');
+      expect(sw.reasons.join(' ')).not.toMatch(/tax-free room|taxable limit/);
+    });
+    it('an equity switch at no gain', () => {
+      const sw = switchOf(reg({ price: rs(180) }), 180);
+      expect(sw.when).toBe('now');
+      expect(sw.reasons).toContain('No tax: these units have no gain');
+      expect(sw.reasons.join(' ')).not.toMatch(/tax-free room|taxable limit/);
+    });
+    it('a slab-fund switch at a loss for a member well over the taxable limit', () => {
+      const sw = switchOf(reg({ taxType: 'slab', category: 'Debt Scheme - Gilt Fund', price: rs(180) }), 200);
+      expect(sw.when).toBe('now');
+      expect(sw.reasons).toContain('No tax: these units are at a loss');
+      expect(sw.reasons.join(' ')).not.toMatch(/tax-free room|taxable limit/);
+    });
+  });
+
   it('wait date is plain English', () => {
     const fam = computeFamily({ members: [person('a', 'self')], securities: [reg()], txns: [buy('a', 'INFREG', '2025-12-01', 1000, 100)] }, ASOF, R);
     expect(fam.moves.find((x) => x.kind === 'switch_direct')!.reasons.join(' ')).toMatch(/Waiting until 2 Dec 2026/);

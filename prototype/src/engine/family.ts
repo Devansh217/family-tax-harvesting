@@ -855,6 +855,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const until = d.when === 'wait' ? (under12m && loadFree > longTermOn ? loadFree : longTermOn) : undefined;
         const why = d.when === 'now'
           ? (d.taxNow > 0 ? [`Tax now: ${rupees(d.taxNow)}`]
+            : gain < 0 ? ['No tax: these units are at a loss']
+            : gain === 0 ? ['No tax: these units have no gain']
             : equity ? [`Uses ${rupees(gain)} of ${v.member.name}'s tax-free room`]
               : [`No tax now: ${v.member.name}'s income is below the taxable limit`])
           : d.when === 'wait'
