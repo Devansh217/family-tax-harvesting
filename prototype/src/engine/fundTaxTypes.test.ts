@@ -117,6 +117,24 @@ describe('§7 unlisted funds whose type is not known yet', () => {
     expect(fam.brokerAdjustments).toEqual([]);
     expect(fam.members[0]!.year.buckets).toMatchObject({ slab: rs(50_000), equityLt: 0 });
   });
+
+  it("the broker calls the same sale short-term: still no adjustment, the gain stays at slab (#95)", () => {
+    // Held 18 months, not equity-oriented: the broker reports it short-term. The match takes the broker's term for a
+    // sale whose fund type is still to check, instead of booking −₹50,000 long-term and +₹50,000 short-term as equity.
+    const sell = { ...buy, id: 's', date: '2026-08-01', side: 'sell' as const, amount: rs(1_50_000) };
+    const pnl = { memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: rs(50_000), mfLongTerm: 0 } };
+    const fam = computeFamily({ members: [me], securities: [sec], txns: [buy, sell], positions: [], brokerSummaries: [pnl] } as unknown as FamilyState, '2026-11-29', R);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.members[0]!.year.buckets).toMatchObject({ slab: rs(50_000), equityLt: 0, equitySt: 0 });
+  });
+
+  it('a real gap beside a check sale is still booked (#95)', () => {
+    // The same sale, and the broker also has ₹20,000 of short-term fund gain the history lacks.
+    const sell = { ...buy, id: 's', date: '2026-08-01', side: 'sell' as const, amount: rs(1_50_000) };
+    const pnl = { memberId: 'a', account: 'Z', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-20', equityShortTerm: null, equityLongTerm: null, mfShortTerm: rs(70_000), mfLongTerm: 0 } };
+    const fam = computeFamily({ members: [me], securities: [sec], txns: [buy, sell], positions: [], brokerSummaries: [pnl] } as unknown as FamilyState, '2026-11-29', R);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Mutual funds, short-term', term: 'st', gain: rs(20_000) })]);
+  });
 });
 
 describe('§3 curated overrides file', () => {

@@ -485,6 +485,33 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
   return { qty, gain, used: Math.round(used), approx, answered };
 }
 
+/**
+ * The broker's term for fund sales whose type is still to check (#95). Such a sale takes the 12-month term, but a fund
+ * that is not equity-oriented is short-term to the broker until 24 months. Matched as the engine dates it, the Tax P&L
+ * would book a short-term and an opposite long-term correction as equity, moving the gain out of slab. So, for the match
+ * only, each such sale takes the other term when that brings the engine's fund totals closer to the broker's. Tax still
+ * reads the sale every way (`typeReadings`).
+ */
+function brokerTerms(mine: Realised[], group: Array<{ account: string; summary: BrokerTotals }>, over: (b: { summary: BrokerTotals }) => (r: Realised) => boolean, fundLine: (r: Realised) => boolean): Map<Realised, Term> {
+  const out = new Map<Realised, Term>();
+  const withBoth = group.filter((b) => b.summary.mfShortTerm != null && b.summary.mfLongTerm != null);
+  const inWindow = (r: Realised) => withBoth.some((b) => (r.account ?? '') === b.account && over(b)(r));
+  const checks = mine.filter((r) => r.taxType === 'check' && fundLine(r) && inWindow(r)).sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain));
+  if (!checks.length) return out;
+  const funds = mine.filter((r) => fundLine(r) && inWindow(r));
+  const broker = { st: withBoth.reduce((a, b) => a + b.summary.mfShortTerm!, 0), lt: withBoth.reduce((a, b) => a + b.summary.mfLongTerm!, 0) };
+  const eng = { st: 0, lt: 0 };
+  for (const r of funds) eng[r.term] += r.gain;
+  const gap = () => Math.abs(broker.st - eng.st) + Math.abs(broker.lt - eng.lt);
+  for (const r of checks) {
+    const before = gap(), to: Term = r.term === 'st' ? 'lt' : 'st';
+    eng[r.term] -= r.gain; eng[to] += r.gain;
+    if (gap() < before - 100) out.set(r, to);
+    else { eng[to] -= r.gain; eng[r.term] += r.gain; }
+  }
+  return out;
+}
+
 export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules): FamilyView {
   // A carried loss or trading figure entered for another tax year is not this year's: left out, so it never makes room (#182).
   // One with no year was saved before years were kept, when FY 2026-27 was the only year (the alerts function reads unmigrated copies).
@@ -554,8 +581,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const thisYear = (state.brokerSummaries ?? []).filter((b) => (b.summary.from ?? rules.start) <= rules.end && (b.summary.to ?? rules.end) >= rules.start);
   for (const g of pnlGroups(thisYear)) {
     const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => (r.account ?? '') === b.account));
+    const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
     catsOf(g.summary).forEach(([label, , term, eq], i) => {
-      const inCat = (r: Realised) => r.term === term && isEq(r.isin) === eq;
+      const inCat = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
       const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
       if (!withTotal.length) return;
       const perPnl = withTotal.reduce((a, b) => {
