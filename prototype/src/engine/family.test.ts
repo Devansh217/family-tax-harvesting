@@ -1448,6 +1448,22 @@ describe('one account under labels typed differently (#84)', () => {
     const fam = computeFamily(state(['Angel One', 'Zerodha']), ASOF, R);
     expect(fam.moves.filter((m) => m.kind === 'harvest_gain').map((m) => m.account)).toEqual(['Zerodha']);
   });
+
+  it('a same-day sell and buy-back under two spellings is squared off as intraday, as under one (#224)', () => {
+    // Made-up: 10 bought in 2022; on 1 Sep 2026, 5 sold as "Angel One" and 5 bought back as "angel one".
+    const t = (account: string, date: string, side: 'buy' | 'sell', units: number, price: number): Txn =>
+      ({ id: `${account}${date}${side}`, memberId: 'a', isin: 'X', date, side, qty: units * QTY_SCALE, amount: rs(units * price), source: 't', account });
+    const run = (second: string) => computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(300) }],
+      txns: [t('Angel One', '2022-01-10', 'buy', 10, 100), t('Angel One', '2026-09-01', 'sell', 5, 200), t(second, '2026-09-01', 'buy', 5, 200)],
+    }, ASOF, R).ledger;
+    const one = run('Angel One'), two = run('angel one');
+    expect(two.intraday).toEqual(one.intraday);
+    expect(two.intraday).toEqual([expect.objectContaining({ account: 'Angel One', qty: 5 * QTY_SCALE })]);
+    expect(two.realised).toEqual([]);
+    expect(two.lots.get('a|X|Angel One')).toEqual(one.lots.get('a|X|Angel One'));
+  });
 });
 
 describe('a Tax P&L matches its sales whatever the label case (#84 review)', () => {
