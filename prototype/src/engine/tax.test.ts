@@ -135,9 +135,17 @@ describe('surcharge (#187)', () => {
     expect(tax(person({ income: [interest(6_00_00_000)] }), {})).toBe(rs(2_28_54_000));
   });
 
-  it('unknown income assumes the top surcharge, so tax on gains is never shown too low', () => {
+  it('unknown income is read at a very high income, with the top surcharge on gains', () => {
     const s = summariseYear(person({ income: undefined }), [real({ term: 'st', gain: rs(1_00_000) })], R);
     expect(s.tax).toBe(rs(23_920)); // 20% + 15% surcharge + 4% cess
+  });
+
+  it('that is not the most it can be: just under ₹50 L a ₹2 L gain adds far more (#223)', () => {
+    const shown = summariseYear(person({ income: undefined }), [real({ term: 'st', gain: rs(2_00_000) })], R).tax;
+    expect(shown).toBe(rs(47_840));
+    const at = (income: number) => tax(person({ income: [interest(income)] }), { equitySt: rs(2_00_000) }) - tax(person({ income: [interest(income)] }), {});
+    expect(at(49_50_000)).toBe(rs(1_56_520));
+    expect(at(49_50_000)).toBeGreaterThan(shown); // so the Member page names the lines and asks for the income
   });
 });
 
@@ -282,7 +290,7 @@ describe('the open top slab is read like an income not entered (#205)', () => {
   const gain = [real({ term: 'st', taxType: 'slab', gain: rs(3_00_000) })];
 
   it('tax on a booked slab gain is worked out at the assumed top income, never at ₹24 L', () => {
-    // At ₹24 L: 3 L × 30% × 1.04 = ₹93,600. Over ₹50 L it carries surcharge, so the figure is the most it can be:
+    // At ₹24 L: 3 L × 30% × 1.04 = ₹93,600. Over ₹50 L it carries surcharge; at the assumed very high income:
     // 3 L × 30% × 1.25 (top new-regime surcharge) × 1.04 = ₹1,17,000, as for an income not entered.
     const shown = summariseYear(top('new', 'Above ₹24 L (30%)', 24_00_000), gain, R).tax;
     expect(shown).toBe(rs(1_17_000));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Member } from '../engine/types';
-import { incomeChoiceLine, planSlabLine, withRegime } from './screens/memberFields';
+import { incomeChoiceLine, planSlabLine, vagueIncomeTaxLine, withRegime } from './screens/memberFields';
 
 const L = 1_00_000_00;
 const m = (over: Partial<Member>): Member => ({ id: 'x', name: 'Asha', relation: 'self', age: 40, dob: '1986-04-10', regime: 'new', type: 'person', ...over });
@@ -35,5 +35,23 @@ describe('the income choice (#137)', () => {
     expect(incomeChoiceLine('unknown', 'Asha')).toMatch(/^Until you add it, we assume the top tax slab, so the figures may show more tax than Asha really pays, and no harvest is suggested\./);
     expect(incomeChoiceLine('none', ' ')).toBe('They have no salary, pension, interest, rent or business income: only investments.');
     expect(incomeChoiceLine('sources', 'Asha')).toMatch(/^Add each income Asha gets in a year\./);
+  });
+});
+
+describe('the note under tax on gains for an income too vague to size it by (#223)', () => {
+  // At ₹10 Cr a ₹2 L short-term equity gain adds ₹47,840; at ₹49.5 L it adds ₹1,56,520 (marginal relief takes almost
+  // every rupee over ₹50 L). The figure is the very high income's, so the note never calls it the most it can be.
+  it('income not entered: names the surcharge lines where tax can be much higher', () => {
+    const line = vagueIncomeTaxLine(m({ income: undefined }));
+    expect(line).toBe('Worked out as if Asha’s income were very high. Near ₹50 L, ₹1 Cr or ₹2 Cr of income it can be much higher. Add Asha’s income for the real figure.');
+    expect(line).not.toMatch(/most it can be/);
+  });
+
+  it('the open top slab asks for amounts; the old regime adds the ₹5 Cr line', () => {
+    expect(vagueIncomeTaxLine(m({ regime: 'old', income: slab('Above ₹10 L (30%)', 10 * L) }))).toBe('Worked out as if Asha’s income were very high. Near ₹50 L, ₹1 Cr, ₹2 Cr or ₹5 Cr of income it can be much higher. Add Asha’s income as amounts for the real figure.');
+  });
+
+  it('speaks to you', () => {
+    expect(vagueIncomeTaxLine(m({ name: 'You', income: undefined }))).toBe('Worked out as if your income were very high. Near ₹50 L, ₹1 Cr or ₹2 Cr of income it can be much higher. Add your income for the real figure.');
   });
 });

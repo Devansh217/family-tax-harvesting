@@ -236,7 +236,10 @@ export function freeEquityLtRoom(m: Member, normal: Paise, g: GainBuckets, r: Ta
 
 /**
  * Normal income assumed when it was not entered: well above the top surcharge edge (₹5 Cr) and its relief, so no
- * rebate or basic room is assumed and gains carry the highest surcharge: tax is never shown too low (#187).
+ * rebate or basic room is assumed and gains carry the highest surcharge rate (#187). Not the most the tax can be: just
+ * under a surcharge edge, marginal relief takes almost every extra rupee, so the Member page says so and asks for the
+ * income (#223). Taking the highest over such incomes would show about 104% of every gain as tax, and price loss moves
+ * by their best case, so it is not done.
  */
 const UNKNOWN_INCOME: Paise = 1000 * L;
 
@@ -322,7 +325,7 @@ function summariseReading(member: Member, realised: Realised[], rules: TaxRules,
   }
 
   // The open top slab says only that income is above its edge, maybe past the ₹50 L surcharge line: it is read like an
-  // income not entered, so the tax on gains is the most it can be (#205, founder 6 Dec 2026: top slab as unknown income).
+  // income not entered, at the same very high income (#205, founder 6 Dec 2026: top slab as unknown income; #223).
   const topSlab = member.income != null && incomeTooVagueForRoom(member, rules);
   const known = topSlab ? null : normalIncomeOf(member, rules, asOf);
   const normal = known ?? UNKNOWN_INCOME;

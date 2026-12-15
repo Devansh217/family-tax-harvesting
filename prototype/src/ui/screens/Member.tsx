@@ -16,6 +16,7 @@ import { cgSchedule, EXEMPT_NOTE, isSaleRow, SALE_SECTIONS } from '../../engine/
 import { scheduleCsv, scheduleFileName } from '../csv';
 import { bookedDisplay, currentPnls, fundTypeNote, hasYearPnl, pnlCheckCopy, holdingsNoteLines, oversellLine, pnlCoverage, visibleOversells } from '../warnings';
 import { UnknownTerms } from './UnknownTerms';
+import { vagueIncomeTaxLine } from './memberFields';
 import { useExpandFrom } from '../expand';
 import { Figure } from '../Figure';
 
@@ -199,9 +200,9 @@ export function MemberScreen({ id }: { id: string }) {
             {booked.adjustments.map((line) => <div className="li" key={line}><span className="grow muted small">{line}</span></div>)}
             <div className="li"><span className="grow muted">Tax on gains so far, with cess</span><span className={`fig ${year.tax > 0 ? 'bad' : ''}`}>{inr(year.tax)}</span></div>
             {year.room.incomeNeeded && year.tax > 0 && !fam.heldMembers.includes(id) && (
-              // Income not entered, or the open top slab: tax is worked out at the highest rate it can be (#205). Not with a
-              // sale of unknown kind: the readings of two such sales can fall short of the real tax (#200).
-              <div className="li"><span className="grow muted small">The most it can be: worked out at the top rate and surcharge until {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} income is added{member.income == null ? '' : ' as amounts'}.</span></div>
+              // Income not entered, or the open top slab: tax is worked out at a very high income (#205), which is not the
+              // most it can be near a surcharge line (#223). Not with a sale of unknown kind (#200).
+              <div className="li"><span className="grow muted small">{vagueIncomeTaxLine(member, fam.rules)}</span></div>
             )}
             {(year.lossCarriedForward.st > 0 || year.lossCarriedForward.lt > 0) && (
               <div className="li"><span className="grow muted">Losses to carry forward{fam.heldMembers.includes(id) ? ' (at least, until the sales of unknown kind are checked)' : ''}</span><span className="fig">{inr(year.lossCarriedForward.st + year.lossCarriedForward.lt)}</span></div>
