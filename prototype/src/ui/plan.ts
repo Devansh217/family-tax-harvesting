@@ -293,7 +293,9 @@ export function planGaps(
       const file = funds ? `the fund tradebook for ${account} (or the detailed CAS) covering this year's sales` : `${account}'s tradebooks going back to when the sold units were bought`;
       out.push({
         memberId: id, key: 'sale_type_unknown', href: importHref(id), action: 'Import',
-        text: `${name}: ${mine[0]!.broker}'s tax P&L has sales the trade history doesn't show, so we can't tell what kind of holding they were. Until then only sell-and-buy-back moves are suggested, sized as if those sales used the tax-free room. Import ${file}.`,
+        text: `${name}: ${mine[0]!.broker}'s tax P&L has sales the trade history doesn't show, so we can't tell what kind of holding they were. Until then only sell-and-buy-back moves are suggested, sized as if those sales used the tax-free room. Import ${file}.${
+          // A tender is in no tradebook; a tax P&L saved before #203 left it out beside one, so only a re-import reads it.
+          funds ? '' : ` If shares left ${account} in a buyback this year, import ${mine[0]!.broker}'s tax P&L again too.`}`,
       });
     }
     // Income too vague to size room by: no harvest until it is added (#193).

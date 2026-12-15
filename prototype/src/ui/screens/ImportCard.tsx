@@ -152,7 +152,7 @@ export function ItemCard({ item, memberName, onChange, onAdd, onPassword, onDism
             </details>
           )}
           {isPnl && hasTradebook && (
-            <p className="small muted">Sales come from {memberName}&rsquo;s tradebooks, so this report is used to check the year&rsquo;s gains and for F&amp;O, not as trades.</p>
+            <p className="small muted">Sales come from {memberName}&rsquo;s tradebooks, so this report is used to check the year&rsquo;s gains and for F&amp;O, not as trades. Buyback exits are the exception: they are never in a tradebook, so they are added as sales.</p>
           )}
           {isPnl && !hasTradebook && (
             <label className="row small" style={{ gap: 8 }}>

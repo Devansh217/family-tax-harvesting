@@ -110,10 +110,10 @@ describe('FY 2026-27 buyback exits beside a tradebook', () => {
   ] };
   const holdings = { format: 'Zerodha holdings', txns: [], skipped: 0, warnings: [],
     prices: [{ isin: O, name: 'OTHER', price: 200_00, priceDate: '2026-11-20', qty: 5_0000, ltQty: 5_0000, cost: 500_00 }] };
-  const family = (lt: number, withTradebook = true) => {
+  const family = (lt: number, withTradebook = true, checkOnly = false) => {
     let s: AppState = { ...emptyState(), members: [{ id: 'a', name: 'A', relation: 'self', age: 40, regime: 'new', income: [{ kind: 'other', amount: 20_00_000_00, from: 'manual' }] }] };
     if (withTradebook) s = applyImport(s, 'a', 'tb.xlsx', tb, { account: 'Zerodha' });
-    s = applyImport(s, 'a', 'pnl.xlsx', pnl(lt), { account: 'Zerodha' });
+    s = applyImport(s, 'a', 'pnl.xlsx', pnl(lt), { account: 'Zerodha', checkOnly });
     s = applyImport(s, 'a', 'h.xlsx', holdings, { account: 'Zerodha' });
     return computeFamily(s, '2026-11-23', FY_2026_27);
   };
@@ -129,6 +129,22 @@ describe('FY 2026-27 buyback exits beside a tradebook', () => {
       expect(fam.members[0]!.year.room.free).toBe(1_24_500_00);
     });
   }
+
+  it('a check-only Tax P&L beside the tradebook still keeps the tender, so no correction is needed (#203)', () => {
+    // Beside a tradebook the Tax P&L is imported check-only. The tender is in no tradebook, so without its own row it
+    // came in only as a Shares correction, which a gold or debt ETF sale in the same account turned into a hold.
+    const fam = family(500, true, true);
+    expect(fam.ledger.realised).toMatchObject([{ isin: T, sellDate: '2026-06-10', qty: 10_0000, cost: 1000_00, gain: 500_00, term: 'lt' }]);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.heldMembers).toEqual([]);
+  });
+
+  it('check-only keeps only the buyback rows of a Tax P&L (#203)', () => {
+    let s: AppState = { ...emptyState(), members: [{ id: 'a', name: 'A', relation: 'self', age: 40, regime: 'new' }] };
+    s = applyImport(s, 'a', 'taxpnl.xlsx', parseZerodhaTaxPnl(sheets), { account: 'Zerodha', checkOnly: true });
+    s = applyImport(s, 'a', 'pnl.xlsx', pnl(500), { account: 'Zerodha', checkOnly: true });
+    expect(s.txns.map((t) => [t.isin, t.side, t.buyback])).toEqual([[T, 'buy', true], [T, 'sell', true]]);
+  });
 
   it('a Tax P&L saved before buybacks were marked gets the mark when imported again', () => {
     let s: AppState = { ...emptyState(), members: [{ id: 'a', name: 'A', relation: 'self', age: 40, regime: 'new' }] };
