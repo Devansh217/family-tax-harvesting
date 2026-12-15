@@ -1,9 +1,9 @@
+import { fundsToCheck } from './fundsToCheck';
 import { computeFamily, countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyState, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, heldAnswerFits, normAccount, isHoldingsFileRow, type UndatedShare } from '../engine/openingLots';
 import { addDays, addMonths } from '../engine/dates';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
-import { isBondLike } from '../engine/isin';
 import { dateLabel, inr, possessive, twinName, units, unitWord } from './format';
 import { currentPnls, hasYearPnl, preBuybackPnls, type ImportLike } from './warnings';
 
@@ -277,11 +277,12 @@ export function planGaps(
         text: `${name}: if any shares left ${t.account} in a buyback this year, that gain counts. Import ${t.account}'s tax P&L.`,
       });
     }
-    const check = v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).length;
+    // Held or sold this year and still unknown, or picked against a cited entry (#91).
+    const check = fundsToCheck(fam, id).length;
     if (check > 0) {
       out.push({
         memberId: id, key: 'funds_to_check', href: `#member-${id}`, action: 'Pick',
-        text: `${name}: ${check} ${check === 1 ? 'fund needs' : 'funds need'} a tax type before they get moves.`,
+        text: `${name}: ${check} ${check === 1 ? 'fund needs its' : 'funds need their'} tax type checked.`,
       });
     }
     // A broker sale the history doesn't show, of unknown kind (#190, #196): only sell-and-buy-back until it is known.

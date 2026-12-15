@@ -1,4 +1,4 @@
-import { classifyFund } from './categories';
+import { classifyFund, suggestTaxType } from './categories';
 import type { FundsMap } from './directTwin';
 import { isBondLike, isShareIsin } from './isin';
 import overridesFile from './fund-overrides.json';
@@ -49,6 +49,9 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
       s = { ...rest, taxType: 'check', listed: true };
     }
     const amfi = file?.funds[s.isin];
+    // Worked out again on every compute, so a stale copy never sticks.
+    const { suggested: _s, curated: _c, ...fresh } = s;
+    s = fresh;
     let out: Security = s;
     if (amfi) {
       const cl = classifyFund(amfi.c, amfi.n);
@@ -65,10 +68,24 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
     if (repo) out = { ...out, taxType: repo.taxType, listed: repo.listed ?? out.listed, taxTypeSource: 'override' };
     // An Equity pick never sticks to a gold bond or bond (one saved from the fund picker before it left them out).
     const mine = userOverrides[s.isin];
-    if (mine && !(mine === 'equity' && isBondLike(s.isin))) out = { ...out, taxType: mine, taxTypeSource: 'user' };
+    if (mine && !(mine === 'equity' && isBondLike(s.isin))) {
+      out = { ...out, taxType: mine, taxTypeSource: 'user' };
+      if (repo && repo.taxType !== mine) out = { ...out, curated: { taxType: repo.taxType, read: repo.source.read, doc: repo.source.doc } };
+    } else if (out.taxType === 'check' && amfi) {
+      const sug = suggestTaxType(amfi.c, amfi.n);
+      if (sug) out = { ...out, suggested: sug };
+    }
     return out;
   });
 }
+
+/**
+ * The family picked Equity for a fund whose curated, cited entry says it is not equity (design §3, #91). Their pick
+ * still sets its tax figures, but its equity-only moves (harvests, gifts, switches and loss sales sized on the ₹1.25 L
+ * room) are held back: a wrong pick must not keep unlocking the exemption once the app knows better.
+ */
+export const equityPickDisputed = (s: Security): boolean =>
+  s.taxTypeSource === 'user' && s.taxType === 'equity' && s.curated != null && s.curated.taxType !== 'equity';
 
 /**
  * Funds whose type comes from a rule or a curated entry added in Nov 2026 (design §2-§3) rather than the AMFI heading

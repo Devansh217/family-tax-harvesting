@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isBondLike } from '../../engine/isin';
 import { newlyKnownFunds } from '../../engine/market';
+import { fundsToCheck, type FundToCheck } from '../fundsToCheck';
 import type { TaxType } from '../../engine/types';
 import { useApp } from '../app-context';
 import { UnknownTermRow, useOpenUnknownTerms } from './UnknownTerms';
@@ -18,43 +19,82 @@ const CHOICES: Array<[TaxType, string, string]> = [
   ['slab', 'Slab rate', 'Mostly debt: taxed at your slab rate however long you hold.'],
 ];
 
+/** Why a suggestion is made (design §4): a fact, never advice. */
+const WHY: Record<NonNullable<FundToCheck['suggested']>['why'], string> = {
+  fof: 'A fund of ordinary equity funds is not taxed as equity.',
+  overseas: 'Funds that invest abroad are not taxed as equity.',
+};
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthLabel = (ym: string) => { const [y, m] = ym.split('-'); return `${MONTHS[Number(m) - 1] ?? ''} ${y}`.trim(); };
+
+/** The three choices, one button each; what each means is in its tooltip. */
+function Choices({ row, pick }: { row: FundToCheck; pick: (t: TaxType) => void }) {
+  return (
+    <>
+      <div className="seg-ctl" role="group" aria-label={`How ${row.name} is taxed`}>
+        {CHOICES.map(([t, label, help]) => (
+          <button key={t} type="button" title={help} aria-pressed={false} onClick={() => pick(t)}>{label}</button>
+        ))}
+      </div>
+      <span className="tiny muted">The fund&rsquo;s SID has a Taxation section that says which.</span>
+    </>
+  );
+}
+
+function FundRow({ row }: { row: FundToCheck }) {
+  const { update } = useApp();
+  const [different, setDifferent] = useState(false);
+  const pick = (t: TaxType) => update((s) => ({ ...s, taxTypeOverrides: { ...s.taxTypeOverrides, [row.isin]: t } }));
+  // Using the curated entry takes the family's pick away, so the cited entry applies (design §1 precedence).
+  const useCurated = () => update((s) => { const { [row.isin]: _, ...rest } = s.taxTypeOverrides; return { ...s, taxTypeOverrides: rest }; });
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <strong>{row.name}</strong>
+      <span className="tiny muted">{row.sold ? 'Sold this tax year · ' : ''}{row.category ?? 'Category not known'}</span>
+      {row.curated ? (
+        <>
+          <span className="small">
+            The fund&rsquo;s {row.curated.doc} says <TaxTypeChip taxType={row.curated.taxType} /> (read {monthLabel(row.curated.read)}). You chose <TaxTypeChip taxType={row.pick ?? 'check'} />.
+            {row.heldBack ? ' Until this is settled it is taxed as you chose, but gets no harvest or other equity moves.' : ''}
+          </span>
+          <div><button type="button" className="btn sm" onClick={useCurated}>Use {LABEL[row.curated.taxType]}</button></div>
+        </>
+      ) : row.suggested && !different ? (
+        <>
+          <span className="small">Looks like <TaxTypeChip taxType={row.suggested.taxType} />. {WHY[row.suggested.why]}</span>
+          <div className="seg-ctl" role="group" aria-label={`Is ${row.name} taxed as ${LABEL[row.suggested.taxType]}?`}>
+            <button type="button" aria-pressed={false} onClick={() => pick(row.suggested!.taxType)}>That&rsquo;s right</button>
+            <button type="button" aria-pressed={false} onClick={() => setDifferent(true)}>It&rsquo;s different</button>
+          </div>
+        </>
+      ) : <Choices row={row} pick={pick} />}
+    </div>
+  );
+}
+
 /**
- * Funds whose tax type could not be worked out from AMFI's category (e.g. balanced advantage, multi-asset, fund of
- * funds). The person checks the fund's factsheet and picks; the choice is kept as their override.
+ * Funds held or sold this tax year whose tax type could not be worked out from AMFI's category (e.g. balanced
+ * advantage, multi-asset, fund of funds), and family picks a curated entry disagrees with (design §3-§5, #91). A
+ * suggestion is applied only when the family confirms it; the choice is kept as their override.
  */
 export function FundsToCheck({ memberId }: { memberId: string }) {
-  const { fam, update } = useApp();
+  const { fam } = useApp();
   const v = fam.members.find((x) => x.member.id === memberId);
-  const toCheck = (v?.holdings ?? []).filter((h) => h.taxType === 'check');
-  // Gold bonds and bonds have no factsheet to pick from: they are listed, never given the fund picker.
-  const list = toCheck.filter((h) => !isBondLike(h.isin));
-  const bonds = toCheck.filter((h) => isBondLike(h.isin));
+  const rows = fundsToCheck(fam, memberId);
+  // Gold bonds and bonds have no scheme document to pick from: they are listed, never given the fund picker.
+  const bonds = (v?.holdings ?? []).filter((h) => h.taxType === 'check' && isBondLike(h.isin));
   // Sales with an unknown buy date are listed here too while this area shows (spec §5, "Needs checking").
   const unknown = useOpenUnknownTerms(memberId);
-  if (!toCheck.length) return null;
+  if (!rows.length && !bonds.length) return null;
+  const unanswered = rows.some((r) => !r.curated);
   return (
     <section className="sheet pad stack" aria-labelledby="check-h" style={{ borderColor: 'var(--time)' }}>
-      <h2 id="check-h">{list.length ? 'Funds to check' : 'Gold bonds and bonds'}</h2>
-      {list.length > 0 && <p className="small muted">How these funds are taxed depends on what they hold. Until you pick, their gains are taxed at slab rate here and they get no moves. The fund&rsquo;s factsheet shows its equity share.</p>}
-      {list.map((h) => {
-        const sec = fam.securities.get(h.isin);
-        return (
-          <div key={h.isin} className="stack" style={{ gap: 6 }}>
-            <strong>{h.name}</strong>
-            <span className="tiny muted">{sec?.category ?? 'Category not known'}</span>
-            <div className="seg-ctl" role="group" aria-label={`How ${h.name} is taxed`}>
-              {CHOICES.map(([t, label, help]) => (
-                <button key={t} type="button" title={help} aria-pressed={false}
-                  onClick={() => update((s) => ({ ...s, taxTypeOverrides: { ...s.taxTypeOverrides, [h.isin]: t } }))}>{label}</button>
-              ))}
-            </div>
-            <ul className="tiny muted" style={{ margin: 0, paddingLeft: 18 }}>{CHOICES.map(([t, label, help]) => <li key={t}><strong>{label}:</strong> {help}</li>)}</ul>
-          </div>
-        );
-      })}
+      <h2 id="check-h">{rows.length ? 'Funds to check' : 'Gold bonds and bonds'}</h2>
+      {unanswered && <p className="small muted">How these funds are taxed depends on what they hold. Until you answer, their gains are taxed at slab rate here and they get no moves.</p>}
+      {rows.map((r) => <FundRow key={r.isin} row={r} />)}
       {bonds.length > 0 && (
         <div className="stack" style={{ gap: 6 }}>
-          {list.length > 0 && <strong>Gold bonds and bonds</strong>}
+          {rows.length > 0 && <strong>Gold bonds and bonds</strong>}
           <p className="small muted">{bonds.map((h) => h.name).join(', ')}: shown as held. Their tax isn&rsquo;t worked out here yet, so they get no moves, and any gain on them this year is counted at the highest tax it could mean for now.</p>
         </div>
       )}

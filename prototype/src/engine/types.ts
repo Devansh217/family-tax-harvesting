@@ -92,6 +92,10 @@ export interface Security {
   taxTypeSource?: 'share' | 'amfi' | 'override' | 'user';
   /** Worked out on every compute, never saved: the AMFI type came from a name word (`Classification.byName`). */
   taxTypeByName?: true;
+  /** Worked out on every compute, never saved: a suggested type for a fund still `check`, applied only when the family confirms it (#91). */
+  suggested?: { taxType: 'other_lt'; why: 'fof' | 'overseas' };
+  /** Worked out on every compute, never saved: the curated entry's type, set only when the family's own pick differs from it (#91). */
+  curated?: { taxType: Exclude<TaxType, 'check'>; read: string; doc: 'SID' | 'KIM' | 'SAI' | 'Factsheet' };
   /** SEBI category heading from AMFI, e.g. "Hybrid Scheme - Conservative Hybrid Fund". */
   category?: string;
   plan?: 'direct' | 'regular';
