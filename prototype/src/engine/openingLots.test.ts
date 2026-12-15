@@ -505,6 +505,17 @@ describe('fill-in on every compute: cost never stacks', () => {
     expect(lotsOf(out.txns)).toMatchObject([{ date: '2024-01-10', qty: q(4), cost: rs(24_000) }]);
   });
 
+  it('a same-day sell and buy-back with no older history: the held units are a long-term lot, not sold ones (#176)', () => {
+    // Only the 9 Nov sell of 4 at \u20b914,050 and buy-back of 4 at \u20b914,225 are in the history; the file shows 4, all
+    // long-term, at \u20b924,000. The day squares off, so the 4 are held from before the history: an approx long-term lot.
+    const txns = [trade('sell', '2026-11-09', 4, 14_050), trade('buy', '2026-11-09', 4, 14_225)];
+    const out = effectiveTxnsWithNotes(txns, [file(4, 4, 24_000)], ASOF);
+    const open = openings(out.txns);
+    expect(open.map((t) => t.id)).toEqual(['a|X|Zerodha|opening-lt']);
+    expect(open[0]).toMatchObject({ qty: q(4), amount: rs(24_000), approx: true });
+    expect(open[0]!.estimated).toBeFalsy();
+  });
+
   it('a demerger where the broker splits the cost: the parent\u2019s held cost is capped at the file\u2019s', () => {
     // Bought 10 X at ₹1,000. The file: X 10 at ₹7,000 in all, Y 10 at ₹3,000. X's lot keeps its date at ₹7,000.
     const files = [file(10, 10, 7_000), file(10, 10, 3_000, { isin: 'Y' })];

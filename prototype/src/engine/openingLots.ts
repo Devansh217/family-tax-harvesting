@@ -326,8 +326,11 @@ function fillIn(
   const sameHolding = (t: Txn) => t.memberId === p.memberId && t.isin === p.isin && normAccount(t.account) === normAccount(p.account);
   const all = out.filter(sameHolding);
   const history = all.filter((t) => t.date <= ref);
-  const bought = history.filter((t) => t.side === 'buy').reduce((a, t) => a + t.qty, 0);
-  const sold = history.filter((t) => t.side === 'sell').reduce((a, t) => a + t.qty, 0);
+  // Same-day buys and sells square off first (#176), as `replayHeld` and the ledger do: the matched part is intraday,
+  // so a same-day sell-and-buy-back never counts as units sold from before the history.
+  const parts = deliveryParts(history);
+  const bought = parts.filter((t) => t.side === 'buy').reduce((a, t) => a + t.qty, 0);
+  const sold = parts.filter((t) => t.side === 'sell').reduce((a, t) => a + t.qty, 0);
 
   let scaled: Map<Txn, Txn> | undefined;
   let guessAll = false;
