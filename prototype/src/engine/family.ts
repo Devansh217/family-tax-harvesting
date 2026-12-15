@@ -1,11 +1,10 @@
-import { isClosedScheme, isElssFund } from './categories';
+import { equityPickDisputed, isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence, type TradeSpan } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
 import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
 import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, tradebookSalesMissing, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
-import { equityPickDisputed } from './market';
 import { giftTransferCost, incomeTooVagueForRoom, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
 import { switchDecision } from './switch';
 import { doneStatus, moveId, retiredMoveIds, type MoveDraft, type RecommendationRecord } from './records';

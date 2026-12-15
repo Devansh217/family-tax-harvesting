@@ -1,4 +1,4 @@
-import type { TaxType } from './types';
+import type { Security, TaxType } from './types';
 
 /**
  * Tax type of a mutual fund or ETF from its SEBI category, as AMFI prints it in NAVAll.txt (the bracketed heading,
@@ -259,3 +259,12 @@ export const KNOWN_AMFI_HEADINGS: string[] = [
   "Solution Oriented Scheme - Retirement Fund",
   "Solution Oriented Schemes ** - Retirement Fund"
 ];
+
+/**
+ * The family picked Equity for a fund whose curated, cited entry says it is not equity (design §3, #91). Their pick
+ * still sets its tax figures, but its equity-only moves (harvests, gifts, switches and loss sales sized on the ₹1.25 L
+ * room) are held back: a wrong pick must not keep unlocking the exemption once the app knows better.
+ */
+export const equityPickDisputed = (s: Pick<Security, 'taxType' | 'taxTypeSource' | 'curated'>): boolean =>
+  s.taxTypeSource === 'user' && s.taxType === 'equity' && s.curated != null && s.curated.taxType !== 'equity';
+

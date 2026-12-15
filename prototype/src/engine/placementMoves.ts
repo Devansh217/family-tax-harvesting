@@ -1,7 +1,6 @@
-import { classifyFund, type ReturnClass } from './categories';
+import { classifyFund, equityPickDisputed, type ReturnClass } from './categories';
 import { unitStep, type FamilyState, type FamilyView, type HoldingLot, type Move } from './family';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
-import { equityPickDisputed } from './market';
 import { APPROX_MARGIN } from './openingLots';
 import { solvePlacement, type PlaceAsset, type Placement, type PlacementProblem } from './placement';
 import { PLACEMENT_YEARS, tenYearTax, type ProjectionStart, type Slice, type TaxClass } from './placementTax';

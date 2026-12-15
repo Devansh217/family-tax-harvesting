@@ -79,13 +79,8 @@ export function withFunds(securities: Security[], file: FundsFile | null, userOv
   });
 }
 
-/**
- * The family picked Equity for a fund whose curated, cited entry says it is not equity (design §3, #91). Their pick
- * still sets its tax figures, but its equity-only moves (harvests, gifts, switches and loss sales sized on the ₹1.25 L
- * room) are held back: a wrong pick must not keep unlocking the exemption once the app knows better.
- */
-export const equityPickDisputed = (s: Security): boolean =>
-  s.taxTypeSource === 'user' && s.taxType === 'equity' && s.curated != null && s.curated.taxType !== 'equity';
+export { equityPickDisputed } from './categories';
+
 
 /**
  * Funds whose type comes from a rule or a curated entry added in Nov 2026 (design §2-§3) rather than the AMFI heading
