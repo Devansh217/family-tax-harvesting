@@ -1,21 +1,31 @@
 import { QTY_SCALE, type Member, type Security } from './engine/types';
 import type { AppState } from './store';
+import { todayISO } from './engine/dates';
 
 const rs = (n: number) => Math.round(n * 100);
 
+/** The tax year the sample's own dates sit in (FY 2026-27): it starts on 1 April of this year. */
+const SAMPLE_YEAR = 2026;
+
+/** The start year of the tax year a date falls in. */
+export const taxYearOf = (date: string) => Number(date.slice(0, 4)) - (date.slice(5) < '04-01' ? 1 : 0);
+
 /**
  * A made-up family of five, matching the design canvas. Prices and fund ISINs are invented. Dates of birth give the
- * stated ages on the price date, so the sample is a finished setup (#136).
+ * stated ages on the price date, so the sample is a finished setup (#136). From FY 2027-28 on, every date moves on by
+ * whole tax years so the sample sits in the year of `today` and shows the same plan, not an empty year (#219).
  */
-export function sampleState(): AppState {
+export function sampleState(today: string = todayISO()): AppState {
+  const k = Math.max(0, taxYearOf(today) - SAMPLE_YEAR);
+  const on = (date: string) => (k === 0 ? date : `${Number(date.slice(0, 4)) + k}${date.slice(4)}`);
   const members: Member[] = [
-    { id: 'a', name: 'Arjun', relation: 'self', age: 38, dob: '1988-06-15', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(30_00_000), from: 'manual' }] },
-    { id: 'm', name: 'Meera', relation: 'spouse', age: 36, dob: '1990-03-02', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(18_00_000), from: 'manual' }] },
-    { id: 'r', name: 'Ramesh', relation: 'parent', age: 64, dob: '1962-08-20', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_60_000), from: 'manual' }] },
-    { id: 's', name: 'Sunita', relation: 'parent', age: 61, dob: '1965-01-25', regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_20_000), from: 'manual' }] },
-    { id: 'k', name: 'Kabir', relation: 'child_adult', age: 19, dob: '2007-05-09', regime: 'new', type: 'person', income: [{ kind: 'other', amount: 0, from: 'manual' }] },
+    { id: 'a', name: 'Arjun', relation: 'self', age: 38, dob: on('1988-06-15'), regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(30_00_000), from: 'manual' }] },
+    { id: 'm', name: 'Meera', relation: 'spouse', age: 36, dob: on('1990-03-02'), regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(18_00_000), from: 'manual' }] },
+    { id: 'r', name: 'Ramesh', relation: 'parent', age: 64, dob: on('1962-08-20'), regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_60_000), from: 'manual' }] },
+    { id: 's', name: 'Sunita', relation: 'parent', age: 61, dob: on('1965-01-25'), regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(4_20_000), from: 'manual' }] },
+    { id: 'k', name: 'Kabir', relation: 'child_adult', age: 19, dob: on('2007-05-09'), regime: 'new', type: 'person', income: [{ kind: 'other', amount: 0, from: 'manual' }] },
   ];
-  const d = '2026-11-13';
+  const d = on('2026-11-13');
   const securities: Security[] = [
     { isin: 'INE467B01029', name: 'TCS', taxType: 'equity', listed: true, price: rs(4450), priceDate: d },
     { isin: 'INE009A01021', name: 'Infosys', taxType: 'equity', listed: true, price: rs(3700), priceDate: d },
@@ -28,7 +38,7 @@ export function sampleState(): AppState {
   ];
   let n = 0;
   const t = (memberId: string, isin: string, date: string, side: 'buy' | 'sell', units: number, price: number) => ({
-    id: `sample${++n}`, memberId, isin, date, side, qty: Math.round(units * QTY_SCALE), amount: rs(units * price),
+    id: `sample${++n}`, memberId, isin, date: on(date), side, qty: Math.round(units * QTY_SCALE), amount: rs(units * price),
     source: 'Sample data', importId: 'sample',
   });
   const txns = [
@@ -50,6 +60,6 @@ export function sampleState(): AppState {
   ];
   return {
     version: 1, isSample: true, members, securities, txns, positions: [], done: {}, plannedSales: [], needSoon: {}, history: [], brokerSummaries: [], taxTypeOverrides: {}, recommendations: [], datedMoves: [], termAnswers: [], confirmedSips: [],
-    imports: [{ id: 'sample', memberId: 'a', fileName: 'Sample family', format: 'Sample data', at: '2026-11-14T00:00:00Z', txns: txns.length, prices: securities.length, warnings: [] }],
+    imports: [{ id: 'sample', memberId: 'a', fileName: 'Sample family', format: 'Sample data', at: `${on('2026-11-14')}T00:00:00Z`, txns: txns.length, prices: securities.length, warnings: [] }],
   };
 }

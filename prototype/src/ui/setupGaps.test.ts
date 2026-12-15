@@ -36,11 +36,11 @@ describe('family setup gaps (#136)', () => {
   });
 
   it('the sample family is complete, so it never shows the setup banner', () => {
-    expect(setupGaps(sampleState().members, D)).toEqual([]);
+    expect(setupGaps(sampleState(D).members, D)).toEqual([]);
   });
 
   it("the sample's dates of birth give its stated ages on its price date", () => {
-    for (const x of sampleState().members) {
+    for (const x of sampleState(D).members) {
       expect(x.dob).toBeDefined();
       expect(ageOn(x, '2026-11-13')).toBe(x.age);
     }
@@ -48,7 +48,7 @@ describe('family setup gaps (#136)', () => {
 
   it("no sample member crosses an age band (18, 60, 80) between its price date and the year's end", () => {
     const band = (a: number) => [a >= 18, a >= 60, a >= 80].join();
-    for (const x of sampleState().members) {
+    for (const x of sampleState(D).members) {
       expect(band(ageOn(x, FY_2026_27.end))).toBe(band(ageOn(x, '2026-11-13')));
     }
   });

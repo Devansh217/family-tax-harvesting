@@ -1,5 +1,7 @@
 import { fromB64, toB64 } from '../../supabase/functions/_shared/base64.ts';
-import { sampleState } from '../sample';
+import { sampleState, taxYearOf } from '../sample';
+import { todayISO } from '../engine/dates';
+import type { ISODate } from '../engine/types';
 import { emptyState, normalizeState, type AppState } from '../store';
 
 /** Kept from the working name so data already in people's browsers is found and migrated. */
@@ -129,8 +131,15 @@ export function localSaves(status: LoadResult['status'], ks: KeyStore = indexedD
   };
 }
 
-/** What to show first: the saved family; else, for someone signed in, an empty family (their account copy loads next); else the sample. */
-export function initialFamily(local: LoadResult, signedIn: boolean): AppState {
-  if (local.state) return local.state;
-  return signedIn ? emptyState() : sampleState();
+/**
+ * What to show first: the saved family; else, for someone signed in, an empty family (their account copy loads next);
+ * else the sample. A saved sample from an earlier tax year opens as this year's sample, so it never shows an empty year
+ * (#219); the sample holds nothing of the person's own.
+ */
+export function initialFamily(local: LoadResult, signedIn: boolean, today: ISODate = todayISO()): AppState {
+  if (local.state) {
+    const made = local.state.imports.find((x) => x.id === 'sample')?.at.slice(0, 10);
+    return local.state.isSample && made && taxYearOf(made) < taxYearOf(today) ? sampleState(today) : local.state;
+  }
+  return signedIn ? emptyState() : sampleState(today);
 }

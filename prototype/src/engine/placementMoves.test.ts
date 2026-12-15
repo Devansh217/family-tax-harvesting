@@ -280,7 +280,7 @@ describe('placement moves', () => {
   it('a member is listed as clubbed only when no giver can give to them unclubbed', () => {
     // Sample family: Arjun and Meera can both receive from Ramesh or Sunita (gifts to a grown child are not clubbed);
     // Ramesh and Sunita can receive from Arjun; Meera's only relatives (husband, parents-in-law) are all clubbed.
-    const s = sampleState();
+    const s = sampleState('2026-11-28');
     const state = { ...s, members: autoLink(s.members) };
     const view = computePlacement(state, computeFamily(state, '2026-11-28', R));
     expect(view.clubbedLeftOut).toEqual(['m']);

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyState, type AppState } from '../store';
+import { sampleState } from '../sample';
 import { initialFamily, LOCAL_KEY, loadLocal, localSaves, memoryKeyStore, saveLocal } from './device';
 
 const mem = new Map<string, string>();
@@ -45,6 +46,13 @@ describe('the family saved in this browser', () => {
     expect(initialFamily({ state: null, status: 'unreadable' }, true).members).toEqual([]);
     expect(initialFamily({ state: null, status: 'empty' }, false).isSample).toBe(true);
     expect(initialFamily({ state: family(), status: 'ok' }, true)).toEqual(family());
+  });
+
+  it('a saved sample from an earlier tax year opens as this year\'s sample (#219)', () => {
+    const saved = sampleState('2026-11-14');
+    expect(initialFamily({ state: saved, status: 'ok' }, false, '2027-05-01')).toEqual(sampleState('2027-05-01'));
+    expect(initialFamily({ state: saved, status: 'ok' }, false, '2027-03-31')).toBe(saved);
+    expect(initialFamily({ state: family(), status: 'ok' }, false, '2030-05-01')).toEqual(family());
   });
 
   it('an unreadable copy is never saved over until the person chooses to replace it (#181)', async () => {
