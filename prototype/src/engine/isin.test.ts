@@ -22,6 +22,18 @@ describe('isShareIsin', () => {
     expect(isShareIsin('SYM:SOVEREIGN GOLD BOND 2028 SERIES I')).toBe(false);
     expect(isShareIsin('SYM:SGB EXAMPLE SERIES I')).toBe(false);
   });
+  it('is false for gold bonds in the other exchange spellings (#73)', () => {
+    // NSE and BSE symbols as the exchanges list them: short months, no month, full months, letter or number suffixes.
+    for (const sym of ['SGBDE31III', 'SGBD29VIII', 'SGBJ28VIII', 'SGBMR29XII', 'SGBNOV258', 'SGBDEC2512', 'SGB2016IIA', 'SGBMARCH30', 'SGBJUNE29A', 'SGBFEC27'])
+      expect(isShareIsin(`SYM:${sym}`), sym).toBe(false);
+    // Names with the words run together.
+    expect(isShareIsin('SYM:2.50%GOLDBONDS2031SR-I')).toBe(false);
+    expect(isShareIsin('SYM:SOVEREIGNGOLDBOND')).toBe(false);
+  });
+  it('keeps shares whose names hold "gold" or start with SGB but are no gold bond', () => {
+    for (const sym of ['GOLDIAM', 'SKYGOLD', 'DECNGOLD', 'SHANTIGOLD', 'SGBL', 'SKY GOLD AND DIAMONDS'])
+      expect(isShareIsin(`SYM:${sym}`), sym).toBe(true);
+  });
   it('is false for gold bonds, government securities, bonds and funds', () => {
     expect(isShareIsin('IN0020230085')).toBe(false); // a sovereign gold bond
     expect(isShareIsin('IN1520180050')).toBe(false); // a state development loan

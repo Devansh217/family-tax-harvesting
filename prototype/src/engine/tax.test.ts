@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildLedger } from './ledger';
 import { FY_2026_27 as R } from './rules';
 import { QTY_SCALE } from './types';
-import { bestSetOff, freeEquityLtRoom, lotTaxType, longTermMonthsFor, normalIncomeOf, setOff, summariseYear, taxForYear, type GainBuckets } from './tax';
+import { bestSetOff, compactRows, freeEquityLtRoom, lotTaxType, longTermMonthsFor, normalIncomeOf, setOff, summariseYear, taxForYear, type GainBuckets } from './tax';
 import type { IncomeSource, Member, Realised, Security } from './types';
 
 // Worked examples from docs/research/2026-11-15-family-financial-planning.md §4.2 and the archetypes note.
@@ -321,5 +321,30 @@ describe('unknown-term sales', () => {
     // ₹15,000 × 20% = ₹3,000, plus 4% cess: ₹3,120.
     expect(s.tax).toBe(rs(3_120));
     expect(taxForYear(p, normalIncomeOf(p, R, D)!, s.buckets, R, D).tax - tax(p, {})).toBe(rs(3_120));
+  });
+});
+
+describe('compactRows (#198)', () => {
+  it('gives the same year as the rows it sums, whatever the mix', () => {
+    // A seeded mix: every tax type and term, gains and losses, other members, sales outside the year.
+    let seed = 7;
+    const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+    const types = ['equity', 'slab', 'other_lt', 'check', 'exempt'] as const;
+    for (let round = 0; round < 40; round++) {
+      const rows: Realised[] = Array.from({ length: 1 + Math.floor(rnd() * 25) }, () => real({
+        memberId: rnd() < 0.85 ? 'p' : 'q',
+        sellDate: rnd() < 0.9 ? '2026-06-01' : '2026-03-01',
+        term: rnd() < 0.5 ? 'st' : 'lt',
+        taxType: types[Math.floor(rnd() * types.length)]!,
+        gain: rs(Math.round((rnd() - 0.4) * 4_00_000)),
+      }));
+      const m = person({
+        income: rnd() < 0.2 ? undefined : [salary(Math.round(rnd() * 60_00_000))],
+        carriedLoss: { st: rs(Math.round(rnd() * 50_000)), lt: rs(Math.round(rnd() * 50_000)) },
+      });
+      const biz = { speculative: rs(Math.round((rnd() - 0.5) * 50_000)), nonSpeculative: rs(Math.round((rnd() - 0.5) * 50_000)) };
+      expect(summariseYear(m, compactRows(m, rows, R), R, biz)).toEqual(summariseYear(m, rows, R, biz));
+      expect(compactRows(m, rows, R).length).toBeLessThanOrEqual(20);
+    }
   });
 });

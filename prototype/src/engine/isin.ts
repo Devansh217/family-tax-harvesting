@@ -9,8 +9,10 @@ const INDIAN_ISIN = /^IN[A-Z0-9]{9}\d$/;
 const EQUITY_SHARE = /^INE[A-Z0-9]{4}(01|23|25)/;
 // Partly paid shares and DVRs: equity, so a booked gain on them must use up the room. Never class these as check.
 const PARTLY_PAID = /^IN9/;
-// A gold bond named without an ISIN: its exchange symbol (SGBAUG28V) or its name.
-const GOLD_BOND_NAME = /^SYM:(SGB[A-Z]{3}\d{2}|.*\bSGB\b|.*SOVEREIGN\s+GOLD|.*GOLD\s+BOND)/;
+// A gold bond named without an ISIN: its exchange symbol or its name. Symbols are SGB, up to five letters of month
+// (none, one, two, three or the whole month: SGBD29VIII, SGBDE31III, SGBAUG28V, SGBMARCH30) and a year (SGB2016IIA)
+// (#73). No NSE share symbol starts with SGB and digits after letters (checked against the equity list, 15 Dec 2026).
+const GOLD_BOND_NAME = /^SYM:(SGB[A-Z]{0,5}\d{2}|.*\bSGB\b|.*SOVEREIGN\s*GOLD|.*GOLD\s*BONDS?\b|.*GOLDBONDS?)/;
 
 /**
  * True for an equity share, or a name with no ISIN (`SYM:…`, matched to shares) unless the name is a gold bond's. False
