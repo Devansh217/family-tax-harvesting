@@ -1052,7 +1052,7 @@ describe('old data marks', () => {
   it('flags room on a fresh account\'s harvest when the same member has an old account', () => {
     const fam = computeFamily({
       members: [person('a', 'self')], securities: [sec('X', 2000), sec('Y', 1000)],
-      txns: [tb('a', 'X', '2023-01-01', 500, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('a', 'Y', OLD, 10, 1000, 'Angel One')],
+      txns: [tb('a', 'X', '2023-01-01', 500, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('a', 'Y', '2024-01-01', 10, 1000, 'Angel One'), tb('a', 'Y', OLD, 10, 1000, 'Angel One')],
     }, ASOF, R);
     const h = fam.moves.find((x) => x.kind === 'harvest_gain' && x.isin === 'X')!;
     expect(h.oldData).toBeUndefined();
@@ -1063,7 +1063,7 @@ describe('old data marks', () => {
     const fam = computeFamily({
       members: [person('a', 'self'), person('p', 'parent', { age: 64 })],
       securities: [sec('X', 2000), sec('Z', 1000)],
-      txns: [tb('a', 'X', '2020-01-01', 1000, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('p', 'Z', OLD, 10, 1000, 'Angel One')],
+      txns: [tb('a', 'X', '2020-01-01', 1000, 1000, 'Zerodha'), tb('a', 'X', '2026-11-10', 1, 1000, 'Zerodha'), tb('p', 'Z', '2024-01-01', 10, 1000, 'Angel One'), tb('p', 'Z', OLD, 10, 1000, 'Angel One')],
     }, ASOF, R);
     const g = fam.moves.find((x) => x.kind === 'gift')!;
     expect(g.roomMayBeSmaller).toBe(OLD);
@@ -1151,6 +1151,18 @@ describe('old data marks', () => {
     expect(m.oldData).toBeUndefined();
     expect(m.roomMayBeSmaller).toBeUndefined();
     expect(fam.oldRoom).toEqual([]);
+  });
+
+  it('a fresh tradebook of the last month alone still marks the room: a sale earlier this year may be in no file (#48)', () => {
+    const fam = computeFamily({
+      members: [person('a', 'self')], securities: [sec('X', 2000)],
+      // Units from an earlier file of another kind; the only tradebook covers November.
+      txns: [{ ...buy('a', 'X', '2023-01-01', 500, 1000), account: 'Zerodha' }, tb('a', 'X', '2026-11-01', 1, 1000, 'Zerodha'), tb('a', 'X', '2026-11-20', 1, 1000, 'Zerodha')],
+    }, '2026-11-25', R);
+    const h = fam.moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(h).toBeDefined();
+    expect(h.oldData).toBeUndefined();
+    expect(h.roomMayBeSmaller).toBe('2026-03-31');
   });
 
   it('fresh tradebook account plus old holdings-only account: the room is marked from the holdings date', () => {

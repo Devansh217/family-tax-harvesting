@@ -51,8 +51,9 @@ describe('newest evidence per account', () => {
       brokerSummaries: [pnl('2026-04-01', '2026-06-30', 'Upstox')],
     };
     const room = newestRoomEvidence(state);
-    expect(room.get('a|zerodha')).toBe('2026-03-31');
-    expect(room.get(accountKey('a', 'Folio 123/45'))).toBe('2026-02-01');
+    // One trade each, not reaching back to 1 April of its year: the room is dated the day before it (#48).
+    expect(room.get('a|zerodha')).toBe('2025-03-31');
+    expect(room.get(accountKey('a', 'Folio 123/45'))).toBe('2025-03-31');
     expect(room.get('a|upstox')).toBe('2026-06-30');
     expect(room.has('a|angel one')).toBe(false);
     expect(newestEvidence(state).get('a|zerodha')).toBe('2026-11-20');
@@ -93,7 +94,7 @@ describe('a fund statement is dated by its period end', () => {
 
   it('a statement that starts after 1 April of the year it reaches does not date the folio: an earlier sale may be in no file', () => {
     const augBuy = buy('2026-08-01', 'Mutual fund CAS (CAMS / KFintech)', F);
-    expect(at(newestRoomEvidence({ txns: [augBuy], imports: [st('2026-07-01', '2026-11-15')] }))).toBe('2026-08-01');
+    expect(at(newestRoomEvidence({ txns: [augBuy], imports: [st('2026-07-01', '2026-11-15')] }))).toBe('2026-03-31'); // nor its trade (#48)
     expect(at(newestRoomEvidence({ txns: [augBuy], imports: [st('2026-04-01', '2026-11-15')] }))).toBe('2026-11-15');
   });
 
@@ -101,7 +102,7 @@ describe('a fund statement is dated by its period end', () => {
     const oldBuy = buy('2025-02-01', 'Mutual fund CAS (CAMS / KFintech)', F);
     expect(at(newestRoomEvidence({ txns: [oldBuy], imports: [st('2024-04-01', '2026-03-31'), st('2026-04-01', '2026-11-15')] }))).toBe('2026-11-15');
     expect(at(newestRoomEvidence({ txns: [oldBuy], imports: [st('2024-04-01', '2025-02-15')] }))).toBe('2025-02-15');
-    expect(at(newestRoomEvidence({ txns: [oldBuy], imports: [st('2024-05-01', '2025-02-15')] }))).toBe('2025-02-01');
+    expect(at(newestRoomEvidence({ txns: [oldBuy], imports: [st('2024-05-01', '2025-02-15')] }))).toBe('2024-03-31'); // nor its trade (#48)
   });
 
   it('back-to-back monthly statements carry the date forward, in any import order', () => {
@@ -112,5 +113,33 @@ describe('a fund statement is dated by its period end', () => {
 
   it('an import saved before the period was read dates by its transactions as before', () => {
     expect(at(newestEvidence({ txns: [fundBuy], imports: [{ memberId: 'a' }] }))).toBe('2025-06-01');
+  });
+});
+
+describe('room is dated only by files that cover the tax year from 1 April (#48)', () => {
+  const at = (m: Map<string, string>, k = 'a|zerodha') => m.get(k);
+  const tb = (date: string) => buy(date, 'Trade history (Zerodha)', 'Zerodha');
+
+  it('a tradebook of the last month alone does not date the room: an earlier sale this year may be in no file', () => {
+    const room = newestRoomEvidence({ txns: [tb('2026-11-10'), tb('2026-11-20')] });
+    expect(at(room)).toBe('2026-03-31');
+    expect(at(newestEvidence({ txns: [tb('2026-11-10'), tb('2026-11-20')] }))).toBe('2026-11-20'); // the units are still dated by it
+  });
+
+  it('a tradebook whose trades reach back across 1 April dates the room by its newest trade', () => {
+    expect(at(newestRoomEvidence({ txns: [tb('2026-03-20'), tb('2026-11-20')] }))).toBe('2026-11-20');
+  });
+
+  it('a fund statement of 1 Jul to 15 Nov with a 10 Nov trade does not clear the room, even with older trades', () => {
+    const F = 'Folio 1';
+    const cas = (date: string) => buy(date, 'Mutual fund CAS (CAMS / KFintech)', F);
+    const room = newestRoomEvidence({ txns: [cas('2024-06-01'), cas('2026-11-10')], imports: [{ memberId: 'a', statementFrom: '2026-07-01', statementTo: '2026-11-15', accounts: [F] }] });
+    expect(at(room, accountKey('a', F))).toBe('2026-03-31');
+  });
+
+  it('a P&L dates the room only when it starts by 1 April of its year', () => {
+    expect(at(newestRoomEvidence({ txns: [], brokerSummaries: [pnl('2026-10-01', '2026-11-30')] }))).toBe('2026-03-31');
+    expect(at(newestRoomEvidence({ txns: [], brokerSummaries: [pnl('2026-04-01', '2026-11-30')] }))).toBe('2026-11-30');
+    expect(at(newestRoomEvidence({ txns: [tb('2026-11-10')], brokerSummaries: [pnl('2026-04-01', '2026-10-31')] }))).toBe('2026-10-31');
   });
 });
