@@ -271,6 +271,21 @@ describe('the newest holdings file trims units that left the account', () => {
     expect(staleFiles).toEqual([]);
   });
 
+  it('a sale under another spelling of the account nets against the buy: nothing left (#84 review)', () => {
+    // Bought 100 as "Zerodha", sold 50 as "zerodha" (one account, one ledger queue); the file lists 50.
+    const { txns, trimmed } = effectiveTxnsWithNotes([trade('buy', '2025-01-10', 100, 1000), trade('sell', '2026-06-10', 50, 1100, { account: 'zerodha' })], [file(50)], ASOF);
+    expect(left(txns)).toEqual([]);
+    expect(trimmed).toEqual([]);
+    expect(heldX(txns)).toBe(q(50));
+  });
+
+  it('a trim does not rename the account\'s queue when older trades come later under another spelling (#84 review)', () => {
+    // "Zerodha" imported first (X 100, Z 10); the file lists X 100 and no Z, so Z's 10 left. Then an older "zerodha" buy.
+    const z = (u: Partial<Txn>) => ({ ...u, isin: 'Z' });
+    const { txns } = effectiveTxnsWithNotes([trade('buy', '2023-01-10', 100, 1000), trade('buy', '2023-02-10', 10, 100, z({})), trade('buy', '2021-01-10', 5, 100, z({ account: 'zerodha' }))], [file(100)], ASOF);
+    expect([...ledgerOf(txns).lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|Zerodha']);
+  });
+
   it('removes the oldest units first and keeps the newest', () => {
     // The file's cost matches the newest 5 (₹7,500), so nothing is capped.
     const { txns } = effectiveTxnsWithNotes([trade('buy', '2024-01-10', 10, 500), trade('buy', '2026-05-04', 5, 1500)], [file(5, { cost: rs(7_500) })], ASOF);
@@ -391,10 +406,10 @@ describe('the newest holdings file trims units that left the account', () => {
     expect(ledgerOf(txns).lots.get('a|X|zerodha')).toMatchObject([{ date: '2024-01-10', qty: q(10), cost: rs(10_000) }]);
   });
 
-  it('a label with more sold than bought does not keep units the file says are gone', () => {
+  it('a sale under another spelling nets in one queue, and the rest the file says are gone leave (#84)', () => {
     const trades = [trade('buy', '2024-01-10', 10, 1000), trade('sell', '2025-06-01', 3, 1200, { account: 'zerodha' })];
     const { txns } = effectiveTxnsWithNotes(trades, [file(0)], ASOF);
-    expect(left(txns)).toMatchObject([{ account: 'Zerodha', qty: q(10) }]);
+    expect(left(txns)).toMatchObject([{ account: 'Zerodha', qty: q(7) }]);
     expect(heldX(txns)).toBe(0);
   });
 

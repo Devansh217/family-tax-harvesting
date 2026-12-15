@@ -471,14 +471,15 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
     const inAccount = (t: Txn) => `${t.memberId}|${normAccount(t.account)}` === k;
     const last = trades.filter((t) => inAccount(t) && isRealTrade(t)).reduce<ISODate>((a, t) => (t.date > a ? t.date : a), '');
     if (last > f.asOf) { staleFiles.push({ memberId, account, asOf: f.asOf }); continue; }
-    // Units held on the file's date, per security and exact account label (the ledger keeps one queue per label).
-    const units = new Map<string, Map<string, { qty: Qty; first: ISODate }>>();
+    // Units held on the file's date, per security, netted across labels that differ only in spaces or case: the ledger
+    // keeps one queue per account (#84). The units that left take the first label seen.
+    const units = new Map<string, Map<string, { qty: Qty; first: ISODate; label: string }>>();
     for (const t of held) {
       if (!inAccount(t) || t.date > f.asOf) continue;
-      const byLabel = units.get(t.isin) ?? new Map<string, { qty: Qty; first: ISODate }>();
+      const byLabel = units.get(t.isin) ?? new Map<string, { qty: Qty; first: ISODate; label: string }>();
       units.set(t.isin, byLabel);
-      const label = t.account ?? '';
-      const u = byLabel.get(label) ?? { qty: 0, first: t.date };
+      const label = normAccount(t.account);
+      const u = byLabel.get(label) ?? { qty: 0, first: t.date, label: t.account ?? '' };
       u.qty += t.side === 'buy' ? t.qty : -t.qty;
       if (t.side === 'buy' && t.date < u.first) u.first = t.date;
       byLabel.set(label, u);
@@ -489,7 +490,7 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
     const recent = new Map<string, Qty>();
     for (const t of trades) {
       if (!inAccount(t) || t.side !== 'buy' || !isRealTrade(t) || t.date < settledBy || t.date > f.asOf) continue;
-      const k = `${t.isin}|${t.account ?? ''}`;
+      const k = `${t.isin}|${normAccount(t.account)}`;
       recent.set(k, (recent.get(k) ?? 0) + t.qty);
     }
     const isins: string[] = [];
@@ -497,7 +498,7 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
     const fileFunds = positions.filter((p) => isHoldingsFileFund(p.source, p.isin) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === f.importId);
     for (const [isin, byLabel] of units) {
       const listed = [...f.positions, ...fileFunds].filter((p) => p.isin === isin).reduce((a, p) => a + p.qty, 0);
-      // Per label: the ledger keeps one queue each, so a label with more sold than bought holds nothing to net off.
+      // One entry per account since #84; a net sold position holds nothing to net off.
       let extra = [...byLabel.values()].reduce((a, u) => a + Math.max(0, u.qty), 0) - listed;
       if (extra <= 0) continue;
       let any = false;
@@ -507,7 +508,7 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
         const qty = Math.min(extra, u.qty - Math.min(u.qty, recent.get(`${isin}|${label}`) ?? 0));
         if (qty <= 0) continue;
         any = true;
-        left.push({ id: `${memberId}|${isin}|${label}|left|${f.asOf}`, memberId, isin, account: label, side: 'sell', left: true, qty, amount: 0, date: f.asOf, source: 'Left the account' });
+        left.push({ id: `${memberId}|${isin}|${u.label}|left|${f.asOf}`, memberId, isin, account: u.label, side: 'sell', left: true, qty, amount: 0, date: f.asOf, source: 'Left the account' });
         extra -= qty;
         if (extra <= 0) break;
       }

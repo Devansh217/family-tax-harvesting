@@ -88,8 +88,9 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
   // ahead in one blocks the units behind it in the other (#84). The label is the first in import order, not by date:
   // older trades imported later under another spelling don't rename the queue, so move ids and picked days stay.
   // One spelling keeps its label as it was.
+  // Units that left are made from the holdings file, not imported, so they never choose the label.
   const labels = new Map<string, string>();
-  for (const t of delivery) {
+  for (const t of [...txns.filter((x) => !x.left), ...txns.filter((x) => x.left)]) {
     const k = `${t.memberId}|${normAccount(t.account)}`;
     if (!labels.has(k)) labels.set(k, t.account ?? '');
   }

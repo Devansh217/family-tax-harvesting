@@ -201,7 +201,7 @@ function Main({ initial, saves }: { initial: AppState; saves: ReturnType<typeof 
         <main>
           {localHeld && (
             <div className="banner warn" role="alert">
-              <span className="grow">The family saved in this browser could not be opened. To keep it safe, nothing you do here is saved until you choose. Reload the page to try again. To use a backup or start again, do that here, then replace the saved copy with it.</span>
+              <span className="grow">The family saved in this browser could not be opened. To keep it safe, this browser saves nothing until you choose. Reload the page to try again. To use a backup or start again, do that here, then replace the saved copy with it.</span>
               <button className="btn sm" type="button" onClick={() => { saves.release(); setLocalHeld(false); }}>Replace it with this family</button>
             </div>
           )}
