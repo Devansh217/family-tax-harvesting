@@ -35,6 +35,11 @@ export interface CgSchedule {
 }
 
 export const AFTER_SET_OFF = 'After set-off (what the tax uses)';
+/**
+ * With a sale of unknown kind this year, set-off follows one reading of it and carry-forward the least of all readings,
+ * so the two need not add up until it is checked (#200): both say so.
+ */
+export const UNCHECKED = 'until the needs-checking sales are checked';
 export const EXEMPT_NOTE = 'Exempt sales are not listed here.';
 
 export const CG_TITLES: Record<CgSectionKey, string> = {
@@ -99,10 +104,11 @@ export function cgSchedule(view: FamilyView, memberId: string): CgSchedule {
   if (v) {
     const bf = v.member.carriedLoss ?? { st: 0, lt: 0 };
     const cf = v.year.lossCarriedForward;
+    const cfNote = buckets.get('check')!.size ? ' (at least, until checked)' : '';
     if (bf.st) setOff.push(informational('Short-term loss brought forward', -bf.st));
     if (bf.lt) setOff.push(informational('Long-term loss brought forward', -bf.lt));
-    if (cf.st) setOff.push(informational('Short-term loss to carry forward', -cf.st));
-    if (cf.lt) setOff.push(informational('Long-term loss to carry forward', -cf.lt));
+    if (cf.st) setOff.push(informational(`Short-term loss to carry forward${cfNote}`, -cf.st));
+    if (cf.lt) setOff.push(informational(`Long-term loss to carry forward${cfNote}`, -cf.lt));
     if (v.business.speculative) business.push(informational('Intraday (speculative)', v.business.speculative));
     if (v.business.nonSpeculative) business.push(informational('F&O (non-speculative)', v.business.nonSpeculative));
     if (v.year.business.setOffAgainstGains) business.push(informational('F&O loss set off against capital gains', -v.year.business.setOffAgainstGains));
@@ -116,14 +122,15 @@ export function cgSchedule(view: FamilyView, memberId: string): CgSchedule {
   if (v) {
     const by = (k: CgSectionKey) => sections.find((x) => x.key === k)!;
     const g = v.year.buckets;
+    const after = by('check').rows.length ? `After set-off ${UNCHECKED}` : AFTER_SET_OFF;
     for (const [k, amount] of [['equity_lt', g.equityLt], ['equity_st', g.equitySt], ['other_lt', g.otherLt]] as const) {
-      if (by(k).rows.length) { by(k).afterSetOff = amount; by(k).afterSetOffLabel = AFTER_SET_OFF; }
+      if (by(k).rows.length) { by(k).afterSetOff = amount; by(k).afterSetOffLabel = after; }
     }
     const slab = by('slab'), check = by('check');
     const home = slab.rows.length ? slab : check.rows.length ? check : null;
     if (home) {
       home.afterSetOff = g.slab;
-      home.afterSetOffLabel = slab.rows.length && check.rows.length ? `${AFTER_SET_OFF}, with the needs-checking section` : AFTER_SET_OFF;
+      home.afterSetOffLabel = slab.rows.length && check.rows.length ? `${after}, with the needs-checking section` : after;
     }
   }
   const totalGain = sections.filter((s) => SALE_SECTIONS.includes(s.key)).reduce((a, s) => a + s.total, 0);
