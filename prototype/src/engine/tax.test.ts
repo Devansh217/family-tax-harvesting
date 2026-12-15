@@ -227,6 +227,13 @@ describe('set-off', () => {
     expect(s.tax).toBe(rs(1_04_000)); // 20% on ₹5 L, plus cess
   });
 
+  it('names the basic exemption itself, not bonus plus income before deductions (#210)', () => {
+    // Old regime, age 40, ₹2 L other income, ₹1 L deductions: ₹1 L taxable, so ₹1.5 L bonus of a ₹2.5 L exemption.
+    const s = summariseYear(person({ regime: 'old', age: 40, deductions: rs(1_00_000), income: [{ kind: 'other', amount: rs(2_00_000), from: 'manual' }] }), [], R);
+    expect(s.bonus.total).toBe(rs(1_50_000));
+    expect(s.bonus.basic).toBe(rs(2_50_000));
+  });
+
   it('the year summary caps free room at the ₹12 L line', () => {
     const s = summariseYear(person({ id: 'p', income: [salary(12_00_000)] }), [], R);
     expect(s.room.free + s.bonus.free).toBe(rs(75_000));

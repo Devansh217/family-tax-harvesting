@@ -184,7 +184,7 @@ export function MemberScreen({ id }: { id: string }) {
             {year.room.incomeNeeded
               ? <>Enter {possessive(member.name).toLowerCase() === 'your' ? 'your' : possessive(member.name)} other income{incomeTotal(member) == null ? '' : ' as amounts'} on the <a href="#family">Family</a> page to see the harvest room. Near ₹12 L or ₹50 L of income a harvest can cost tax, so none is suggested until then.</>
               : year.bonus.total > 0
-                ? `${possessive(member.name)} other income is below the ${inr(year.bonus.total + (incomeTotal(member) ?? 0))} basic exemption, so ${inr(year.bonus.total)} more of gains can be tax-free this year.`
+                ? `${possessive(member.name)} other income is below the ${inr(year.bonus.basic)} basic exemption, so ${inr(year.bonus.total)} more of gains can be tax-free this year.`
                 : 'No bonus room: other income is above the basic exemption.'}
           </p>
         </section>
