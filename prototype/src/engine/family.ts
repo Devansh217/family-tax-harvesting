@@ -324,6 +324,13 @@ const isLocked = (lot: { date: ISODate }, sec: Pick<Security, 'category' | 'name
 
 /** Smallest tradable step: 0.001 units for mutual funds (INF…), whole shares otherwise. */
 export const unitStep = (sec: Pick<Security, 'isin'>): Qty => (sec.isin.startsWith('INF') ? QTY_SCALE / 1000 : QTY_SCALE);
+/**
+ * Gain a member can still book this year with no tax: exemption and basic room, plus a long-term loss carried forward,
+ * which by law absorbs long-term gains first (#188, founder 6 Dec 2026). A short-term loss is not counted: carried
+ * forward it can offset gains taxed at 20%. None when the income can't size the room.
+ */
+export const freeRoom = (s: Pick<YearSummary, 'room' | 'bonus' | 'lossCarriedForward'>): Paise =>
+  s.room.free + s.bonus.free + (s.room.incomeNeeded ? 0 : s.lossCarriedForward.lt);
 const valueOf = (sec: Security, qty: Qty) => Math.round(((sec.price ?? 0) * qty) / QTY_SCALE);
 
 /** Term shown for a held lot (shownLongTermMonths): an unlisted `check` lot is not shown as long-term before 24 months. */
@@ -639,7 +646,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       tax: mine.length ? previewTax(v.member, booked, mine, secs, rules, v.business) : 0,
       roomUsed: mine.length ? extraRoomOf(v.member, booked, mine, rules, v.business) : 0,
     };
-    v.roomAfterPlan = v.plan.room.free + v.plan.bonus.free;
+    v.roomAfterPlan = freeRoom(v.plan);
   }
   for (const r of [...booked, ...plannedRealised]) if (r.taxType === 'check' && inRange(r.sellDate, rules.start, rules.end)) held.add(r.memberId);
   const needSoon = (memberId: string, isin: string) => !!state.needSoon?.[`${memberId}|${isin}`];
@@ -655,6 +662,24 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   };
   const summaryWith = (v: MemberView, rows: Realised[], keep: (r: Realised) => boolean = () => true, r: TaxRules = rules) => summariseYear(
     v.member, [...booked, ...plannedRealised.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows].filter(keep), r, v.business);
+  /**
+   * The loss carried forward that a long-term gain booked now would use up (#188): by law this year's leftover losses
+   * and earlier years' are set off against it before the exemption. Call before the gain is booked (`bookLt`).
+   */
+  const lossUsedBy = (v: MemberView, gain: Paise) => {
+    const before = summaryWith(v, []).lossCarriedForward;
+    if (!before.st && !before.lt) return { st: 0, lt: 0 };
+    const row: Realised = { memberId: v.member.id, isin: '', account: '', buyDate: rules.start, sellDate: saleDay, qty: 0, proceeds: 0, cost: 0, gain, term: 'lt', taxType: 'equity' };
+    const after = summaryWith(v, [row]).lossCarriedForward;
+    return { st: before.st - after.st, lt: before.lt - after.lt };
+  };
+  /** The card's room line, naming a long-term loss carried forward that the gain uses first, then a short-term one it uses up. */
+  const roomWords = (v: MemberView, gain: Paise, used: { st: Paise; lt: Paise }, roomLine: string): string[] => [
+    used.lt > 0
+      ? `Uses ${rupees(used.lt)} of ${v.member.name}'s long-term loss carried forward${gain > used.lt ? ` and ${rupees(gain - used.lt)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March` : ''}`
+      : roomLine,
+    ...(used.st > 0 ? [`Also uses up ${rupees(used.st)} of ${v.member.name}'s short-term loss carried forward: by law it is set off against this gain first`] : []),
+  ];
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const plainDate = (d: ISODate) => { const [y, m, day] = d.split('-').map(Number) as [number, number, number]; return `${day} ${MON[m - 1]} ${y}`; };
   // A listed fund (an ETF) has no direct plan to switch to, and a close-ended or interval scheme's direct plan cannot be
@@ -699,10 +724,12 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const costs = giftTransferCost(value, rules) + roundTripCost(sec, value, rules);
     const taxAvoided = Math.round(r.gain * LT);
     if (!isDated && taxAvoided - costs < MIN_NET_SAVING) return;
+    const used = lossUsedBy(rec, r.gain);
     push({ kind: 'gift', fromId: giver.member.id, toId: rec.member.id, isin: h.isin, name: h.name, account: q.account, qty: r.qty, value, gain: r.gain, taxAvoided, costs, saving: taxAvoided - costs, ...approxOf(r),
       reasons: [...approxWhy(r), giver.year.room.incomeNeeded
         ? `No room is worked out for ${giver.member.name} ${giver.member.income == null ? 'until the income is added' : 'from the top tax slab'}; ${rec.member.name} has ${rupees(rec.roomAfterPlan)} unused`
-        : `${giver.member.name} has no tax-free room left; ${rec.member.name} has ${rupees(rec.roomAfterPlan)} unused`, `A gift between these relatives is not taxed and is not added back to ${giver.member.name}'s income`, `It becomes ${rec.member.name}'s money for good`] });
+        : `${giver.member.name} has no tax-free room left; ${rec.member.name} has ${rupees(rec.roomAfterPlan)} unused`, `A gift between these relatives is not taxed and is not added back to ${giver.member.name}'s income`, `It becomes ${rec.member.name}'s money for good`,
+      ...(used.st || used.lt ? roomWords(rec, r.gain, used, '').filter((x) => x) : [])] });
     usedQty.set(key, (usedQty.get(key) ?? 0) + r.qty);
     rec.roomAfterPlan -= r.used;
     bookLt(rec.member.id, h.isin, r.gain);
@@ -739,7 +766,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       const fee = feeSaved(sec, value);
       if (!isDated && taxAvoided + fee < MIN_NET_SAVING) return;
       pushSwitch(v.member, sec, q.account, r.qty, value, r.gain, 0, fee, taxAvoided, r.gain, 'now', undefined,
-        [`Uses ${rupees(r.gain)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room, which lapses on 31 March`]);
+        roomWords(v, r.gain, lossUsedBy(v, r.gain), `Uses ${rupees(r.gain)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room, which lapses on 31 March`));
       usedQty.set(takenKey(h.isin, q.account), (usedQty.get(takenKey(h.isin, q.account)) ?? 0) + r.qty);
       switched.add(`${h.isin}|${q.account}`);
       room -= r.used;
@@ -763,7 +790,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         if (extraTaxOf(v.member, base, [row], rules, v.business) > 0) return;
       }
       push({ kind: 'harvest_gain', memberId: v.member.id, isin: h.isin, name: h.name, account: q.account, qty: r.qty, value, gain: r.gain, taxAvoided, costs, saving: taxAvoided - costs, ...approxOf(r),
-        reasons: [`Uses ${rupees(r.gain)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March`, `Selling and buying back the next day resets the cost, so ${rupees(taxAvoided)} less tax when sold later`, ...approxWhy(r),
+        reasons: [...roomWords(v, r.gain, lossUsedBy(v, r.gain), `Uses ${rupees(r.gain)} of ${v.member.name}'s ${rupees(rules.ltcgExemption)} tax-free room for this year, which lapses on 31 March`), `Selling and buying back the next day resets the cost, so ${rupees(taxAvoided)} less tax when sold later`, ...approxWhy(r),
           ...(onHold ? [`Sized as if a sale this year of unknown kind used ${v.member.name}'s room, so it stays tax-free whatever that sale was`] : [])] });
       usedQty.set(takenKey(h.isin, q.account), (usedQty.get(takenKey(h.isin, q.account)) ?? 0) + r.qty);
       room -= r.used;
@@ -869,7 +896,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           moveGains.set(v.member.id, rowsOf);
           usedQty.set(lotKey(v.member.id, h.isin, account), (usedQty.get(lotKey(v.member.id, h.isin, account)) ?? 0) + qty);
           const after = summaryWith(v, []);
-          room = Math.min(room - inRoom, after.room.free + after.bonus.free);
+          room = Math.min(room - inRoom, freeRoom(after));
         }
       }
     }
