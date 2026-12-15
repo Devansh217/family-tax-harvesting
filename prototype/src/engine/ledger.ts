@@ -84,14 +84,16 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
   const realised: Realised[] = [];
   const warnings: Ledger['warnings'] = [];
 
-  // One queue per real account: labels typed differently ("Angel One", "angel one") share the first label seen, so a
-  // guessed lot ahead in one blocks the units behind it in the other (#84). One spelling keeps its label as it was.
+  // One queue per real account: labels typed differently ("Angel One", "angel one") share one label, so a guessed lot
+  // ahead in one blocks the units behind it in the other (#84). The label is the first in import order, not by date:
+  // older trades imported later under another spelling don't rename the queue, so move ids and picked days stay.
+  // One spelling keeps its label as it was.
   const labels = new Map<string, string>();
-  const labelOf = (t: Txn) => {
+  for (const t of delivery) {
     const k = `${t.memberId}|${normAccount(t.account)}`;
     if (!labels.has(k)) labels.set(k, t.account ?? '');
-    return labels.get(k)!;
-  };
+  }
+  const labelOf = (t: Txn) => labels.get(`${t.memberId}|${normAccount(t.account)}`)!;
 
   for (const t of ordered) {
     const account = labelOf(t);

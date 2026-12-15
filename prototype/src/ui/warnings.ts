@@ -16,10 +16,10 @@ export type Covered = (memberId: string, account: string, date: ISODate) => bool
 
 type SummaryLike = { memberId: string; account: string; summary: { broker?: string; from: ISODate | null; to: ISODate | null } };
 
-/** Coverage the way the broker correction works it out (`computeFamily`): same member and account label, within its dates. */
+/** Coverage the way the broker correction works it out (`computeFamily`): same member and account (`normAccount`), within its dates. */
 export function pnlCoverage(summaries: SummaryLike[], rules: TaxRules): Covered {
   const counting = countingSummaries(summaries);
-  return (memberId, account, date) => counting.some((b) => b.memberId === memberId && b.account === account
+  return (memberId, account, date) => counting.some((b) => b.memberId === memberId && normAccount(b.account) === normAccount(account)
     && date >= (b.summary.from ?? rules.start) && date <= (b.summary.to ?? rules.end));
 }
 
@@ -43,12 +43,12 @@ export function currentPnls<S extends SummaryLike & { importId?: string }>(summa
 }
 
 /**
- * True when the account has a Tax P&L for any part of this tax year (for the buyback caveat). Exact label, as the
- * engine applies a P&L, so the caveat stays whenever the engine wouldn't use that P&L.
+ * True when the account has a Tax P&L for any part of this tax year (for the buyback caveat). Accounts match as the
+ * engine applies a P&L (`normAccount`), so the caveat stays whenever the engine wouldn't use that P&L.
  */
 export function hasYearPnl(summaries: SummaryLike[], rules: TaxRules) {
   const counting = countingSummaries(summaries);
-  return (memberId: string, account: string) => counting.some((b) => b.memberId === memberId && b.account === account
+  return (memberId: string, account: string) => counting.some((b) => b.memberId === memberId && normAccount(b.account) === normAccount(account)
     && (b.summary.from ?? rules.start) <= rules.end && (b.summary.to ?? rules.end) >= rules.start);
 }
 

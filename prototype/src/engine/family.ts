@@ -495,7 +495,7 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
 function brokerTerms(mine: Realised[], group: Array<{ account: string; summary: BrokerTotals }>, over: (b: { summary: BrokerTotals }) => (r: Realised) => boolean, fundLine: (r: Realised) => boolean): Map<Realised, Term> {
   const out = new Map<Realised, Term>();
   const withBoth = group.filter((b) => b.summary.mfShortTerm != null && b.summary.mfLongTerm != null);
-  const inWindow = (r: Realised) => withBoth.some((b) => (r.account ?? '') === b.account && over(b)(r));
+  const inWindow = (r: Realised) => withBoth.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r));
   const checks = mine.filter((r) => r.taxType === 'check' && fundLine(r) && inWindow(r)).sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain));
   if (!checks.length) return out;
   const funds = mine.filter((r) => fundLine(r) && inWindow(r));
@@ -580,7 +580,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   // earned this year. (The import guide's Tax P&L step uses the same overlap.)
   const thisYear = (state.brokerSummaries ?? []).filter((b) => (b.summary.from ?? rules.start) <= rules.end && (b.summary.to ?? rules.end) >= rules.start);
   for (const g of pnlGroups(thisYear)) {
-    const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => (r.account ?? '') === b.account));
+    const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
     const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
     catsOf(g.summary).forEach(([label, , term, eq], i) => {
       const inCat = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
@@ -588,11 +588,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       if (!withTotal.length) return;
       const perPnl = withTotal.reduce((a, b) => {
         const broker = catsOf(b.summary)[i]![1]!;
-        const diff = broker - mine.filter((r) => (r.account ?? '') === b.account && over(b)(r) && inCat(r)).reduce((x, r) => x + r.gain, 0);
+        const diff = broker - mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r) && inCat(r)).reduce((x, r) => x + r.gain, 0);
         return a + (Math.abs(diff) > tolerance(broker) ? diff : 0);
       }, 0);
       const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
-      const asOne = broker - mine.filter((r) => inCat(r) && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r))).reduce((x, r) => x + r.gain, 0);
+      const asOne = broker - mine.filter((r) => inCat(r) && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))).reduce((x, r) => x + r.gain, 0);
       const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
       if (gain === 0) return;
       // Whether a missing sale is known to be equity (rules below). A loss stays equity: it
@@ -600,7 +600,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
       // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
       // equity: a buyback beside a tradebook reaches the engine only as a correction, and no import would clear it.
-      const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => (r.account ?? '') === b.account && over(b)(r)));
+      const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
       const notEquity = sold.some((r) => r.taxType !== 'equity');
       const unknown = gain > 0 && (eq ? notEquity : !sold.length || notEquity);
       brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });

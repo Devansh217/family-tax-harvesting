@@ -1,4 +1,5 @@
 import { inRange } from './engine/dates';
+import { normAccount } from './engine/openingLots';
 import type { FamilyView } from './engine/family';
 import type { Paise } from './engine/types';
 import type { BrokerSummary } from './parsers';
@@ -21,12 +22,12 @@ const close = (a: Paise, b: Paise) => Math.abs(a - b) <= Math.max(100, Math.abs(
 export function reconcile(fam: FamilyView, rec: { memberId: string; account: string; summary: BrokerSummary }): ReconLine[] {
   const { summary: s } = rec;
   const from = s.from ?? fam.rules.start, to = s.to ?? fam.rules.end;
-  const mine = fam.ledger.realised.filter((r) => r.memberId === rec.memberId && (r.account ?? '') === rec.account && inRange(r.sellDate, from, to));
+  const mine = fam.ledger.realised.filter((r) => r.memberId === rec.memberId && normAccount(r.account) === normAccount(rec.account) && inRange(r.sellDate, from, to));
   // Brokers report shares (listed) and mutual funds separately.
   const isShare = (isin: string) => fam.securities.get(isin)?.listed ?? true;
   const total = (pred: (r: (typeof mine)[number]) => boolean) => mine.filter(pred).reduce((a, r) => a + r.gain, 0);
   const intraday = fam.ledger.intraday
-    .filter((t) => t.memberId === rec.memberId && t.account === rec.account && inRange(t.date, from, to))
+    .filter((t) => t.memberId === rec.memberId && normAccount(t.account) === normAccount(rec.account) && inRange(t.date, from, to))
     .reduce((a, t) => a + t.pnl, 0);
 
   const lines: Array<[string, Paise | null, Paise]> = [

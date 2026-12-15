@@ -1423,8 +1423,28 @@ describe('one account under labels typed differently (#84)', () => {
     expect(fam.moves.filter((m) => m.kind === 'harvest_gain')).toHaveLength(0);
   });
 
+  it('older trades imported later under another spelling keep the label, so move ids and picked days stay', () => {
+    const fam = computeFamily({ ...state(['Angel One', 'Angel One']), txns: [tx('Angel One', '2023-01-10', 30), tx('angel one', '2021-01-10', 30)] }, ASOF, R);
+    expect([...fam.ledger.lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|Angel One']);
+  });
+
   it('two real accounts still keep two queues', () => {
     const fam = computeFamily(state(['Angel One', 'Zerodha']), ASOF, R);
     expect(fam.moves.filter((m) => m.kind === 'harvest_gain').map((m) => m.account)).toEqual(['Zerodha']);
+  });
+});
+
+describe('a Tax P&L matches its sales whatever the label case (#84 review)', () => {
+  // Made-up: a long-term loss of ₹50,000 sold in "Zerodha"; the broker's P&L, labelled "zerodha", says the same.
+  it('books no second correction', () => {
+    const sale: Txn = { id: 's', memberId: 'a', isin: 'L', date: '2026-07-01', side: 'sell', qty: q(1000), amount: rs(50_000), source: 'test', account: 'Zerodha' };
+    const fam = computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'L', name: 'L Ltd', taxType: 'equity', listed: true, price: rs(40) }],
+      txns: [{ ...buy('a', 'L', '2022-01-01', 1000, 100), account: 'Zerodha' }, sale],
+      brokerSummaries: [{ memberId: 'a', account: 'zerodha', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-10', equityShortTerm: null, equityLongTerm: rs(-50_000), mfShortTerm: null, mfLongTerm: null } }],
+    } as unknown as Parameters<typeof computeFamily>[0], ASOF, R);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.members[0]!.year.lossCarriedForward.lt).toBe(rs(50_000));
   });
 });
