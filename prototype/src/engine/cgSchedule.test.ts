@@ -131,7 +131,8 @@ describe('cgSchedule against summariseYear', () => {
     expect(lines.some((l) => l.startsWith("Intraday and F&O (from your broker's report),,F&O loss set off against capital gains,"))).toBe(true);
     const st = cgSchedule(fam, 'a').sections.find((x) => x.key === 'equity_st')!;
     expect(lines).toContain(`Equity short-term (111A),,Total,,,,,,${rupees2(st.total)}`);
-    expect(lines).toContain(`Equity short-term (111A),,After set-off (what the tax uses),,,,,,${rupees2(st.afterSetOff!)}`);
+    // This member has a needs-checking sale, so the after-set-off line says it holds until that is checked (#200).
+    expect(lines).toContain(`Equity short-term (111A),,After set-off until the needs-checking sales are checked,,,,,,${rupees2(st.afterSetOff!)}`);
     expect(lines.filter((l) => l.includes(',Total,'))).toHaveLength(cgSchedule(fam, 'a').sections.filter((x) => x.rows.length > 0 && SALE_SECTIONS.includes(x.key)).length);
   });
 });
@@ -188,6 +189,32 @@ describe('cgSchedule rows', () => {
     expect(biz.rows.map((r) => r.gain)).toEqual([rs(5000), rs(-2000)]);
     const g = run(cases['golden: carried-forward loss']!);
     expect(cgSchedule(g, 'a').sections.find((x) => x.key === 'set_off')!.rows[0]).toMatchObject({ gain: -rs(50_000) });
+  });
+
+  it('with a needs-checking sale, set-off and carry-forward figures say they hold until it is checked (#200)', () => {
+    // Made-up: a ₹1 L long-term equity loss and a ₹1 L long-term sale of unknown kind. The figures come from different
+    // readings of that sale, so they need not add up until it is checked.
+    const f = run({
+      members: [person('a')], securities: [eq('L'), eq('CHK', { taxType: 'check', listed: false })],
+      txns: [
+        tx('a', 'L', '2024-01-01', 'buy', 1, 2_00_000), tx('a', 'L', '2026-06-01', 'sell', 1, 1_00_000),
+        tx('a', 'CHK', '2024-01-01', 'buy', 1, 1_00_000), tx('a', 'CHK', '2026-06-01', 'sell', 1, 2_00_000),
+      ],
+    });
+    const s = cgSchedule(f, 'a');
+    const labelled = s.sections.filter((x) => x.afterSetOffLabel);
+    expect(labelled.length).toBeGreaterThan(0);
+    for (const x of labelled) expect(x.afterSetOffLabel).toMatch(/until the needs-checking sales are checked/);
+    const g = run({
+      members: [person('a', { carriedLoss: { st: 0, lt: rs(5_00_000) } })], securities: [eq('A'), eq('CHK', { taxType: 'check', listed: false })],
+      txns: [
+        tx('a', 'A', '2024-01-01', 'buy', 1, 1_00_000), tx('a', 'A', '2026-06-01', 'sell', 1, 2_00_000),
+        tx('a', 'CHK', '2024-01-01', 'buy', 1, 1_000), tx('a', 'CHK', '2026-06-01', 'sell', 1, 1_100),
+      ],
+    });
+    const carry = cgSchedule(g, 'a').sections.find((x) => x.key === 'set_off')!.rows.filter((r) => /carry forward/.test(r.name));
+    expect(carry.length).toBeGreaterThan(0);
+    for (const r of carry) expect(r.name).toMatch(/until checked/);
   });
 
   it('is empty for a member with no sales', () => {

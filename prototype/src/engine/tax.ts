@@ -28,7 +28,7 @@ export interface YearSummary {
     setOffAgainstGains: Paise;
     /** Extra slab tax (with cess) because of trading profit. */
     tax: Paise;
-    /** True when income was not entered, so trading profit was taxed at the top rate (30% plus surcharge). */
+    /** True when income was not entered or is the open top slab (#205), so trading profit was taxed at the top rate (30% plus surcharge). */
     assumedTopSlab: boolean;
     carryForward: { speculative: Paise; nonSpeculative: Paise };
   };
@@ -290,7 +290,10 @@ function summariseReading(member: Member, realised: Realised[], rules: TaxRules,
     else x.gain >= 0 ? (ltGains += x.gain) : (ltLosses -= x.gain);
   }
 
-  const known = normalIncomeOf(member, rules, asOf);
+  // The open top slab says only that income is above its edge, maybe past the ₹50 L surcharge line: it is read like an
+  // income not entered, so the tax on gains is the most it can be (#205, founder 6 Dec 2026: top slab as unknown income).
+  const topSlab = member.income != null && incomeTooVagueForRoom(member, rules);
+  const known = topSlab ? null : normalIncomeOf(member, rules, asOf);
   const normal = known ?? UNKNOWN_INCOME;
   const carried = { st: member.carriedLoss?.st ?? 0, lt: member.carriedLoss?.lt ?? 0 };
   let spec = biz.speculative, ns = biz.nonSpeculative, u = 0;
@@ -322,7 +325,7 @@ function summariseReading(member: Member, realised: Realised[], rules: TaxRules,
   const over = roomFree + bonusFree - reallyFree;
   if (over > 0) { const fromBonus = Math.min(bonusFree, over); bonusFree -= fromBonus; roomFree -= over - fromBonus; }
   // A harvest near the ₹12 L or ₹50 L line costs tax, and this income can't say how near it is (#193).
-  const incomeNeeded = incomeTooVagueForRoom(member, rules);
+  const incomeNeeded = known == null;
   if (incomeNeeded) { roomFree = 0; bonusFree = 0; }
 
   const stTaxable = Math.max(0, g.equitySt - Math.min(g.equitySt, full.basicGapUsed));

@@ -4,10 +4,15 @@ import { computeFamily } from '../src/engine/family';
 import { statusRecord, type RecommendationRecord } from '../src/engine/records';
 import { FY_2026_27 } from '../src/engine/rules';
 import type { Member, Security, Txn } from '../src/engine/types';
-import { todayISO } from '../src/engine/dates';
 
 // Smoke tests on the sample (Mehta) family: every new browser context starts with an empty IndexedDB, signed out,
 // so the app opens the sample. Each screen must show its main heading, log no console errors and not scroll sideways.
+
+// Every test runs on one fixed day (#215). The sample's dates are fixed, so on the real date its plan changes as lots
+// turn long-term (Arjun's HDFC Bank wait ends 7 Dec 2026) and the tax year rolls over on 1 Apr 2027. 3 Dec 2026 is
+// after the newest close the tests serve (2 Dec) and before that wait ends. Timers still run (Playwright's setFixedTime).
+const NOW = new Date('2026-12-03T10:00:00+05:30');
+const TODAY = '2026-12-03';
 
 const SIZES = [
   { name: 'desktop', use: { viewport: { width: 1280, height: 860 } } },
@@ -142,7 +147,7 @@ for (const size of SIZES) {
   test.describe(size.name, () => {
     test.use(size.use);
     let errors: string[] = [];
-    test.beforeEach(({ page }) => { errors = watchErrors(page); });
+    test.beforeEach(async ({ page }) => { errors = watchErrors(page); await page.clock.setFixedTime(NOW); });
     test.afterEach(() => { expect(errors, 'console errors').toEqual([]); });
 
     test.describe('screens', () => {
@@ -168,8 +173,7 @@ for (const size of SIZES) {
       });
 
       test('tick and untick a move on Plan', async ({ page }) => {
-        // The sample's only "cut this year's tax" move is Arjun's HDFC Bank wait, which ends 7 Dec 2026: pin a day before it.
-        await page.clock.setFixedTime(new Date('2026-12-01T10:00:00+05:30'));
+        // The sample's only "cut this year's tax" move is Arjun's HDFC Bank wait, which ends 7 Dec 2026: the suite's day is before it.
         await open(page, 'plan');
         // Nothing ticked yet: the line says what the moves can cut, not that tax was cut (GUARDRAILS §1).
         const nowLine = page.getByTestId('now-total');
@@ -553,7 +557,7 @@ for (const size of SIZES) {
           ] as Security[],
           txns: [t('a1', 'INETSTC01015', 500, 25_000), t('b1', 'INETSTD01013', 500, 25_000)],
         };
-        const moves = computeFamily(family, todayISO(), FY_2026_27).moves.filter((m) => m.kind === 'harvest_gain');
+        const moves = computeFamily(family, TODAY, FY_2026_27).moves.filter((m) => m.kind === 'harvest_gain');
         const seen = moves.find((m) => m.isin === 'INETSTC01015')!;
         expect(moves.map((m) => m.isin).sort()).toEqual(['INETSTC01015', 'INETSTD01013']);
         await restore(page, { ...family, recommendations: [statusRecord(seen, 'detected_done', '2026-12-01T00:00:00.000Z')] });
@@ -662,8 +666,8 @@ for (const size of SIZES) {
         // The same synthetic family, with no SIP confirmed: three monthly buys of ₹25,000 in the last three months, and
         // an older ₹12 L buy whose units are worth about ₹15 L, so gifting them asks first.
         const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;
-        // The app's today is India's (todayISO), so count months in IST: a UTC machine is a month behind after 18:30 on a month's last day.
-        const now = new Date(Date.now() + 5.5 * 3600_000);
+        // The app's today is India's (todayISO), so count months in IST from the suite's fixed day.
+        const now = new Date(NOW.getTime() + 5.5 * 3600_000);
         const sip = [3, 2, 1].map((k, i) => ({
           id: `sip${i}`, memberId: 'g', isin: 'INF0TESTD009', date: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - k, 5)).toISOString().slice(0, 10),
           side: 'buy', qty: 2_500_000, amount: 25_000_00, source: 'Fund statement', account: 'Folio A',
@@ -766,7 +770,7 @@ for (const size of SIZES) {
       test('placement: a SIP whose only receiver gave this season names the role rule (#101)', async ({ page }) => {
         // A done gift from Pushpa this season makes her a giver, so she can't receive Gita's SIP (D11). The season is
         // India's financial year, counted in IST as the app does.
-        const ist = new Date(Date.now() + 5.5 * 3600_000);
+        const ist = new Date(NOW.getTime() + 5.5 * 3600_000);
         const fy = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
         const move = { kind: 'place_holding', id: `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}|place_holding|p|h|INF0TESTD009|`, fromId: 'p', toId: 'h', isin: 'INF0TESTD009' };
         const base = JSON.parse(readFileSync(new URL('./fixtures/placement-family.json', import.meta.url), 'utf8')) as Record<string, unknown>;

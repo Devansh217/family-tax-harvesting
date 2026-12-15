@@ -953,7 +953,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     // surcharge may not apply, so a loss is priced against neither (#189). Gains keep their own special rates.
     const incomeKnown = normalIncomeOf(v.member, rules, rules.end) != null;
     const keep = (r: Realised) => incomeKnown || r.gain < 0 || r.taxType === 'exempt' || r.taxType === 'equity' || (r.taxType === 'other_lt' && r.term === 'lt');
-    const lossRules: TaxRules = incomeKnown ? rules : { ...rules, surcharge: { ...rules.surcharge, bands: rules.surcharge.bands.map((b) => ({ ...b, rate: 0 })) } };
+    // The open top slab is taxed like an income not entered (#205), but its slab gains are surely at 30%: only the
+    // surcharge, which it may not reach, is left out of a loss's price.
+    const lossRules: TaxRules = incomeKnown && !incomeTooVagueForRoom(v.member, rules) ? rules : { ...rules, surcharge: { ...rules.surcharge, bands: rules.surcharge.bands.map((b) => ({ ...b, rate: 0 })) } };
     const lossSummary = (rows: Realised[], stacked = true) => summaryWith(v, stacked ? [...keptLossRows, ...rows] : rows, keep, lossRules);
     let before: YearSummary | null = null, alone0: YearSummary | null = null;
     const waits: Array<{ move: Extract<Move, { kind: 'wait' }>; front: Lot; sec: Security }> = [];

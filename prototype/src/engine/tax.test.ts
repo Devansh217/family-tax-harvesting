@@ -277,6 +277,28 @@ describe('room needs a known income', () => {
   });
 });
 
+describe('the open top slab is read like an income not entered (#205)', () => {
+  const top = (regime: 'new' | 'old', label: string, at: number) => person({ regime, income: [{ kind: 'other', amount: rs(at), from: 'band', band: label }] });
+  const gain = [real({ term: 'st', taxType: 'slab', gain: rs(3_00_000) })];
+
+  it('tax on a booked slab gain is worked out at the assumed top income, never at ₹24 L', () => {
+    // At ₹24 L: 3 L × 30% × 1.04 = ₹93,600. Over ₹50 L it carries surcharge, so the figure is the most it can be:
+    // 3 L × 30% × 1.25 (top new-regime surcharge) × 1.04 = ₹1,17,000, as for an income not entered.
+    const shown = summariseYear(top('new', 'Above ₹24 L (30%)', 24_00_000), gain, R).tax;
+    expect(shown).toBe(rs(1_17_000));
+    expect(shown).toBe(summariseYear(person({ income: undefined }), gain, R).tax);
+  });
+
+  it('old regime "Above ₹10 L" too', () => {
+    expect(summariseYear(top('old', 'Above ₹10 L (30%)', 10_00_000), gain, R).tax).toBe(summariseYear(person({ regime: 'old', income: undefined }), gain, R).tax);
+  });
+
+  it('a closed slab keeps its own figure', () => {
+    const closed = person({ income: [{ kind: 'other', amount: rs(24_00_000), from: 'band', band: '₹20–24 L (25%)' }] });
+    expect(summariseYear(closed, gain, R).tax).toBeLessThan(rs(1_17_000));
+  });
+});
+
 describe('unknown-term sales', () => {
   it('an unknown-term loss counts short-term', () => {
     // ₹20,000 booked short-term gain on Y; a guessed lot of X (cost ₹25,000) sold for ₹20,000: a ₹5,000 loss, buy date unknown.
