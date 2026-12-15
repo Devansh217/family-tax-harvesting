@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { sampleState } from '../sample';
 import { SignInRequired } from '../storage/functions';
 import { emptyState } from '../store';
-import { afterConflict, failureKind, shouldSave, signOutPlan } from './syncPolicy';
+import { afterConflict, failureKind, savedCopy, shouldSave, signOutPlan } from './syncPolicy';
+import { normalizeState } from '../store';
 
 const base = { uid: 'u1', isSample: false, loaded: true, json: '{"a":2}', lastSaved: '{"a":1}', failedJson: null as string | null, saving: false };
 
@@ -61,6 +62,13 @@ describe('a conflict when this device has changes since its last save (#183)', (
       recommendations: [...saved.recommendations, { moveId: 'm1', at: '2026-12-15T10:00:00Z', event: 'shown' as const, move: {} as never }],
     };
     expect(afterConflict(3, autoOnly, fromOtherDevice, saved)).toBe('apply');
+  });
+  it('a family loaded from the account, with linked relatives, is compared as saved: not normalised again (#183 review)', () => {
+    const loaded = normalizeState({ ...sampleState(), isSample: false })!;
+    const snapshotOnly = { ...loaded, history: [...loaded.history, { date: '2026-12-15' } as unknown as (typeof loaded.history)[number]] };
+    const renamed = { ...loaded, members: loaded.members.map((m, i) => (i === 0 ? { ...m, name: 'Renamed' } : m)) };
+    expect(afterConflict(3, snapshotOnly, renamed, savedCopy(JSON.stringify(loaded)))).toBe('apply');
+    expect(savedCopy('')).toBeNull();
   });
   it('loads the account copy when it already holds the same change', () => {
     expect(afterConflict(3, imported, imported, saved)).toBe('apply');

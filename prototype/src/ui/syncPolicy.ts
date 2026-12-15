@@ -31,6 +31,12 @@ export const sameFamily = (a: AppState, b: AppState) =>
 const ownPart = (s: AppState) => JSON.stringify({ ...s, history: [], recommendations: s.recommendations.filter((r) => r.event !== 'shown') });
 
 /**
+ * The family as last saved from here, from its saved JSON. Parsed only: it was normalised before it was saved, and a
+ * second `normalizeState` pass can reorder fields, which would read as a change made here (#183).
+ */
+export const savedCopy = (json: string | null): AppState | null => (json ? (JSON.parse(json) as AppState) : null);
+
+/**
  * After another device saved first: take the account copy, unless taking it would lose work held only here. That is
  * when this device never loaded the account (version unknown) and holds a different real family, or when it changed
  * the family since its last successful save (`lastSaved`; an import, an answer) and the account copy doesn't already
