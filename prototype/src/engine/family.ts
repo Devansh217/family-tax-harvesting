@@ -583,21 +583,26 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
     const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
     // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
-    // ETFs, and the engine can't tell those apart. So a listed sale that isn't equity counts against Zerodha's Shares
-    // totals only when it is a loss: the correction is then never below the true one, whichever row Zerodha used (#202).
+    // ETFs, and the engine can't tell those apart (#202). Where the history with every listed sale already matches
+    // Zerodha's total, nothing is missing: no correction, as before. Otherwise a listed sale that isn't equity counts
+    // against it only when it is a loss, so the correction is never below the true one whichever row Zerodha used.
     const zerodha = g.group.some((b) => b.summary.broker === 'Zerodha');
     const outOfZerodhaEquity = (r: Realised) => zerodha && r.taxType !== 'equity' && r.gain >= 0;
     catsOf(g.summary).forEach(([label, , term, eq], i) => {
-      const inCat = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq && !(eq && outOfZerodhaEquity(r));
+      const inCatAll = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
+      const inCat = (r: Realised) => inCatAll(r) && !(eq && outOfZerodhaEquity(r));
+      const sumOf = (rows: Realised[]) => rows.reduce((x, r) => x + r.gain, 0);
+      /** The broker total less the history's sales: zero when the history with every listed sale matches it. */
+      const gap = (broker: Paise, rows: Realised[]) => (Math.abs(broker - sumOf(rows.filter(inCatAll))) <= tolerance(broker) ? 0 : broker - sumOf(rows.filter(inCat)));
       const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
       if (!withTotal.length) return;
       const perPnl = withTotal.reduce((a, b) => {
         const broker = catsOf(b.summary)[i]![1]!;
-        const diff = broker - mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r) && inCat(r)).reduce((x, r) => x + r.gain, 0);
+        const diff = gap(broker, mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
         return a + (Math.abs(diff) > tolerance(broker) ? diff : 0);
       }, 0);
       const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
-      const asOne = broker - mine.filter((r) => inCat(r) && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))).reduce((x, r) => x + r.gain, 0);
+      const asOne = gap(broker, mine.filter((r) => withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))));
       const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
       if (gain === 0) return;
       // Whether a missing sale is known to be equity (rules below). A loss stays equity: it

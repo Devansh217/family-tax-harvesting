@@ -432,9 +432,16 @@ describe('#202 Zerodha leaves gold, silver, debt and liquid ETFs out of its Equi
     expect(fam.members[0]!.year.room.free).toBe(rs(1_25_000));
   });
 
-  it('an ETF gain that Zerodha counts in Equity (an international ETF) is booked again, as a gain of unknown type', () => {
+  it('an ETF gain that Zerodha counts in Equity (an international ETF) matches the history: no correction, no hold', () => {
     const fam = family(1_30_000, 'Zerodha', 30_000);
-    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Shares, long-term', gain: rs(30_000), fundTypeUnknown: true })]);
+    expect(fam.brokerAdjustments).toEqual([]);
+    expect(fam.heldMembers).toEqual([]);
+  });
+
+  it('with a sale missing as well, the ETF gain is left out of the comparison, so the missing gain is never smaller', () => {
+    // Zerodha's ₹50,000 is ₹30,000 of ETF plus ₹20,000 missing, or ₹50,000 missing beside a gold ETF it left out.
+    const fam = family(1_30_000, 'Zerodha', 50_000);
+    expect(fam.brokerAdjustments).toEqual([expect.objectContaining({ label: 'Shares, long-term', gain: rs(50_000), fundTypeUnknown: true })]);
   });
 
   it('an ETF loss still counts against the Equity rows, so a loss is never taken twice', () => {
