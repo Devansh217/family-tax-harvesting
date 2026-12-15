@@ -1,4 +1,4 @@
-import { classifyFund, type ReturnClass } from './categories';
+import { classifyFund, equityPickDisputed, type ReturnClass } from './categories';
 import { unitStep, type FamilyState, type FamilyView, type HoldingLot, type Move } from './family';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
 import { APPROX_MARGIN } from './openingLots';
@@ -75,8 +75,10 @@ type AssetInfo =
   | { kind: 'holding'; memberId: string; sec: Security; account: string; lots: HoldingLot[] }
   | { kind: 'sip'; memberId: string; sec: Security; account: string; name: string; monthly: Paise };
 
+// A disputed Equity pick (#91) is left out like `check`: placing it would size a yearly harvest in the ₹1.25 L room.
 const taxClassOf = (sec: Security): TaxClass | null =>
-  sec.taxType === 'equity' ? 'equity'
+  equityPickDisputed(sec) ? null
+  : sec.taxType === 'equity' ? 'equity'
     : sec.taxType === 'other_lt' ? 'other_lt'
       : sec.taxType === 'slab' || sec.taxType === 'interest' ? 'slab' : null; // `check` and `exempt` are left out
 

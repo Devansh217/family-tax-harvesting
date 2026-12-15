@@ -1,6 +1,6 @@
 # Fund tax types from sources, not user picks (design)
 
-28 Nov 2026. Issue #40 (D1). Research: `docs/research/2026-11-28-fund-tax-types.md` (**FUNDTAX**). Fresh-run notes: "Fund tax types shouldn't be asked of users" and finding 17c ("a sold ETF needs checking but there's no Pick"). **Status: approved by the founder on 28 Nov 2026 (decisions at the end). The SEBI circular itself was read on 29 Nov 2026 and confirms the bands (FUNDTAX §3), so D1a can start.** Nothing here is built.
+28 Nov 2026. Issue #40 (D1). Research: `docs/research/2026-11-28-fund-tax-types.md` (**FUNDTAX**). Fresh-run notes: "Fund tax types shouldn't be asked of users" and finding 17c ("a sold ETF needs checking but there's no Pick"). **Status: approved by the founder on 28 Nov 2026 (decisions at the end). D1a (#90), D1b (#91) and D1c (#92) are built. The SEBI circular itself was read on 29 Nov 2026 and confirms the bands (FUNDTAX §3), so D1a can start.**
 
 ## Why
 
@@ -166,6 +166,15 @@ Calls made while building, all toward fewer applied types except the first:
 - **Regular-plan funds that become `slab`** (debt index funds, debt and Bharat Bond FoFs) can now get switch-to-direct moves, which they could not get as `check`.
 - **Held-back equity moves** for a family pick that contradicts a curated entry moved to D1b (#91), with the row that explains them.
 - Against AMFI's NAVAll of 29 Nov 2026 the new rules move 505 plan options out of `check`: 330 to slab, 175 to Long-term 12.5%, none to equity.
+
+## Build notes (D1b, #91, 15 Dec 2026)
+
+- **Suggestions are narrower than §4's table**, all toward fewer: none for an FoF named for an ETF of any kind (it could be the s.198(8)(i) equity case), and none for an arbitrage, hybrid, multi asset or dynamic FoF ("Income Plus Arbitrage" included). Such an FoF may hold mostly debt funds, which makes it slab, and a wrong 12.5% hides tax for a member in the 20% or 30% slab. They show the three choices.
+- **"Overseas" for a suggestion uses its own word list.** `OVERSEAS` keeps "emerging", which names Indian funds ("Emerging Bluechip"); a suggestion needs "emerging market". Such a fund stays `check` with the three choices, as before.
+- **Suggestions and disagreeing entries are worked out on every compute** (`Security.suggested`, `Security.curated`) and never saved; the family's answer is still the one `taxTypeOverrides` entry.
+- **"Use that" removes the family's pick** rather than writing the curated type, so the cited entry applies through the usual precedence and a later correction to the entry reaches the family.
+- **Held back for a disputed Equity pick:** gain and loss harvests, gifts, switches to direct (the switch sizes on the ₹1.25 L room) and placement (it sizes a yearly harvest in the room). Tax figures still use the family's pick.
+- **The Plan and Home counts** now include funds sold this year that are still unknown and disputed picks, from the same list as the member page.
 
 ## Decisions (founder, 28 Nov 2026)
 

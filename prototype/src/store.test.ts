@@ -565,6 +565,30 @@ describe('a fund statement’s period end', () => {
   });
 });
 
+describe('a tradebook keeps its own span per account (#225)', () => {
+  const tb = (dates: string[]) => ({
+    format: 'Trade history (Zerodha)', warnings: [], skipped: 0, prices: [],
+    txns: dates.map((date) => ({ isin: 'INE002A01018', name: 'Example', date, side: 'buy' as const, qty: 10_000, amount: 1_000_00 })),
+  });
+
+  it('from every row, including ones already held, so the span is the same in either import order', () => {
+    const old = tb(['2025-06-01']), full = tb(['2025-06-01', '2026-03-20', '2026-11-20']);
+    const a = applyImport(applyImport(withMember(), 'a', 'old.csv', old, { account: 'Zerodha' }), 'a', 'full.csv', full, { account: 'Zerodha' });
+    const b = applyImport(applyImport(withMember(), 'a', 'full.csv', full, { account: 'Zerodha' }), 'a', 'old.csv', old, { account: 'Zerodha' });
+    const spans = (s: typeof a) => s.imports.map((i) => i.tradeSpans).sort((x, y) => (x![0]!.to < y![0]!.to ? -1 : 1));
+    expect(spans(a)).toEqual([[{ account: 'Zerodha', from: '2025-06-01', to: '2025-06-01' }], [{ account: 'Zerodha', from: '2025-06-01', to: '2026-11-20' }]]);
+    expect(spans(b)).toEqual(spans(a));
+  });
+
+  it('a backup with a malformed span is loaded without it; a good one is kept', () => {
+    const rec = { id: 'i', memberId: 'a', fileName: 'x', format: 'Trade history (Zerodha)', at: '', txns: 0, prices: 0, warnings: [] };
+    const bad = parseBackup(JSON.stringify({ ...withMember(), imports: [{ ...rec, tradeSpans: [{ account: 'Z', from: '2026-11-20', to: '2026-01-01' }] }, { ...rec, id: 'j', tradeSpans: 'x' }] }))!;
+    for (const i of bad.imports) expect(i).not.toHaveProperty('tradeSpans');
+    const good = parseBackup(JSON.stringify({ ...withMember(), imports: [{ ...rec, tradeSpans: [{ account: 'Z', from: '2026-01-01', to: '2026-11-20' }] }] }))!;
+    expect(good.imports[0]!.tradeSpans).toEqual([{ account: 'Z', from: '2026-01-01', to: '2026-11-20' }]);
+  });
+});
+
 describe('a broker holdings file read by the generic reader (B3)', () => {
   // Made-up rows as `readHoldings` gives them for an Angel One "Your Holding Details" workbook.
   const angel = {

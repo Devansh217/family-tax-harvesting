@@ -1,8 +1,8 @@
-import { isClosedScheme, isElssFund } from './categories';
-import { accountKey, isOld, newestEvidence, newestRoomEvidence } from './freshness';
+import { equityPickDisputed, isClosedScheme, isElssFund } from './categories';
+import { accountKey, isOld, newestEvidence, newestRoomEvidence, type TradeSpan } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
 import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
-import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
+import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, tradebookSalesMissing, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
 import { giftTransferCost, incomeTooVagueForRoom, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
@@ -33,8 +33,8 @@ export interface FamilyState {
   funds?: FundsMap;
   /** Units holdings files say each member holds: fill in lots bought before the trade history (openingLots.ts). */
   positions?: HeldPosition[];
-  /** Imported files; a fund statement's period end dates its folios for the old-data marks (freshness.ts). */
-  imports?: Array<{ memberId: string; statementTo?: ISODate; accounts?: string[] }>;
+  /** Imported files: a fund statement's period and a tradebook's span date accounts for the old-data marks (freshness.ts). */
+  imports?: Array<{ memberId: string; format?: string; statementFrom?: ISODate; statementTo?: ISODate; accounts?: string[]; tradeSpans?: TradeSpan[] }>;
   /** Moves the family picked a day for. They are sized first, in date order, and hold their room. */
   datedMoves?: DatedMove[];
   /** The family's records. A dated move that is done (marked or seen in a statement) is retired: no longer sized first. */
@@ -289,6 +289,8 @@ export interface FamilyView {
   positions: HeldPosition[];
   /** The date of the oldest tradebook trade, per `${memberId}|${normAccount(account)}`. */
   tradebookFrom: Record<string, ISODate>;
+  /** Accounts whose trade history should be imported again: a tax P&L sale in its dates is in no row used (#62). */
+  tradebookAgain: Array<{ memberId: string; account: string }>;
   /** Realised gains used for tax: the ledger's plus any broker adjustments. */
   booked: Realised[];
   /** Gains the planned sales would realise. Their lots are already removed from `ledger.lots`. */
@@ -527,6 +529,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (!tradebookFrom[k] || t.date < tradebookFrom[k]!) tradebookFrom[k] = t.date;
   }
   const secs = new Map(state.securities.map((s) => [s.isin, s]));
+  /** An Equity pick that a cited entry contradicts: its tax figures stand, its equity moves are held back (#91). */
+  const noEquityMoves = (isin: string) => { const x = secs.get(isin); return x != null && equityPickDisputed(x); };
   const moves: Move[] = [];
   // Dated moves: the family's picked days, by move id. Later entries for the same id win.
   const dated = new Map<string, ISODate>();
@@ -766,7 +770,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const sec = secs.get(h.isin)!;
     const id = idFor('gift', giver.member.id, h.isin, q.account, rec.member.id);
     const isDated = dated.has(id);
-    if (made.has(id) || h.taxType !== 'equity' || !h.listed || h.price == null || needSoon(giver.member.id, h.isin) || isElssFund(sec) || isClosedScheme(sec)) return;
+    if (made.has(id) || h.taxType !== 'equity' || noEquityMoves(h.isin) || !h.listed || h.price == null || needSoon(giver.member.id, h.isin) || isElssFund(sec) || isClosedScheme(sec)) return;
     if ((rec.roomAfterPlan < MIN_GAIN && !isDated) || !canGift(giver.member, rec.member, state.members, asOf)) return;
     if (held.has(giver.member.id) || held.has(rec.member.id)) return;
     const key = lotKey(giver.member.id, h.isin, q.account);
@@ -851,11 +855,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       bookLt(v.member.id, h.isin, r.gain);
     };
     const regularQs = v.holdings
-      .filter((h) => h.taxType === 'equity' && h.price != null && isRegular(secs.get(h.isin)!) && !needSoon(v.member.id, h.isin))
+      .filter((h) => h.taxType === 'equity' && !noEquityMoves(h.isin) && h.price != null && isRegular(secs.get(h.isin)!) && !needSoon(v.member.id, h.isin))
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, q })));
     const harvestQs = v.holdings
       // Selling and buying back the next day needs a fund that can be bought again: not a close-ended or interval scheme.
-      .filter((h) => h.taxType === 'equity' && h.price != null && !isClosedScheme(secs.get(h.isin)!) && !needSoon(v.member.id, h.isin))
+      .filter((h) => h.taxType === 'equity' && !noEquityMoves(h.isin) && h.price != null && !isClosedScheme(secs.get(h.isin)!) && !needSoon(v.member.id, h.isin))
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, q })));
     // Dated moves first, whichever kind, in date order: they hold their room before any undated one.
     const datedPass = [
@@ -876,7 +880,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const vague = incomeTooVagueForRoom(v.member, rules);
     for (const h of onHold ? [] : v.holdings) {
       const sec = secs.get(h.isin)!;
-      if (h.price == null || !isRegular(sec) || needSoon(v.member.id, h.isin) || (sec.taxType !== 'equity' && sec.taxType !== 'slab')) continue;
+      if (h.price == null || !isRegular(sec) || needSoon(v.member.id, h.isin) || (sec.taxType !== 'equity' && sec.taxType !== 'slab') || noEquityMoves(h.isin)) continue;
       for (const { account, lots } of queues(ledger, v.member.id, h.isin)) {
         if (switched.has(`${h.isin}|${account}`)) continue;
         const swId = idFor('switch_direct', v.member.id, h.isin, account);
@@ -990,7 +994,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     let before: YearSummary | null = null, alone0: YearSummary | null = null;
     const waits: Array<{ move: Extract<Move, { kind: 'wait' }>; front: Lot; sec: Security }> = [];
     const items = v.holdings
-      .filter((h) => h.taxType === 'equity' && h.price != null)
+      .filter((h) => h.taxType === 'equity' && !noEquityMoves(h.isin) && h.price != null)
       .flatMap((h) => queues(ledger, v.member.id, h.isin).map((q) => ({ h, ...q })))
       .sort((a, b) => dateCmp(dated.get(idFor('harvest_loss', v.member.id, a.h.isin, a.account)), dated.get(idFor('harvest_loss', v.member.id, b.h.isin, b.account))));
     // Loss moves are sized holding by holding, sharing the tax due, then kept or dropped together: the cutoff applies to
@@ -1187,7 +1191,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (held.has(v.member.id) || incomeTooVagueForRoom(v.member, rules)) continue;
     for (const h of v.holdings) {
       const sec = secs.get(h.isin)!;
-      if (h.price == null || sec.taxType !== 'equity' || !isRegular(sec) || needSoon(v.member.id, h.isin) || terGapFor(sec.category, sec.name) <= 0.1) continue;
+      if (h.price == null || sec.taxType !== 'equity' || noEquityMoves(h.isin) || !isRegular(sec) || needSoon(v.member.id, h.isin) || terGapFor(sec.category, sec.name) <= 0.1) continue;
       for (const { account, lots } of queues(ledger, v.member.id, h.isin)) {
         // From the first guessed lot on: the switch moves stop there (first in, first out sells it first), so dated
         // units behind it get no move either and belong on the card.
@@ -1224,7 +1228,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const later = moves.filter(isLaterBenefit);
   const now = moves.filter((m) => !isLaterBenefit(m));
   return {
-    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, undatedSwitches, heldMembers: [...held], positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, booked, plannedRealised, securities: secs,
+    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, undatedSwitches, heldMembers: [...held], positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, tradebookAgain: tradebookSalesMissing(state.txns), booked, plannedRealised, securities: secs,
     totals: {
       freeRoom: sum((v) => v.plan.room.free),
       bonusFree: sum((v) => v.plan.bonus.free),

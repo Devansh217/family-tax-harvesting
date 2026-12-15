@@ -172,6 +172,33 @@ export function effectiveTxns(txns: Txn[], positions: HeldPosition[], asOf: ISOD
 export type PricedSecurity = { isin: string; price?: Paise };
 
 /**
+ * Accounts holding a Tax P&L sale inside their tradebook's dates with no tradebook sale of that holding that day (#62
+ * part 1). A family saved before the two files' rows got separate ids, which imported the P&L first, has that
+ * tradebook sale merged into the P&L row, which is dropped beside the tradebook: the sale is in no row the engine
+ * uses. The tradebook row was never stored, so only importing the trade history again brings it back. Only holdings
+ * the tradebook trades count (its buy stayed): a fund sale in a mixed P&L beside a share tradebook is not one of these.
+ * Buyback tenders are left out: they are never in a tradebook.
+ */
+export function tradebookSalesMissing(txns: Txn[]): Array<{ memberId: string; account: string }> {
+  const span = new Map<string, { from: ISODate; to: ISODate }>();
+  const sold = new Set<string>(), traded = new Set<string>();
+  for (const t of txns) {
+    if (!isTradebook(t)) continue;
+    const k = `${t.memberId}|${normAccount(t.account)}`, sp = span.get(k);
+    span.set(k, { from: !sp || t.date < sp.from ? t.date : sp.from, to: !sp || t.date > sp.to ? t.date : sp.to });
+    traded.add(`${k}|${t.isin}`);
+    if (t.side === 'sell') sold.add(`${k}|${t.isin}|${t.date}`);
+  }
+  const out = new Map<string, { memberId: string; account: string }>();
+  for (const t of txns) {
+    if (!isTaxPnl(t) || t.side !== 'sell' || t.buyback) continue;
+    const k = `${t.memberId}|${normAccount(t.account)}`, sp = span.get(k);
+    if (sp && t.date >= sp.from && t.date <= sp.to && traded.has(`${k}|${t.isin}`) && !sold.has(`${k}|${t.isin}|${t.date}`) && !out.has(k)) out.set(k, { memberId: t.memberId, account: t.account ?? '' });
+  }
+  return [...out.values()];
+}
+
+/**
  * The transactions the ledger should replay, worked out fresh on every compute so import order never matters:
  *
  * 1. Tax P&L exits are dropped for an account that also has tradebooks (they would count each sale twice), except the

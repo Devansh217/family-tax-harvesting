@@ -1,4 +1,4 @@
-import type { TaxType } from './types';
+import type { Security, TaxType } from './types';
 
 /**
  * Tax type of a mutual fund or ETF from its SEBI category, as AMFI prints it in NAVAll.txt (the bracketed heading,
@@ -125,6 +125,28 @@ export function overrideIsStale(o: { source: { read: string } }, asOf: string): 
   return (ay! - y!) * 12 + (am! - m!) >= 12;
 }
 
+/**
+ * A suggested type for a fund still `check`, shown to the family with its reason and applied only when they confirm
+ * it (design §4, #91). Never Equity: equity comes only from a cited entry or the family's own choice. Only two cases:
+ * - `fof`: a domestic FoF of ordinary funds. Equity only when it holds one listed ETF of Indian shares (s.198(8)(i)),
+ *   so none for an ETF or index FoF. None for an arbitrage, hybrid, multi asset or dynamic FoF either: one that holds
+ *   mostly debt funds is slab, and a wrong 12.5% there would hide tax for a member above the 12.5% slab.
+ * - `overseas`: an equity-heading fund named for markets abroad. Stricter words than `OVERSEAS`: "emerging" alone
+ *   names Indian funds ("Emerging Bluechip"), so only "emerging market" counts.
+ */
+export type Suggestion = { taxType: 'other_lt'; why: 'fof' | 'overseas' };
+const ABROAD = /\bus\b|u\.s\.|global|international|overseas|world|nasdaq|nyse|s&p 500|fang|japan|china|asia|europe|emerging markets?\b|hang seng|taiwan/i;
+const NO_FOF_SUGGESTION = /arbitrage|hybrid|multi|asset allocation|dynamic|\betf\b/i;
+export function suggestTaxType(category: string, schemeName: string): Suggestion | undefined {
+  if (classifyFund(category, schemeName).taxType !== 'check') return undefined;
+  if (/FoF Domestic|Fund of Funds Scheme \(Domestic\)/i.test(category)) {
+    if (NO_FOF_SUGGESTION.test(schemeName) || equityIndexWord(schemeName) || (DEBT_WORD.test(schemeName) && COMMODITY_WORD.test(schemeName))) return undefined;
+    return { taxType: 'other_lt', why: overseasWord(schemeName) ? 'overseas' : 'fof' };
+  }
+  if (/Equity Schemes? -|^ELSS$/i.test(category) && ABROAD.test(schemeName) && !/domestic/i.test(schemeName)) return { taxType: 'other_lt', why: 'overseas' };
+  return undefined;
+}
+
 export function classifyFund(category: string, schemeName: string): Classification {
   for (const [re, f] of RULES) if (re.test(category)) return f(schemeName);
   return c('check', false, null);
@@ -237,3 +259,12 @@ export const KNOWN_AMFI_HEADINGS: string[] = [
   "Solution Oriented Scheme - Retirement Fund",
   "Solution Oriented Schemes ** - Retirement Fund"
 ];
+
+/**
+ * The family picked Equity for a fund whose curated, cited entry says it is not equity (design §3, #91). Their pick
+ * still sets its tax figures, but its equity-only moves (harvests, gifts, switches and loss sales sized on the ₹1.25 L
+ * room) are held back: a wrong pick must not keep unlocking the exemption once the app knows better.
+ */
+export const equityPickDisputed = (s: Pick<Security, 'taxType' | 'taxTypeSource' | 'curated'>): boolean =>
+  s.taxTypeSource === 'user' && s.taxType === 'equity' && s.curated != null && s.curated.taxType !== 'equity';
+

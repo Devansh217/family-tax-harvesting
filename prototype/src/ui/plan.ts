@@ -1,9 +1,9 @@
+import { fundsToCheck } from './fundsToCheck';
 import { computeFamily, countingSummaries, giverOf, isLaterBenefit, isMarked, isPlacement, pnlGroups, taxFreeGainOf, type FamilyState, type FamilyView, type Move, type UndatedSwitch } from '../engine/family';
 import { doneThisSeason, type RecommendationRecord } from '../engine/records';
 import { APPROX_MARGIN, heldAnswerFits, normAccount, isHoldingsFileRow, type UndatedShare } from '../engine/openingLots';
 import { addDays, addMonths } from '../engine/dates';
 import { QTY_SCALE, type ISODate, type Paise } from '../engine/types';
-import { isBondLike } from '../engine/isin';
 import { dateLabel, inr, possessive, twinName, units, unitWord } from './format';
 import { currentPnls, hasYearPnl, preBuybackPnls, type ImportLike } from './warnings';
 
@@ -143,7 +143,7 @@ export const importMemberOf = (route: string) => (route.startsWith('import-') ? 
 
 export interface PlanGap {
   memberId: string;
-  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown';
+  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown' | 'tradebook_again';
   text: string;
   /** Where to fix it. */
   href: string;
@@ -186,7 +186,7 @@ export const sharesNoDatesGap = (memberId: string, name: string, shares: Paise):
  * buy dates get no moves; funds with an unknown tax type get none either.
  */
 export function planGaps(
-  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
+  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments' | 'tradebookAgain' | 'booked'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
   imports: ImportLike[] = [],
 ): PlanGap[] {
   const out: PlanGap[] = [];
@@ -261,6 +261,14 @@ export function planGaps(
         text: `${name}: import ${broker}'s tax P&L for ${fam.rules!.label} again. It was read before buybacks from 1 Apr 2026 counted as capital gains.`,
       });
     }
+    // A tax P&L sale that the stored trade history lacks, in a family saved before the two files' rows were told apart (#62).
+    for (const a of (fam.tradebookAgain ?? []).filter((x) => x.memberId === id)) {
+      const broker = a.account.trim() || 'your broker';
+      out.push({
+        memberId: id, key: 'tradebook_again', href: importHref(id), action: 'Import',
+        text: `${name}: import ${broker}'s trade history again. A sale in its tax P&L isn't in the trade history saved here, so its gain may be missing from the figures.`,
+      });
+    }
     // P&Ls that partly overlap: the broker correction takes the safe side over them, one P&L for the year is exact.
     // Clears once one P&L covers the whole group (it then replaces them, `countingSummaries`).
     if (fam.rules && pnlGroups(brokerSummaries).some((g) => g.memberId === id && g.group.length > 1 && inYear(g))) {
@@ -277,11 +285,12 @@ export function planGaps(
         text: `${name}: if any shares left ${t.account} in a buyback this year, that gain counts. Import ${t.account}'s tax P&L.`,
       });
     }
-    const check = v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).length;
+    // Held or sold this year and still unknown, or picked against a cited entry (#91).
+    const check = fundsToCheck(fam, id).length;
     if (check > 0) {
       out.push({
         memberId: id, key: 'funds_to_check', href: `#member-${id}`, action: 'Pick',
-        text: `${name}: ${check} ${check === 1 ? 'fund needs' : 'funds need'} a tax type before they get moves.`,
+        text: `${name}: ${check} ${check === 1 ? 'fund needs its' : 'funds need their'} tax type checked.`,
       });
     }
     // A broker sale the history doesn't show, of unknown kind (#190, #196): only sell-and-buy-back until it is known.
@@ -532,6 +541,7 @@ const LEFT_BY_GAP: Partial<Record<PlanGap['key'], (whose: string) => string>> = 
   funds_to_check: (w) => `Pick a tax type for ${w} funds to check.`,
   income_needed: (w) => `Add ${w} income on the Family page.`,
   sale_type_unknown: (w) => `Import ${w} full trade history.`,
+  tradebook_again: (w) => `Import ${w} trade history again.`,
 };
 
 /**

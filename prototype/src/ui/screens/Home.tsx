@@ -1,3 +1,4 @@
+import { fundsToCheck } from '../fundsToCheck';
 import { startOwnFamily } from '../../store';
 import { useApp } from '../app-context';
 import { inr, inrShort, ltLabel } from '../format';
@@ -8,7 +9,6 @@ import { FirstRunNotice } from './About';
 import { SinceClose } from './SinceClose';
 import { isMarked } from '../../engine/family';
 import { heldLine, visibleGapCount } from '../warnings';
-import { isBondLike } from '../../engine/isin';
 import { rememberOrigin } from '../expand';
 import { useOnboarding } from '../onboarding';
 import { Onboarding } from './Onboarding';
@@ -48,7 +48,7 @@ export function Home({ days }: { days: number }) {
   const head = homeHeadline(view, { family, isSample: state.isSample, rules: fam.rules, ended: days < 0 });
   const uncertain = fam.totals.uncertainLots;
   const gaps = setupGaps(state.members, asOf);
-  const toCheck = new Set(fam.members.flatMap((v) => v.holdings.filter((h) => h.taxType === 'check' && !isBondLike(h.isin)).map((h) => h.isin))).size;
+  const toCheck = new Set(fam.members.flatMap((v) => fundsToCheck(fam, v.member.id).map((r) => r.isin))).size;
   const unchecked = fam.members.reduce((a, v) => a + v.year.unchecked, 0);
   const adjusted = new Set(fam.brokerAdjustments.map((a) => a.memberId)).size;
   // Only the gaps the member pages show: this year's, not covered by a Tax P&L, one per share.
@@ -142,7 +142,7 @@ export function Home({ days }: { days: number }) {
       {(toCheck > 0 || unchecked > 0 || fam.heldMembers.length > 0) && (
         <div className="banner warn" role="status">
           <span className="grow">
-            {toCheck > 0 && <>{toCheck} {toCheck === 1 ? 'fund needs' : 'funds need'} a tax type checked before they get moves. </>}
+            {toCheck > 0 && <>{toCheck} {toCheck === 1 ? 'fund needs its' : 'funds need their'} tax type checked. </>}
             {unchecked > 0 && <>Includes gains on holdings still to check, counted at the highest tax they could mean for now. </>}
             {fam.heldMembers.length > 0 && <>{heldLine(fam.members.filter((v) => fam.heldMembers.includes(v.member.id)).map((v) => v.member.name))} </>}
             Open the member pages to check them.
