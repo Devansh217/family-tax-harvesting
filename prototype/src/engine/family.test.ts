@@ -1423,6 +1423,29 @@ describe('a long-term loss left over this year (#188)', () => {
   });
 });
 
+describe('a harvest that uses a loss carried forward saves only what uses the exemption (#222)', () => {
+  // Made-up: ₹20 L income, 1,000 shares bought at ₹1,000 in 2023, now ₹2,000, and ₹5,00,000 of long-term loss brought
+  // forward. A ₹6,25,000 harvest is the right size, but kept, the loss would cut a later long-term gain just the same:
+  // only the ₹1,25,000 inside the exemption saves tax, ₹1,25,000 × 13% = ₹16,250 (hand-checked).
+  const secs: Security[] = [{ isin: 'X', name: 'X Ltd', taxType: 'equity', listed: true, price: rs(2000) }];
+  const fam = (lt: number) => computeFamily({
+    members: [person('a', 'self', { carriedLoss: { st: 0, lt: rs(lt) } })], securities: secs, txns: [buy('a', 'X', '2023-01-01', 1000, 1000)],
+  }, ASOF, R);
+
+  it('₹5 L brought forward: ₹16,250 less tax later, and the card says the loss part saves nothing', () => {
+    const m = fam(5_00_000).moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ qty: q(625), gain: rs(6_25_000), taxAvoided: rs(16_250) });
+    expect(m.saving).toBe(rs(16_250) - m.costs);
+    expect(m.reasons).toContain('Selling and buying back the next day resets the cost, so ₹16,250 less tax when sold later');
+    expect(m.reasons).toContain('The ₹5,00,000 that uses the loss carried forward saves no tax later: kept, the loss would have cut a later gain just the same');
+  });
+
+  it('₹20,000 brought forward (the #188 example): ₹16,250, not ₹18,850', () => {
+    const m = fam(20_000).moves.find((x) => x.kind === 'harvest_gain')!;
+    expect(m).toMatchObject({ gain: rs(1_45_000), taxAvoided: rs(16_250) });
+  });
+});
+
 describe('one account under labels typed differently (#84)', () => {
   // Made-up: "Angel One" holds a guessed 40 and a dated 30; a second tradebook labels the same account "angel one" (a
   // dated 30). First in, first out across the real account sells the guessed units first, so no move is safe.
