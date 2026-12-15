@@ -6,8 +6,11 @@
  * The download dir may hold prev-latest.json / prev-previous.json copied from the live site; when no new prices could
  * be fetched, those are published again so the site never loses prices.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import overrides from '../src/engine/fund-overrides.json';
+import type { FundOverride } from '../src/engine/market';
+import { fundTypeReport } from '../src/prices/fundReport';
 import { mergePriceFiles, parseAmfiFunds, parseAmfiNav, parseBhavcopy, parseShareNames, type FundsFile, type PriceFile, type SharesFile } from '../src/prices/parse';
 
 const [inDir, siteDir] = process.argv.slice(2);
@@ -57,6 +60,16 @@ if (funds && Object.keys(funds.funds).length) {
   writeFileSync(join(out, 'funds.json'), JSON.stringify(funds));
   console.log(`funds: ${Object.keys(funds.funds).length} with categories`);
 } else carryOver('funds.json');
+// The curator's fund tax type report (#92), in the job summary. Read only, and never fails the deploy.
+try {
+  if (funds && Object.keys(funds.funds).length) {
+    const report = fundTypeReport(funds.funds, overrides as FundOverride[], funds.date);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
+    else console.log(report);
+  } else console.log('fund tax type report: no NAV file today');
+} catch (e) {
+  console.log(`fund tax type report skipped: ${e instanceof Error ? e.message : String(e)}`);
+}
 // Share names and symbols for statements without ISINs. Written fresh only when both exchanges' bhavcopies and the
 // name changes came in, so a partial day never publishes a thinner list; otherwise yesterday's is published again.
 const nseText = nseCsv ? readFileSync(join(nseDir, nseCsv), 'utf8') : null;
