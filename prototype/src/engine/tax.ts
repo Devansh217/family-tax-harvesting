@@ -257,13 +257,6 @@ export function typeReadings(rows: Realised[]): Realised[][] {
 }
 
 /**
- * The year so far for one member: set-off, exemption, basic room, tax on gains and trading profit.
- * Trading income (s.43(5)-style rules): an intraday loss only offsets intraday profit and carries forward; an F&O loss
- * offsets intraday profit, then capital gains (short-term equity, slab, other, long-term equity), and carries forward.
- * Trading profit is taxed at slab rates and shrinks the basic exemption left for bonus room. When income was not
- * entered, no basic room is assumed and trading profit is taxed at the top rate (30% plus the top surcharge).
- */
-/**
  * The member's in-year rows summed into one row per tax type, term and sign (at most 20): `summariseYear` gives the same
  * year for them, since it only adds gains and losses up by those three (exempt ones count in the gain totals). For a
  * fixed base summarised many times with a few rows added, so each call doesn't walk every sale (#198). Other members'
@@ -281,6 +274,13 @@ export function compactRows(member: Member, rows: Realised[], rules: TaxRules): 
   return [...sums.values()];
 }
 
+/**
+ * The year so far for one member: set-off, exemption, basic room, tax on gains and trading profit.
+ * Trading income (s.43(5)-style rules): an intraday loss only offsets intraday profit and carries forward; an F&O loss
+ * offsets intraday profit, then capital gains (short-term equity, slab, other, long-term equity), and carries forward.
+ * Trading profit is taxed at slab rates and shrinks the basic exemption left for bonus room. When income was not
+ * entered, no basic room is assumed and trading profit is taxed at the top rate (30% plus the top surcharge).
+ */
 export function summariseYear(member: Member, realised: Realised[], rules: TaxRules, biz: BusinessIncome = { speculative: 0, nonSpeculative: 0 }): YearSummary {
   const mine = realised.filter((x) => x.memberId === member.id && inRange(x.sellDate, rules.start, rules.end));
   const readings = typeReadings(mine).map((rows) => summariseReading(member, rows, rules, biz));
