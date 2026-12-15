@@ -106,7 +106,7 @@ export function Simulate() {
                     </span>
                   )}
                   {ok && fam.heldMembers.includes(v.member.id) && (
-                    <span className="tiny muted">We don’t yet know what kind of holding a sale {v.member.name} made this year was, so this tax is an estimate. With one such sale it is the highest it could be; with more, it can be a little low.</span>
+                    <span className="tiny muted">We don’t yet know what kind of holding a sale {v.member.name} made this year was, so this tax is an estimate. With one such sale it is the highest it could be; with more, it can be lower than the real tax.</span>
                   )}
                   {ok && r.unknownTermGain > 0 && (
                     <span className="tiny muted">

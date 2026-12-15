@@ -130,7 +130,7 @@ export function cgSchedule(view: FamilyView, memberId: string): CgSchedule {
     const home = slab.rows.length ? slab : check.rows.length ? check : null;
     if (home) {
       home.afterSetOff = g.slab;
-      home.afterSetOffLabel = slab.rows.length && check.rows.length ? `${after}, with the needs-checking section` : after;
+      home.afterSetOffLabel = slab.rows.length && check.rows.length ? `${AFTER_SET_OFF} with the needs-checking section, ${UNCHECKED}` : after;
     }
   }
   const totalGain = sections.filter((s) => SALE_SECTIONS.includes(s.key)).reduce((a, s) => a + s.total, 0);
