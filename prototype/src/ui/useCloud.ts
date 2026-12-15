@@ -142,7 +142,9 @@ export function useCloud(state: AppState, setState: Dispatch<SetStateAction<AppS
         if (r === 'conflict') {
           const cloud = await familyStore.load(uid!);
           if (cloud) {
-            if (afterConflict(version.current, stateRef.current, cloud.state) === 'choose') {
+            // The family as last saved from here, to tell this browser's own changes from the other device's (#183).
+            const saved = lastSaved.current ? normalizeState(JSON.parse(lastSaved.current) as AppState) : null;
+            if (afterConflict(version.current, stateRef.current, cloud.state, saved) === 'choose') {
               version.current = cloud.version;
               setPending(cloud);
               setStatus('choose');

@@ -25,11 +25,21 @@ export const sameFamily = (a: AppState, b: AppState) =>
   JSON.stringify([a.members, a.txns.length, a.securities.length]) === JSON.stringify([b.members, b.txns.length, b.securities.length]);
 
 /**
- * After another device saved first: take the account copy, unless this device never loaded the account (version
- * unknown) and holds a different real family, in which case ask which copy to keep.
+ * What the person did in a family: everything but the daily snapshots and the moves merely recorded as shown, which
+ * every device adds on its own. A status change (done, undone, a picked day) counts.
  */
-export function afterConflict(knownVersion: number | null, local: AppState, cloud: AppState): 'choose' | 'apply' {
-  return knownVersion == null && hasRealData(local) && !sameFamily(local, cloud) ? 'choose' : 'apply';
+const ownPart = (s: AppState) => JSON.stringify({ ...s, history: [], recommendations: s.recommendations.filter((r) => r.event !== 'shown') });
+
+/**
+ * After another device saved first: take the account copy, unless taking it would lose work held only here. That is
+ * when this device never loaded the account (version unknown) and holds a different real family, or when it changed
+ * the family since its last successful save (`lastSaved`; an import, an answer) and the account copy doesn't already
+ * hold the same (#183). Then ask which copy to keep.
+ */
+export function afterConflict(knownVersion: number | null, local: AppState, cloud: AppState, lastSaved: AppState | null): 'choose' | 'apply' {
+  if (knownVersion == null) return hasRealData(local) && !sameFamily(local, cloud) ? 'choose' : 'apply';
+  const changedHere = lastSaved != null && ownPart(lastSaved) !== ownPart(local);
+  return changedHere && ownPart(local) !== ownPart(cloud) ? 'choose' : 'apply';
 }
 
 /**
