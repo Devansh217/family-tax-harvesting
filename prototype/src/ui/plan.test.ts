@@ -126,6 +126,19 @@ describe('what the plan is missing', () => {
   });
 });
 
+describe('a tax P&L sale the saved trade history lacks (#62 part 1)', () => {
+  const me: Member = { id: 'a', name: 'Asha', relation: 'self', age: 40, regime: 'new', type: 'person' } as Member;
+  const sec: Security = { isin: 'INE000EXM001', name: 'Example', taxType: 'equity', listed: true, price: 150_00 };
+  const row = (id: string, source: string, date: string, side: 'buy' | 'sell'): Txn => ({ id, memberId: 'a', isin: sec.isin, date, side, qty: 100 * 10_000, amount: 1_00_000_00, source, account: 'Zerodha' });
+  it('asks for the trade history again, naming the account; not once the tradebook holds the sale', () => {
+    const missing = computeFamily({ members: [me], securities: [sec], txns: [row('1', 'Zerodha Tax P&L (Equity)', '2026-06-01', 'sell'), row('2', 'Trade history (Zerodha)', '2024-01-01', 'buy'), row('3', 'Trade history (Zerodha)', '2026-09-01', 'buy')] }, '2026-11-22', FY_2026_27);
+    const g = planGaps(missing, []).find((x) => x.key === 'tradebook_again');
+    expect(g?.text).toMatch(/^Asha: import Zerodha's trade history again\./);
+    const fixed = computeFamily({ members: [me], securities: [sec], txns: [row('1', 'Zerodha Tax P&L (Equity)', '2026-06-01', 'sell'), row('2', 'Trade history (Zerodha)', '2024-01-01', 'buy'), row('4', 'Trade history (Zerodha)', '2026-06-01', 'sell')] }, '2026-11-22', FY_2026_27);
+    expect(planGaps(fixed, []).map((x) => x.key)).not.toContain('tradebook_again');
+  });
+});
+
 describe('import links for one member', () => {
   it('open Import with that member picked, and read back from the route', () => {
     expect(importHref('mmwk1')).toBe('#import-mmwk1');

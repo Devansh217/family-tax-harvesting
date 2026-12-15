@@ -143,7 +143,7 @@ export const importMemberOf = (route: string) => (route.startsWith('import-') ? 
 
 export interface PlanGap {
   memberId: string;
-  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown';
+  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown' | 'tradebook_again';
   text: string;
   /** Where to fix it. */
   href: string;
@@ -186,7 +186,7 @@ export const sharesNoDatesGap = (memberId: string, name: string, shares: Paise):
  * buy dates get no moves; funds with an unknown tax type get none either.
  */
 export function planGaps(
-  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
+  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments' | 'tradebookAgain' | 'booked'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
   imports: ImportLike[] = [],
 ): PlanGap[] {
   const out: PlanGap[] = [];
@@ -259,6 +259,14 @@ export function planGaps(
       out.push({
         memberId: id, key: 'pnl_again', href: importHref(id), action: 'Import',
         text: `${name}: import ${broker}'s tax P&L for ${fam.rules!.label} again. It was read before buybacks from 1 Apr 2026 counted as capital gains.`,
+      });
+    }
+    // A tax P&L sale that the stored trade history lacks, in a family saved before the two files' rows were told apart (#62).
+    for (const a of (fam.tradebookAgain ?? []).filter((x) => x.memberId === id)) {
+      const broker = a.account.trim() || 'your broker';
+      out.push({
+        memberId: id, key: 'tradebook_again', href: importHref(id), action: 'Import',
+        text: `${name}: import ${broker}'s trade history again. A sale in its tax P&L isn't in the trade history saved here, so its gain may be missing from the figures.`,
       });
     }
     // P&Ls that partly overlap: the broker correction takes the safe side over them, one P&L for the year is exact.
