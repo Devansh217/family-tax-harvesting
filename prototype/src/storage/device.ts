@@ -115,6 +115,20 @@ export function saveLocal(s: AppState, ks: KeyStore = indexedDbKeyStore): Promis
   return done;
 }
 
+/**
+ * This browser's saves, held while the saved copy could not be opened (#181). The failure may be passing (Safari can
+ * drop its IndexedDB connection after a tab sits in the background), so the sample or empty family shown instead
+ * never overwrites the stored copy until the person chooses to replace it (`release`). `save` resolves null while held.
+ */
+export function localSaves(status: LoadResult['status'], ks: KeyStore = indexedDbKeyStore) {
+  let held = status === 'unreadable';
+  return {
+    held: () => held,
+    release: () => { held = false; },
+    save: (s: AppState): Promise<boolean | null> => (held ? Promise.resolve(null) : saveLocal(s, ks)),
+  };
+}
+
 /** What to show first: the saved family; else, for someone signed in, an empty family (their account copy loads next); else the sample. */
 export function initialFamily(local: LoadResult, signedIn: boolean): AppState {
   if (local.state) return local.state;

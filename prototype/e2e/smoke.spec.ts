@@ -949,6 +949,29 @@ for (const size of SIZES) {
         const backup = JSON.parse(await readFile(path, 'utf8'));
         expect(backup.members?.map((m: { name: string }) => m.name)).toEqual(['Arjun', 'Meera', 'Ramesh', 'Sunita', 'Kabir']);
       });
+
+      test('a saved copy that cannot be opened is never saved over until the person chooses (#181)', async ({ page }) => {
+        // A damaged encrypted copy: the app shows the sample, says so, and leaves the stored copy alone.
+        const damaged = JSON.stringify({ v: 1, kid: 'device', iv: 'AAAAAAAAAAAAAAAA', ct: 'AAAAAAAAAAAAAAAAAAAAAAAA' });
+        await page.addInitScript((v) => { if (!localStorage.getItem('fasal-prototype-v1')) localStorage.setItem('fasal-prototype-v1', v); }, damaged);
+        await open(page, 'home');
+        const banner = page.getByRole('alert').filter({ hasText: 'could not be opened' });
+        await expect(banner).toBeVisible();
+        await expect(h1(page, /Mehta family/)).toBeVisible();
+        await page.evaluate(() => { location.hash = 'plan'; });
+        await expect(h1(page, 'Plan')).toBeVisible();
+        expect(await page.evaluate(() => localStorage.getItem('fasal-prototype-v1'))).toBe(damaged);
+        await banner.getByRole('button', { name: 'Replace it with this family' }).click();
+        await expect(banner).toHaveCount(0);
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('fasal-prototype-v1'))).not.toBe(damaged);
+      });
+
+      test('an import file over 20 MB is refused before it is read (#184)', async ({ page }) => {
+        await startOwnFamilyImport(page);
+        await memberRows(page).first().click();
+        await page.locator('input[type="file"]').first().setInputFiles({ name: 'huge.csv', mimeType: 'text/csv', buffer: Buffer.alloc(20 * 1024 * 1024 + 1, 'a') });
+        await expect(page.getByText('This file is over 20 MB, too large for a statement. Check you picked the right file.')).toBeVisible();
+      });
     });
   });
 }
