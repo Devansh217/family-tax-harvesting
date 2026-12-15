@@ -19,7 +19,8 @@ function memoryDb() {
       rows.set(u, { version: next, envelope });
       return true;
     },
-    removeAll: async (u) => { rows.delete(u); },
+    deleteAccount: async (u) => { rows.delete(u); },
+    deleteReadLog: async () => undefined,
     isInvited: async (email, userId) => { asked.push([email, userId]); return invited.has(email); },
   };
   return { db, rows };
@@ -88,12 +89,23 @@ describe('family function', () => {
 
   it('refuses GET and PUT for someone not invited, without touching the family', async () => {
     const reads: string[] = [];
-    const spy = { ...mem.db, get: async (u: string) => { reads.push(u); return null; }, insert: async () => { reads.push('insert'); return true; }, updateIf: async () => { reads.push('updateIf'); return true; }, removeAll: async () => { reads.push('removeAll'); } };
+    const spy = { ...mem.db, get: async (u: string) => { reads.push(u); return null; }, insert: async () => { reads.push('insert'); return true; }, updateIf: async () => { reads.push('updateIf'); return true; }, deleteAccount: async () => { reads.push('deleteAccount'); }, deleteReadLog: async () => { reads.push('deleteReadLog'); } };
     const go = (method: string, email: string | undefined, knownVersion: number | null = null) => handleFamily({ method, userId: 'u1', email, body: JSON.stringify({ state: state(1), knownVersion }) }, { db: spy, ring });
     expect((await go('PUT', 'out@x.in', 2)).status).toBe(403);
     for (const m of ['GET', 'PUT']) expect(await go(m, 'out@x.in')).toEqual({ status: 403, json: { error: 'not_invited' } });
     expect(await go('GET', undefined)).toEqual({ status: 403, json: { error: 'not_invited' } });
     expect(reads).toEqual([]);
+  });
+
+  it('deletes the account before the admin-read log, so a failed delete never leaves the family without its log (#185)', async () => {
+    const steps: string[] = [];
+    const ok = { ...mem.db, deleteAccount: async () => { steps.push('account'); }, deleteReadLog: async () => { steps.push('log'); } };
+    expect(await handleFamily({ method: 'DELETE', userId: 'u1', email: 'dev@x.in' }, { db: ok, ring })).toEqual({ status: 204 });
+    expect(steps).toEqual(['account', 'log']);
+    steps.length = 0;
+    const failing = { ...ok, deleteAccount: async () => { steps.push('account'); throw new Error('auth down'); } };
+    await expect(handleFamily({ method: 'DELETE', userId: 'u1', email: 'dev@x.in' }, { db: failing, ring })).rejects.toThrow('auth down');
+    expect(steps).toEqual(['account']);
   });
 
   it('asks about the lower-cased email and the user id', async () => {

@@ -7,8 +7,10 @@ export interface FamilyDb {
   insert(userId: string, envelope: Envelope, seasonHelp: boolean): Promise<boolean>;
   /** Writes only if the stored version is still `knownVersion`; false if another save got there first. */
   updateIf(userId: string, knownVersion: number, newVersion: number, envelope: Envelope, seasonHelp: boolean): Promise<boolean>;
-  /** The family row, the admin-read log about it, the profile and the sign-in account. */
-  removeAll(userId: string): Promise<void>;
+  /** The sign-in account, which cascades to the family row, the profile and admins. */
+  deleteAccount(userId: string): Promise<void>;
+  /** The log of admin reads of this family (no foreign key, so the account delete leaves it). */
+  deleteReadLog(userId: string): Promise<void>;
   /** On the beta list, or an admin (so the founder can always reach the admin screen). `email` is lower-case. */
   isInvited(email: string, userId: string): Promise<boolean>;
 }
@@ -53,7 +55,10 @@ export async function handleFamily(req: { method: string; userId: string; email?
     return ok ? { status: 200, json: { version: next } } : { status: 409, json: { conflict: true } };
   }
   if (req.method === 'DELETE') {
-    await db.removeAll(req.userId);
+    // The account (and with it the family) goes first: if that fails, the family is still stored and so is the log
+    // of who read it (#185). A log left after a failed log delete names a family that no longer exists.
+    await db.deleteAccount(req.userId);
+    await db.deleteReadLog(req.userId);
     return { status: 204 };
   }
   return { status: 405, json: { error: 'method' } };
