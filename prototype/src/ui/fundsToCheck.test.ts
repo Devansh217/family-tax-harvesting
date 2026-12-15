@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyFund, suggestTaxType } from '../engine/categories';
 import { computeFamily, type FamilyState } from '../engine/family';
+import { computePlacement } from '../engine/placementMoves';
 import { equityPickDisputed, withFunds, type FundsFile } from '../engine/market';
 import { FY_2026_27 as R } from '../engine/rules';
 import { QTY_SCALE, type Member, type Security } from '../engine/types';
@@ -167,3 +168,21 @@ describe('§5 the prompt lists funds held or sold this tax year', () => {
     expect(fundsToCheck(build({ [SOLD]: 'other_lt' }), 'a').map((r) => r.isin)).toEqual([HELD]);
   });
 });
+
+describe('§3 a disputed Equity pick gets no placement either (#91 review)', () => {
+  // Made-up: the earner (₹30 L) holds 20,000 units of a balanced advantage fund; the parent has ₹3 L. Picked Equity.
+  const rs = (n: number) => Math.round(n * 100);
+  const person = (id: string, relation: 'self' | 'parent', inc: number): Member => ({ id, name: id.toUpperCase(), relation, age: relation === 'parent' ? 64 : 40, regime: 'new', type: 'person', income: [{ kind: 'other', amount: rs(inc), from: 'manual' }] } as Member);
+  const run = (disputed: boolean) => {
+    const fund: Security = { isin: 'INF000TEST09', name: 'Test Balanced Advantage Fund - Direct - Growth', taxType: 'equity', listed: false, category: 'Hybrid Scheme - Balanced Advantage', price: rs(150), taxTypeSource: 'user',
+      ...(disputed ? { curated: { taxType: 'other_lt' as const, read: '2026-11', doc: 'SID' as const } } : {}) };
+    const state = { members: [person('e', 'self', 30_00_000), person('p', 'parent', 3_00_000)], securities: [fund],
+      txns: [{ id: 'b1', memberId: 'e', isin: fund.isin, date: '2026-10-01', side: 'buy' as const, qty: 20_000 * QTY_SCALE, amount: rs(20_000 * 100), source: 'Mutual fund CAS (CAMS / KFintech)', account: 'Folio 1' }] } as unknown as FamilyState;
+    return computePlacement(state, computeFamily(state, '2026-11-24', R)).moves.map((m) => m.kind);
+  };
+  it('an undisputed Equity pick can be placed; a disputed one is not', () => {
+    expect(run(false)).toContain('place_holding');
+    expect(run(true)).toEqual([]);
+  });
+});
+

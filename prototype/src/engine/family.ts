@@ -35,7 +35,7 @@ export interface FamilyState {
   /** Units holdings files say each member holds: fill in lots bought before the trade history (openingLots.ts). */
   positions?: HeldPosition[];
   /** Imported files: a fund statement's period and a tradebook's span date accounts for the old-data marks (freshness.ts). */
-  imports?: Array<{ memberId: string; statementFrom?: ISODate; statementTo?: ISODate; accounts?: string[]; tradeSpans?: TradeSpan[] }>;
+  imports?: Array<{ memberId: string; format?: string; statementFrom?: ISODate; statementTo?: ISODate; accounts?: string[]; tradeSpans?: TradeSpan[] }>;
   /** Moves the family picked a day for. They are sized first, in date order, and hold their room. */
   datedMoves?: DatedMove[];
   /** The family's records. A dated move that is done (marked or seen in a statement) is retired: no longer sized first. */

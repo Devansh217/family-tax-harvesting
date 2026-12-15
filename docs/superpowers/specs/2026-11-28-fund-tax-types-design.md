@@ -173,7 +173,7 @@ Calls made while building, all toward fewer applied types except the first:
 - **"Overseas" for a suggestion uses its own word list.** `OVERSEAS` keeps "emerging", which names Indian funds ("Emerging Bluechip"); a suggestion needs "emerging market". Such a fund stays `check` with the three choices, as before.
 - **Suggestions and disagreeing entries are worked out on every compute** (`Security.suggested`, `Security.curated`) and never saved; the family's answer is still the one `taxTypeOverrides` entry.
 - **"Use that" removes the family's pick** rather than writing the curated type, so the cited entry applies through the usual precedence and a later correction to the entry reaches the family.
-- **Held back for a disputed Equity pick:** gain and loss harvests, gifts, and switches to direct (the switch sizes on the ₹1.25 L room). Tax figures still use the family's pick.
+- **Held back for a disputed Equity pick:** gain and loss harvests, gifts, switches to direct (the switch sizes on the ₹1.25 L room) and placement (it sizes a yearly harvest in the room). Tax figures still use the family's pick.
 - **The Plan and Home counts** now include funds sold this year that are still unknown and disputed picks, from the same list as the member page.
 
 ## Decisions (founder, 28 Nov 2026)

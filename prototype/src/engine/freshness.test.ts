@@ -181,6 +181,21 @@ describe('tradebook spans per file: a gap between two tradebooks is seen (#225)'
     expect(at(newestRoomEvidence({ txns: [tb('2025-06-01'), tb('2026-11-10'), tb('2026-11-20')], imports: [{ memberId: 'a' }] }))).toBe('2026-11-20');
   });
 
+  it('a family saved with a tradebook that has no span keeps the account-wide rule after a new tradebook (#225 review)', () => {
+    // Saved before spans: trades 2 Apr 2025 to 30 Oct 2026. Then a November file with its span.
+    const legacy = { memberId: 'a', format: 'Trade history (Zerodha)' };
+    const room = newestRoomEvidence({ txns: [tb('2025-04-02'), tb('2026-10-30'), tb('2026-11-10'), tb('2026-11-28')], imports: [legacy, span('2026-11-10', '2026-11-28')] });
+    expect(at(room)).toBe('2026-11-28');
+  });
+
+  it('spans that overlap or meet chain into one; a gap between them does not', () => {
+    const txns = [tb('2025-06-01'), tb('2026-05-01'), tb('2026-11-20')];
+    expect(at(newestRoomEvidence({ txns, imports: [span('2025-06-01', '2026-05-01'), span('2026-05-02', '2026-11-20')] }))).toBe('2026-11-20');
+    expect(at(newestRoomEvidence({ txns, imports: [span('2025-06-01', '2026-05-01'), span('2026-04-20', '2026-11-20')] }))).toBe('2026-11-20');
+    // One file per tax year: its first trade on 7 Apr says nothing about 1 to 6 Apr, so the mark stays until this year's tax P&L.
+    expect(at(newestRoomEvidence({ txns, imports: [span('2025-04-03', '2026-03-27'), span('2026-04-07', '2026-11-20')] }))).toBe('2026-03-31');
+  });
+
   it('the units are still dated by the newest trade', () => {
     expect(at(newestEvidence({ txns: [tb('2025-06-01'), tb('2026-11-20')], imports: [span('2025-06-01', '2025-06-01'), span('2026-11-20', '2026-11-20')] }))).toBe('2026-11-20');
   });

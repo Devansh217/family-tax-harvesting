@@ -541,6 +541,7 @@ const LEFT_BY_GAP: Partial<Record<PlanGap['key'], (whose: string) => string>> = 
   funds_to_check: (w) => `Pick a tax type for ${w} funds to check.`,
   income_needed: (w) => `Add ${w} income on the Family page.`,
   sale_type_unknown: (w) => `Import ${w} full trade history.`,
+  tradebook_again: (w) => `Import ${w} trade history again.`,
 };
 
 /**

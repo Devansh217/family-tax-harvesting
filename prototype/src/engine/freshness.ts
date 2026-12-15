@@ -20,7 +20,7 @@ type EvidenceState = {
   positions?: HeldPosition[];
   brokerSummaries?: Array<{ memberId: string; account: string; summary: { from: ISODate | null; to: ISODate | null } }>;
   /** Imported files; a fund statement's period end dates each folio it lists. */
-  imports?: Array<{ memberId: string; statementFrom?: ISODate; statementTo?: ISODate; accounts?: string[]; tradeSpans?: TradeSpan[] }>;
+  imports?: Array<{ memberId: string; format?: string; statementFrom?: ISODate; statementTo?: ISODate; accounts?: string[]; tradeSpans?: TradeSpan[] }>;
 };
 
 /**
@@ -31,9 +31,9 @@ type EvidenceState = {
  * date's tax year (#48): a file of part of the year says nothing about a sale before it. So a P&L counts when it
  * starts by that 1 April; a fund statement through its chain of periods (`statementCover`), and a folio that has a
  * period is never dated by its trades; other trades when the account's trades of that kind in any file reach back to
- * that 1 April or earlier. A tradebook trade counts only when one tradebook file's own span reaches from that 1 April
- * or earlier to the trade (#225), so a gap between an old file and one of the last month is seen; saves from before
- * spans were kept fall back to the account's trades in any file. An account with trades or a P&L is dated no earlier
+ * that 1 April or earlier. A tradebook trade counts only when tradebook files' own spans, chained where they overlap
+ * or meet, reach from that 1 April or earlier to the trade (#225), so a gap between an old file and one of the last
+ * month is seen; a member with a tradebook saved before spans were kept falls back to the account's trades in any file. An account with trades or a P&L is dated no earlier
  * than the day before 1 April of its newest one's tax year: gains booked since may be missing.
  */
 function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
@@ -49,10 +49,23 @@ function newest(state: EvidenceState, holdings: boolean): Map<string, ISODate> {
   const earliest = new Map<string, ISODate>();
   // Per account, not per file: a trade already held keeps the first file's import id, so a per-file test would depend
   // on import order. Tradebook files' own spans (#225) do that instead, where kept.
+  // A member with a tradebook saved before spans were kept (no span on it) keeps the account-wide rule: its trades are in
+  // no span, so counting spans only would date the room older after their next import (GUARDRAILS §3).
+  const legacy = new Set((state.imports ?? []).filter((i) => i.format?.startsWith('Trade history') && !i.tradeSpans?.length).map((i) => i.memberId));
   const spans = new Map<string, TradeSpan[]>();
-  for (const i of state.imports ?? []) for (const sp of i.tradeSpans ?? []) {
+  for (const i of state.imports ?? []) for (const sp of legacy.has(i.memberId) ? [] : i.tradeSpans ?? []) {
     const k = accountKey(i.memberId, sp.account);
     spans.set(k, [...(spans.get(k) ?? []), sp]);
+  }
+  // Spans that overlap or meet chain into one; a gap between them stays a gap (a sale in it may be in no file).
+  for (const [k, list] of spans) {
+    const chained: TradeSpan[] = [];
+    for (const sp of [...list].sort((a, b) => a.from.localeCompare(b.from))) {
+      const last = chained[chained.length - 1];
+      if (last && sp.from <= addDays(last.to, 1)) { if (sp.to > last.to) last.to = sp.to; }
+      else chained.push({ ...sp });
+    }
+    spans.set(k, chained);
   }
   const fileKey = (t: Txn, kind: string) => `${kind}|${accountKey(t.memberId, t.account)}`;
   for (const t of state.txns) {
