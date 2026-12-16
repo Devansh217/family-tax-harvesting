@@ -73,8 +73,12 @@ describe('a conflict when this device has changes since its last save (#183)', (
   it('loads the account copy when it already holds the same change', () => {
     expect(afterConflict(3, imported, imported, saved)).toBe('apply');
   });
-  it('with no saved copy to compare (right after keeping this browser), loads the account copy as before', () => {
-    expect(afterConflict(3, imported, fromOtherDevice, null)).toBe('apply');
+  it('with no saved copy to compare (right after keeping this browser), asks rather than loading over a different real family (#229)', () => {
+    expect(afterConflict(3, imported, fromOtherDevice, null)).toBe('choose');
+  });
+  it('with no saved copy to compare, loads the account copy when this browser holds no real family or the same one (#229)', () => {
+    expect(afterConflict(3, emptyState(), fromOtherDevice, null)).toBe('apply');
+    expect(afterConflict(3, imported, imported, null)).toBe('apply');
   });
 });
 

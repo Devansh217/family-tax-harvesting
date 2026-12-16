@@ -40,11 +40,13 @@ export const savedCopy = (json: string | null): AppState | null => (json ? (JSON
  * After another device saved first: take the account copy, unless taking it would lose work held only here. That is
  * when this device never loaded the account (version unknown) and holds a different real family, or when it changed
  * the family since its last successful save (`lastSaved`; an import, an answer) and the account copy doesn't already
- * hold the same (#183). Then ask which copy to keep.
+ * hold the same (#183). With no saved copy to compare, a real family here counts as changed (#229). Then ask which
+ * copy to keep.
  */
 export function afterConflict(knownVersion: number | null, local: AppState, cloud: AppState, lastSaved: AppState | null): 'choose' | 'apply' {
   if (knownVersion == null) return hasRealData(local) && !sameFamily(local, cloud) ? 'choose' : 'apply';
-  const changedHere = lastSaved != null && ownPart(lastSaved) !== ownPart(local);
+  // No saved copy to compare (right after keeping this browser's copy): a real family here counts as changed (#229).
+  const changedHere = lastSaved == null ? hasRealData(local) : ownPart(lastSaved) !== ownPart(local);
   return changedHere && ownPart(local) !== ownPart(cloud) ? 'choose' : 'apply';
 }
 

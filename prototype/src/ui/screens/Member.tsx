@@ -5,7 +5,7 @@ import { longTermFrom } from '../../engine/dates';
 import type { Paise } from '../../engine/types';
 import { useApp } from '../app-context';
 import { FundsToCheck, NewlyKnownFunds, TaxTypeChip } from './FundsToCheck';
-import { dateLabel, importCounts, inr, possessive, RELATIONS, units } from '../format';
+import { dateLabel, guessedByImport, importCounts, inr, possessive, RELATIONS, units } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
 import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
@@ -99,6 +99,8 @@ export function MemberScreen({ id }: { id: string }) {
   // Before any early return: hooks run in the same order every render.
   const expand = useExpandFrom(id);
   const txns = useMemo(() => effectiveTxns(state.txns, state.positions, asOf, state.securities), [state.txns, state.positions, asOf, state.securities]);
+  // Guessed lots grouped by import once, not rescanned for every file row (#231).
+  const guessed = useMemo(() => guessedByImport(state.txns), [state.txns]);
   const v = fam.members.find((m) => m.member.id === id);
   if (!v) return <div className="sheet empty"><p>This member no longer exists.</p><a className="btn" href="#home">Back to family</a></div>;
 
@@ -385,7 +387,7 @@ export function MemberScreen({ id }: { id: string }) {
           <div className="sheet">
             {imports.map((i) => (
               <div className="li" key={i.id}>
-                <span className="grow stack" style={{ gap: 0 }}><span>{i.fileName}</span><span className="tiny muted">{i.format} · {importCounts(i, state.txns)}</span></span>
+                <span className="grow stack" style={{ gap: 0 }}><span>{i.fileName}</span><span className="tiny muted">{i.format} · {importCounts(i, guessed.get(i.id) ?? [])}</span></span>
               </div>
             ))}
           </div>

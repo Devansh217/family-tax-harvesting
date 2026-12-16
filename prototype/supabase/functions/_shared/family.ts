@@ -9,7 +9,7 @@ export interface FamilyDb {
   updateIf(userId: string, knownVersion: number, newVersion: number, envelope: Envelope, seasonHelp: boolean): Promise<boolean>;
   /** The sign-in account, which cascades to the family row, the profile and admins. */
   deleteAccount(userId: string): Promise<void>;
-  /** The log of admin reads of this family (no foreign key, so the account delete leaves it). */
+  /** The log of admin reads of this family. The account delete removes it too once migration 20261216000000 is applied (#230). */
   deleteReadLog(userId: string): Promise<void>;
   /** On the beta list, or an admin (so the founder can always reach the admin screen). `email` is lower-case. */
   isInvited(email: string, userId: string): Promise<boolean>;
@@ -56,9 +56,14 @@ export async function handleFamily(req: { method: string; userId: string; email?
   }
   if (req.method === 'DELETE') {
     // The account (and with it the family) goes first: if that fails, the family is still stored and so is the log
-    // of who read it (#185). A log left after a failed log delete names a family that no longer exists.
+    // of who read it (#185). The log is tied to the account and goes with it (migration 20261216000000); the delete
+    // below covers a database without that migration. Once the account is gone the person can't retry, so a log
+    // delete that still fails after one more try never turns the deleted account into an error (#230).
     await db.deleteAccount(req.userId);
-    await db.deleteReadLog(req.userId);
+    await db.deleteReadLog(req.userId).catch(() => db.deleteReadLog(req.userId)).catch((e: unknown) => {
+      // Message only: never the user id (GUARDRAILS §4).
+      console.error('family: read log not deleted', (e as Error)?.message);
+    });
     return { status: 204 };
   }
   return { status: 405, json: { error: 'method' } };

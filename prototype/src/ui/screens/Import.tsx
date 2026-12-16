@@ -5,7 +5,7 @@ import { parsePdfStatement, PdfPasswordError, previewTable, type ParseResult } f
 import { removeImport, setNoFiles, type AppState, type ImportOptions } from '../../store';
 import { importAndDetect } from '../importFlow';
 import { useApp } from '../app-context';
-import { dateLabel, importCounts, inr, possessive } from '../format';
+import { dateLabel, guessedByImport, importCounts, inr, possessive } from '../format';
 import {
   everythingWeNeed, familyGuide, familyRow, fileNotes, guideSummary, readLine, successDiff, UNCHANGED, whereSteps,
   type AccountGuide, type Broker, type FamilyGuide, type GuideStep, type GuideSummary, type Success,
@@ -144,6 +144,8 @@ function Cell({ label, text }: { label: string; text: string }) {
 }
 
 function FileList({ imports, txns, nameOf, onRemove }: { imports: AppState['imports']; txns: AppState['txns']; nameOf?: (memberId: string) => string | undefined; onRemove: (id: string) => void }) {
+  // Grouped once per transaction list, not scanned again for every row on every render (#231).
+  const guessed = useMemo(() => guessedByImport(txns), [txns]);
   if (imports.length === 0) return <p className="small muted">Nothing yet</p>;
   return (
     <div className="sheet">
@@ -151,7 +153,7 @@ function FileList({ imports, txns, nameOf, onRemove }: { imports: AppState['impo
         <div className="li" key={i.id}>
           <span className="grow stack" style={{ gap: 0 }}>
             <span style={{ overflowWrap: 'anywhere' }}>{i.fileName}{nameOf && <span className="muted"> · {nameOf(i.memberId)}</span>}</span>
-            <span className="tiny muted">{i.format} · {importCounts(i, txns)} · {dateLabel(i.at.slice(0, 10))}</span>
+            <span className="tiny muted">{i.format} · {importCounts(i, guessed.get(i.id) ?? [])} · {dateLabel(i.at.slice(0, 10))}</span>
           </span>
           <button className="btn sm ghost" type="button" style={{ color: 'var(--tax)' }} onClick={() => onRemove(i.id)}>Remove</button>
         </div>

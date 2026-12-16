@@ -56,6 +56,17 @@ export const twinName = (held: string, twin: string | undefined): string | undef
   return twin && norm(twin) !== norm(held) ? twin : undefined;
 };
 
+/** The guessed lots of each import, grouped once, so a list of files reads each file's own and not every transaction (#231). */
+export function guessedByImport<T extends { importId?: string; estimated?: boolean }>(txns: ReadonlyArray<T>): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const t of txns) {
+    if (!t.estimated || t.importId == null) continue;
+    const g = out.get(t.importId);
+    if (g) g.push(t); else out.set(t.importId, [t]);
+  }
+  return out;
+}
+
 /**
  * The counts line under an imported file: real trades as transactions, and lots saved with a guessed buy date (an
  * opening balance) as "fund lots with guessed dates", since they are not trades (fresh-run finding 5, #33).

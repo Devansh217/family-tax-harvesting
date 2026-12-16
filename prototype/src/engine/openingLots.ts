@@ -498,18 +498,15 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
     const inAccount = (t: Txn) => `${t.memberId}|${normAccount(t.account)}` === k;
     const last = trades.filter((t) => inAccount(t) && isRealTrade(t)).reduce<ISODate>((a, t) => (t.date > a ? t.date : a), '');
     if (last > f.asOf) { staleFiles.push({ memberId, account, asOf: f.asOf }); continue; }
-    // Units held on the file's date, per security, netted across labels that differ only in spaces or case: the ledger
-    // keeps one queue per account (#84). The units that left take the first label seen.
-    const units = new Map<string, Map<string, { qty: Qty; first: ISODate; label: string }>>();
+    // Units held on the file's date, per security. Every trade here is in this one account (`inAccount`), so labels
+    // that differ only in spaces or case net in one count, as the ledger keeps one queue per account (#84). The units
+    // that left take the first label seen. No per-label split: it only ever held one entry (#232).
+    const units = new Map<string, { qty: Qty; label: string }>();
     for (const t of held) {
       if (!inAccount(t) || t.date > f.asOf) continue;
-      const byLabel = units.get(t.isin) ?? new Map<string, { qty: Qty; first: ISODate; label: string }>();
-      units.set(t.isin, byLabel);
-      const label = normAccount(t.account);
-      const u = byLabel.get(label) ?? { qty: 0, first: t.date, label: t.account ?? '' };
+      const u = units.get(t.isin) ?? { qty: 0, label: t.account ?? '' };
       u.qty += t.side === 'buy' ? t.qty : -t.qty;
-      if (t.side === 'buy' && t.date < u.first) u.first = t.date;
-      byLabel.set(label, u);
+      units.set(t.isin, u);
     }
     // Buys in the last days up to the file's date may not have settled into it (T+1): they are never the units
     // trimmed. The count stays the full extra; it comes from older units only, oldest first, as far as they reach.
@@ -517,29 +514,21 @@ function unitsThatLeft(trades: Txn[], held: Txn[], files: Map<string, DecidingFi
     const recent = new Map<string, Qty>();
     for (const t of trades) {
       if (!inAccount(t) || t.side !== 'buy' || !isRealTrade(t) || t.date < settledBy || t.date > f.asOf) continue;
-      const k = `${t.isin}|${normAccount(t.account)}`;
-      recent.set(k, (recent.get(k) ?? 0) + t.qty);
+      recent.set(t.isin, (recent.get(t.isin) ?? 0) + t.qty);
     }
     const isins: string[] = [];
     // The file's fund rows list units too (an ETF bought on the exchange is one): units beyond them left the account.
     const fileFunds = positions.filter((p) => isHoldingsFileFund(p.source, p.isin) && `${p.memberId}|${normAccount(p.account)}` === k && (p.importId ?? '') === f.importId);
-    for (const [isin, byLabel] of units) {
+    for (const [isin, u] of units) {
       const listed = [...f.positions, ...fileFunds].filter((p) => p.isin === isin).reduce((a, p) => a + p.qty, 0);
-      // One entry per account since #84; a net sold position holds nothing to net off.
-      let extra = [...byLabel.values()].reduce((a, u) => a + Math.max(0, u.qty), 0) - listed;
+      // A net sold position holds nothing to net off.
+      const extra = Math.max(0, u.qty) - listed;
       if (extra <= 0) continue;
-      let any = false;
-      // Oldest units first, across labels that differ only in spaces or case. First in, first out takes a label's
-      // oldest units, so leaving its recent buys' units untouched caps what it can lose.
-      for (const [label, u] of [...byLabel].sort((a, b) => a[1].first.localeCompare(b[1].first))) {
-        const qty = Math.min(extra, u.qty - Math.min(u.qty, recent.get(`${isin}|${label}`) ?? 0));
-        if (qty <= 0) continue;
-        any = true;
-        left.push({ id: `${memberId}|${isin}|${u.label}|left|${f.asOf}`, memberId, isin, account: u.label, side: 'sell', left: true, qty, amount: 0, date: f.asOf, source: 'Left the account' });
-        extra -= qty;
-        if (extra <= 0) break;
-      }
-      if (any) isins.push(isin);
+      // First in, first out takes the oldest units, so leaving the recent buys' units untouched caps what can leave.
+      const qty = Math.min(extra, u.qty - Math.min(u.qty, recent.get(isin) ?? 0));
+      if (qty <= 0) continue;
+      left.push({ id: `${memberId}|${isin}|${u.label}|left|${f.asOf}`, memberId, isin, account: u.label, side: 'sell', left: true, qty, amount: 0, date: f.asOf, source: 'Left the account' });
+      isins.push(isin);
     }
     if (isins.length) trimmed.push({ memberId, account, asOf: f.asOf, isins });
   }
