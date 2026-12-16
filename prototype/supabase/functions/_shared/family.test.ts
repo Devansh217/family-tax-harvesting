@@ -97,6 +97,16 @@ describe('family function', () => {
     expect(reads).toEqual([]);
   });
 
+  it('reports the account deleted when the read-log delete still fails after a retry: the account is already gone (#230)', async () => {
+    let tries = 0;
+    const flaky = { ...mem.db, deleteAccount: async () => undefined, deleteReadLog: async () => { tries++; if (tries < 2) throw new Error('db blip'); } };
+    expect(await handleFamily({ method: 'DELETE', userId: 'u1', email: 'dev@x.in' }, { db: flaky, ring })).toEqual({ status: 204 });
+    expect(tries).toBe(2);
+    let calls = 0;
+    const down = { ...mem.db, deleteAccount: async () => undefined, deleteReadLog: async () => { calls++; throw new Error('db down'); } };
+    expect(await handleFamily({ method: 'DELETE', userId: 'u1', email: 'dev@x.in' }, { db: down, ring })).toEqual({ status: 204 });
+    expect(calls).toBe(2);
+  });
   it('deletes the account before the admin-read log, so a failed delete never leaves the family without its log (#185)', async () => {
     const steps: string[] = [];
     const ok = { ...mem.db, deleteAccount: async () => { steps.push('account'); }, deleteReadLog: async () => { steps.push('log'); } };

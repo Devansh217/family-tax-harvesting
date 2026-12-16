@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { importCounts, ltLabel, unitWord } from './format';
+import { guessedByImport, importCounts, ltLabel, unitWord } from './format';
 
 describe('ltLabel', () => {
   it('a net loss reads as a loss', () => {
@@ -35,5 +35,19 @@ describe('importCounts (#33)', () => {
   });
   it('a file with no trades says 0 transactions, as before', () => {
     expect(importCounts({ id: 'imp1', txns: 0, prices: 4 }, [])).toBe('0 transactions · 4 prices');
+  });
+});
+
+describe('guessedByImport (#231)', () => {
+  it('groups the guessed lots by import once, so each file row reads only its own and counts the same', () => {
+    const txns = [
+      { importId: 'imp1', isin: 'INF1', estimated: true }, { importId: 'imp1', isin: 'INE1' },
+      { importId: 'imp2', isin: 'INE2', estimated: true }, { isin: 'INE3', estimated: true },
+    ];
+    const g = guessedByImport(txns);
+    expect([...g.keys()]).toEqual(['imp1', 'imp2']);
+    expect(g.get('imp1')).toEqual([txns[0]]);
+    for (const rec of [{ id: 'imp1', txns: 2, prices: 0 }, { id: 'imp2', txns: 1, prices: 3 }, { id: 'imp3', txns: 4, prices: 0 }])
+      expect(importCounts(rec, g.get(rec.id) ?? [])).toBe(importCounts(rec, txns));
   });
 });

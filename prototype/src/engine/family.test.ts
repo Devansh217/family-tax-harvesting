@@ -1518,6 +1518,31 @@ describe('one account under labels typed differently (#84)', () => {
     expect(two.realised).toEqual([]);
     expect(two.lots.get('a|X|Angel One')).toEqual(one.lots.get('a|X|Angel One'));
   });
+
+  it('a spelling used only for intraday trades never names the delivery queue (#233)', () => {
+    // Made-up: a same-day buy and sell of 5 as "ANGEL ONE" imported first, then a 2022 buy of 10 as "Angel One".
+    const t = (account: string, date: string, side: 'buy' | 'sell', units: number, price: number): Txn =>
+      ({ id: `${account}${date}${side}`, memberId: 'a', isin: 'X', date, side, qty: units * QTY_SCALE, amount: rs(units * price), source: 't', account });
+    const ledger = computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(300) }],
+      txns: [t('ANGEL ONE', '2026-09-01', 'buy', 5, 200), t('ANGEL ONE', '2026-09-01', 'sell', 5, 210), t('Angel One', '2022-01-10', 'buy', 10, 100)],
+    }, ASOF, R).ledger;
+    expect([...ledger.lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|Angel One']);
+    expect(ledger.intraday.map((x) => x.account)).toEqual(['Angel One']);
+  });
+
+  it('a spelling whose same-day trade leaves units for the queue can still name it (#233)', () => {
+    // Bought 8, sold 5 the same day as "ANGEL ONE": 3 units reach the queue, so its first spelling stays the label.
+    const t = (account: string, date: string, side: 'buy' | 'sell', units: number, price: number): Txn =>
+      ({ id: `${account}${date}${side}`, memberId: 'a', isin: 'X', date, side, qty: units * QTY_SCALE, amount: rs(units * price), source: 't', account });
+    const ledger = computeFamily({
+      members: [person('a', 'self')],
+      securities: [{ isin: 'X', name: 'X Ltd', taxType: 'equity' as const, listed: true, price: rs(300) }],
+      txns: [t('ANGEL ONE', '2026-09-01', 'buy', 8, 200), t('ANGEL ONE', '2026-09-01', 'sell', 5, 210), t('Angel One', '2022-01-10', 'buy', 10, 100)],
+    }, ASOF, R).ledger;
+    expect([...ledger.lots.keys()].filter((k) => k.startsWith('a|X|'))).toEqual(['a|X|ANGEL ONE']);
+  });
 });
 
 describe('a Tax P&L matches its sales whatever the label case (#84 review)', () => {
