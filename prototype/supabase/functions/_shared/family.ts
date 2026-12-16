@@ -60,7 +60,10 @@ export async function handleFamily(req: { method: string; userId: string; email?
     // below covers a database without that migration. Once the account is gone the person can't retry, so a log
     // delete that still fails after one more try never turns the deleted account into an error (#230).
     await db.deleteAccount(req.userId);
-    await db.deleteReadLog(req.userId).catch(() => db.deleteReadLog(req.userId)).catch(() => undefined);
+    await db.deleteReadLog(req.userId).catch(() => db.deleteReadLog(req.userId)).catch((e: unknown) => {
+      // Message only: never the user id (GUARDRAILS §4).
+      console.error('family: read log not deleted', (e as Error)?.message);
+    });
     return { status: 204 };
   }
   return { status: 405, json: { error: 'method' } };
