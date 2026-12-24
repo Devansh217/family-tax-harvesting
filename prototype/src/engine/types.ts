@@ -195,6 +195,23 @@ export interface TermAnswer {
   held?: true;
 }
 
+/**
+ * The family's answer to "Did A gift these to B?" (#31). `date` is the day the units left A as asked: exact when a Tax
+ * P&L shows it, else no later than either holdings file. A yes gives B's units A's cost and dates (gifts.ts); a no
+ * changes nothing. The receiver's account isn't kept: it is worked out each time, as newer files can change it.
+ */
+export interface GiftAnswer {
+  fromId: string; fromAccount: string; toId: string; isin: string; qty: Qty; date: ISODate; gift: boolean;
+}
+
+/**
+ * One sold lot of a Tax P&L imported beside a tradebook that shows no sale of that share that day (#31). Zerodha books
+ * a gift this way. Kept apart from the trades: it books nothing and only helps to recognise a gift.
+ */
+export interface PnlExit {
+  id: string; memberId: string; account: string; isin: string; buyDate: ISODate; date: ISODate; qty: Qty; cost: Paise; amount: Paise;
+}
+
 export interface LedgerWarning {
   memberId: string;
   isin: string;

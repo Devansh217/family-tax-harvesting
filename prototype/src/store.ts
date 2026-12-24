@@ -4,11 +4,11 @@ import type { DatedMove, PlannedSale } from './engine/family';
 import type { ConfirmedSip } from './engine/sips';
 import type { Snapshot } from './ui/market';
 import type { RecommendationRecord } from './engine/records';
-import { isHoldingsFileFund, isHoldingsFileRow, isTaxPnlSource, normAccount } from './engine/openingLots';
+import { isHoldingsFileFund, isHoldingsFileRow, isTaxPnlSource, isTradebook, normAccount } from './engine/openingLots';
 import { accountKey, newestEvidence, type TradeSpan } from './engine/freshness';
 import { todayISO } from './engine/dates';
 import { FY_2026_27 } from './engine/rules';
-import type { ISODate, Member, Paise, Qty, Security, TaxType, TermAnswer, Txn } from './engine/types';
+import type { GiftAnswer, ISODate, Member, Paise, PnlExit, Qty, Security, TaxType, TermAnswer, Txn } from './engine/types';
 import type { BrokerSummary, ParsedPrice, ParseResult } from './parsers';
 
 export interface ImportRecord {
@@ -63,6 +63,10 @@ export interface AppState {
   datedMoves: DatedMove[];
   /** The family's answers for sales whose buy date is unknown: a term or a buy date per sale. */
   termAnswers: TermAnswer[];
+  /** The family's answers to "Did A gift these to B?" (#31). */
+  giftAnswers: GiftAnswer[];
+  /** Tax P&L exits no tradebook sale explains, from reports kept only to check gains (#31). Never trades. */
+  pnlExits: (PnlExit & { importId: string })[];
   /** SIP amounts the family confirmed per member and fund; `monthly: 0` means stopped. */
   confirmedSips: ConfirmedSip[];
   /** Harvest season help: the server may read this family on email days, 1 Feb to 31 Mar, to email what is left to do. Off until switched on. */
@@ -71,7 +75,7 @@ export interface AppState {
 
 
 export const emptyState = (): AppState => ({
-  version: 1, isSample: false, members: [], securities: [], txns: [], positions: [], imports: [], done: {}, plannedSales: [], needSoon: {}, history: [], brokerSummaries: [], taxTypeOverrides: {}, recommendations: [], datedMoves: [], termAnswers: [], confirmedSips: [], alerts: { seasonHelp: false, chosen: false },
+  version: 1, isSample: false, members: [], securities: [], txns: [], positions: [], imports: [], done: {}, plannedSales: [], needSoon: {}, history: [], brokerSummaries: [], taxTypeOverrides: {}, recommendations: [], datedMoves: [], termAnswers: [], giftAnswers: [], pnlExits: [], confirmedSips: [], alerts: { seasonHelp: false, chosen: false },
 });
 
 /** Shapes saved before the member profile and tax-type changes (Nov 2026). */
@@ -112,6 +116,13 @@ const isDate = (v: unknown) => typeof v === 'string' && ISO_DATE.test(v);
 const validAnswer = (a: TermAnswer) => typeof a.memberId === 'string' && typeof a.account === 'string' && typeof a.isin === 'string'
   && isDate(a.sellDate) && (a.held === undefined ? a.term === 'lt' || a.term === 'st' || isDate(a.buyDate) : a.held === true && isDate(a.buyDate));
 
+const isUnits = (v: unknown) => Number.isInteger(v) && (v as number) > 0;
+const validGift = (g: GiftAnswer) => [g.fromId, g.fromAccount, g.toId, g.isin].every((x) => typeof x === 'string') && isUnits(g.qty) && isDate(g.date) && typeof g.gift === 'boolean';
+const validExit = (x: PnlExit & { importId: string }) => [x.id, x.importId, x.memberId, x.account, x.isin].every((y) => typeof y === 'string')
+  && isDate(x.buyDate) && isDate(x.date) && isUnits(x.qty) && Number.isInteger(x.cost) && Number.isInteger(x.amount);
+/** The well-formed rows of a saved list; an older or damaged copy may lack it. */
+const kept = <T>(list: T[] | undefined, ok: (x: T) => boolean): T[] => (Array.isArray(list) ? list.filter((x) => x && typeof x === 'object' && ok(x)) : []);
+
 /** A saved or restored confirmed SIP: ids as text, a whole-paise amount of zero or more, and a real date. */
 const validSip = (c: ConfirmedSip) => typeof c.memberId === 'string' && typeof c.isin === 'string'
   && Number.isInteger(c.monthly) && c.monthly >= 0 && isDate(c.confirmedAt);
@@ -128,6 +139,16 @@ export function setTermAnswer(state: AppState, answer: TermAnswer): AppState {
   const rest = (state.termAnswers ?? []).filter((a) => !same(a));
   return { ...state, termAnswers: answer.term || answer.buyDate ? [...rest, answer] : rest };
 }
+
+/** Takes back a gift answer: the same giver, account (whatever its spaces and case), receiver, ISIN, units and date. */
+export function clearGiftAnswer(state: AppState, a: Omit<GiftAnswer, 'gift'>): AppState {
+  const same = (g: GiftAnswer) => g.fromId === a.fromId && g.toId === a.toId && g.isin === a.isin && g.qty === a.qty && g.date === a.date
+    && normAccount(g.fromAccount) === normAccount(a.fromAccount);
+  return { ...state, giftAnswers: state.giftAnswers.filter((g) => !same(g)) };
+}
+
+/** Saves the family's answer to "Did A gift these to B?", replacing an earlier answer for the same units. */
+export const setGiftAnswer = (state: AppState, answer: GiftAnswer): AppState => ({ ...state, giftAnswers: [...clearGiftAnswer(state, answer).giftAnswers, answer] });
 
 /** Answers "Nothing to import" for one member, or clears the answer. The guide ignores it once the member has a file. */
 export function setNoFiles(state: AppState, memberId: string, on: boolean): AppState {
@@ -152,6 +173,7 @@ export function normalizeState(s: AppState | null | undefined): AppState | null 
     securities: ((s.securities ?? []) as LegacySecurity[]).map(migrateSecurity),
     plannedSales: s.plannedSales ?? [], needSoon: s.needSoon ?? {}, history: s.history ?? [], done, positions: s.positions ?? [],
     brokerSummaries: s.brokerSummaries ?? [], taxTypeOverrides: s.taxTypeOverrides ?? {}, recommendations: s.recommendations ?? [], datedMoves: s.datedMoves ?? [], termAnswers: Array.isArray(s.termAnswers) ? s.termAnswers.filter((a) => a && typeof a === 'object' && validAnswer(a)) : [],
+    giftAnswers: kept(s.giftAnswers, validGift), pnlExits: kept(s.pnlExits, validExit),
     confirmedSips: Array.isArray(s.confirmedSips) ? s.confirmedSips.filter((c) => c && typeof c === 'object' && validSip(c)) : [],
     alerts: { seasonHelp: s.alerts?.seasonHelp === true, chosen: s.alerts?.chosen === true },
   };
@@ -171,7 +193,7 @@ export function parseBackup(text: string): AppState | null {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const LIST_FIELDS = ['members', 'securities', 'txns', 'positions', 'imports', 'plannedSales', 'history', 'brokerSummaries', 'recommendations', 'datedMoves', 'termAnswers', 'confirmedSips'];
+const LIST_FIELDS = ['members', 'securities', 'txns', 'positions', 'imports', 'plannedSales', 'history', 'brokerSummaries', 'recommendations', 'datedMoves', 'termAnswers', 'giftAnswers', 'pnlExits', 'confirmedSips'];
 const MAP_FIELDS = ['done', 'needSoon', 'taxTypeOverrides'];
 
 /**
@@ -271,6 +293,25 @@ function keyedTxns(securities: Security[], memberId: string, r: ParseResult, opt
   });
 }
 
+/**
+ * The sold lots of a check-only Tax P&L that the account's tradebook shows no sale for that day (#31). Every P&L reader
+ * lists a lot as its buy then its sale.
+ */
+function unexplainedExits(securities: Security[], memberId: string, r: ParseResult, opts: ImportOptions, saved: Txn[]): PnlExit[] {
+  if (!opts.checkOnly || !isTaxPnlSource(r.format)) return [];
+  const sold = new Set(saved.filter((t) => t.memberId === memberId && t.side === 'sell' && isTradebook(t)).map((t) => `${normAccount(t.account)}|${t.isin}|${t.date}`));
+  const seen = new Map<string, number>();
+  return r.txns.flatMap((t, i) => {
+    const buy = r.txns[i - 1];
+    if (t.side !== 'sell' || t.buyback || buy?.side !== 'buy' || buy.isin !== t.isin || buy.qty !== t.qty) return [];
+    const isin = resolveIsin(t.isin, t.name, securities), account = t.account ?? opts.account ?? '';
+    if (isin.startsWith('SYM:') || sold.has(`${normAccount(account)}|${isin}|${t.date}`)) return [];
+    const base = `${memberId}|${normAccount(account)}|${isin}|${buy.date}|${t.date}|${t.qty}|${buy.amount}|${t.amount}`, n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return [{ id: `${base}|${n}`, memberId, account, isin, buyDate: buy.date, date: t.date, qty: t.qty, cost: buy.amount, amount: t.amount }];
+  });
+}
+
 /** The ids `applyImport` would give a file's transactions in this state, without changing it. */
 export function importTxnIds(state: Pick<AppState, 'securities' | 'txns'>, memberId: string, r: ParseResult, opts: ImportOptions = {}): string[] {
   const securities = structuredClone(state.securities);
@@ -305,6 +346,12 @@ export function applyImport(state: AppState, memberId: string, fileName: string,
     const account = t.account ?? opts.account ?? '';
     s.txns.push({ id, memberId, isin, date: t.date, side: t.side, qty: t.qty, amount: t.amount, source: r.format, importId, account, ...(t.buyback ? { buyback: true as const } : {}) });
     added++;
+  }
+
+  const exits = unexplainedExits(s.securities, memberId, r, opts, s.txns);
+  if (exits.length) {
+    const ids = new Set(exits.map((x) => x.id));
+    s.pnlExits = [...s.pnlExits.filter((x) => !ids.has(x.id)), ...exits.map((x) => ({ ...x, importId }))];
   }
 
   for (const p of r.prices) {
@@ -408,13 +455,14 @@ export function importAddedNothing(before: AppState, after: AppState): boolean {
     const [was, now] = [newestEvidence(before), newestEvidence(after)];
     reachesFurther = (last.accounts ?? []).some((a) => (now.get(accountKey(last.memberId, a)) ?? '') > (was.get(accountKey(last.memberId, a)) ?? ''));
   }
-  return !reachesFurther && after.txns.length === before.txns.length && strip(after.positions) === strip(before.positions);
+  return !reachesFurther && after.txns.length === before.txns.length && after.pnlExits.length === before.pnlExits.length && strip(after.positions) === strip(before.positions);
 }
 
 export function removeImport(state: AppState, importId: string): AppState {
   return {
     ...state,
     txns: state.txns.filter((t) => t.importId !== importId),
+    pnlExits: state.pnlExits.filter((x) => x.importId !== importId),
     positions: state.positions.filter((p) => p.importId !== importId),
     imports: state.imports.filter((i) => i.id !== importId),
     brokerSummaries: state.brokerSummaries.filter((b) => b.importId !== importId),
@@ -428,6 +476,8 @@ export function removeMember(state: AppState, memberId: string): AppState {
     members: state.members.filter((m) => m.id !== memberId).map((m) => (m.hufMemberIds?.includes(memberId) ? { ...m, hufMemberIds: m.hufMemberIds.filter((h) => h !== memberId) } : m)),
     plannedSales: state.plannedSales.filter((p) => p.memberId !== memberId),
     txns: state.txns.filter((t) => t.memberId !== memberId),
+    pnlExits: state.pnlExits.filter((x) => x.memberId !== memberId),
+    giftAnswers: state.giftAnswers.filter((g) => g.fromId !== memberId && g.toId !== memberId),
     positions: state.positions.filter((p) => p.memberId !== memberId),
     imports: state.imports.filter((i) => i.memberId !== memberId),
     brokerSummaries: state.brokerSummaries.filter((b) => b.memberId !== memberId),
