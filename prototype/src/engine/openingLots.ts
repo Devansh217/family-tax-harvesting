@@ -229,7 +229,7 @@ export function effectiveTxnsWithNotes(
   };
   let { open, used, out } = apply();
   // A gift that changes what the files explain isn't proven after all. Each pass turns down at least one yes, so it ends.
-  for (let bad = giftsUndone(used, undated.txns, out.txns); bad.length; bad = giftsUndone(used, undated.txns, out.txns)) {
+  for (let bad = giftsUndone(used, undated.txns, out.txns, positions); bad.length; bad = giftsUndone(used, undated.txns, out.txns, positions)) {
     for (const a of bad) undone.add(a);
     ({ open, used, out } = apply());
   }

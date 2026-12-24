@@ -36,6 +36,7 @@ export function Gifts({ memberId }: { memberId: string }) {
       ...(g.clubbedTo ? [g.clubbedMaybe
         ? `If ${mid(to)} is ${whose(from)} son's wife, a gain on them counts as ${whose(nameOf(g.clubbedTo))} income. The app can't tell, so it suggests no move on them and counts a gain for both. A loss is left out: check it with your CA.`
         : `A gain on them counts as ${whose(nameOf(g.clubbedTo))} income, and the app counts it there. A loss is left out, so ask your CA about one. The plan suggests no move on them.`] : []),
+      ...(g.giverUnsure ? [`More of ${whose(from)} units left the account and the files don't show where, so the plan suggests nothing on ${whose(from)} units of this share.`] : []),
       g.booked
         ? `${possessive(from)} tax P&L lists this as a sale, and ${whose(from)} booked figures still count it.`
         : `If ${whose(from)} tax P&L lists this as a sale, ${whose(from)} booked figures still count it.`,

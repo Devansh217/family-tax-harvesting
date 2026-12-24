@@ -539,8 +539,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] });
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
   // A yes the files can't prove (#31) changes no figure: it only keeps every move off the receiver's units of that share.
+  // With more units gone from the giver and no one to say where, the giver's lots of the share get no move either.
   for (const g of gifts.used) {
-    if (g.unproven) for (const { lots } of queues(ledger, g.toId, g.isin)) for (const l of lots) l.giftUnsure = true;
+    const unsure = g.unproven ? g.toId : g.giverUnsure ? g.fromId : undefined;
+    if (unsure) for (const { lots } of queues(ledger, unsure, g.isin)) for (const l of lots) l.giftUnsure = true;
   }
   const tradebookFrom: Record<string, ISODate> = {};
   for (const t of state.txns) {
