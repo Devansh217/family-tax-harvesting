@@ -265,7 +265,7 @@ export function matchGifts(raw: Txn[], replayed: Txn[], positions: HeldPosition[
     // A child who has turned 18 this tax year: sales before the birthday were still a parent's income.
     const adult = !clubbedTo && to.dob ? addMonths(to.dob, 18 * 12) : '';
     const asMinor = adult > rulesFor(asOf).start ? clubbing(from, to, members, addDays(adult, -1)) : null;
-    const giverUnsure = allOuts.some((y) => y.kind !== 'sale' && holding({ ...y, memberId: y.fromId }) === holding({ ...o, memberId: o.fromId }) && !settled.some((z) => z.o === y && proven.has(z)));
+    const giverUnsure = allOuts.some((y) => y.kind !== 'sale' && y.fromId === o.fromId && y.isin === o.isin && !settled.some((z) => z.o === y && proven.has(z)));
     // The file's average, where the units it lists can only be the gifted ones; else the exit's value, or not known.
     const share = r.file?.cost != null && r.file.qty <= a.qty && r.ref! >= date && !r.bought.length ? Math.floor((r.file.cost * a.qty) / r.file.qty) : undefined;
     const brokerCost = share ?? o.amount;

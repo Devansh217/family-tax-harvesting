@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BrokerSummary } from '../parsers';
+import { isLongTerm } from './dates';
 import { computeFamily, simulateSale, type FamilyState } from './family';
 import type { HeldPosition } from './openingLots';
 import { FY_2026_27 as R } from './rules';
-import { QTY_SCALE, type GiftAnswer, type Member, type PnlExit, type Security, type Txn } from './types';
+import { summariseYear } from './tax';
+import { QTY_SCALE, type GiftAnswer, type Member, type PnlExit, type Realised, type Security, type Txn } from './types';
 
 // Made-up families from the guardrail review of the gift matching (#31). A gives, B receives; the price is ₹260.
 const q = (n: number) => Math.round(n * QTY_SCALE);
@@ -322,6 +324,28 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(f.moves.filter((m) => 'isin' in m && m.isin === X && JSON.stringify(m).includes('"a"') && !(m.kind === 'gift' && m.fromId === 'b'))).toEqual([]);
   });
 
+  it('an exit nobody can explain in the giver\u2019s other account stops their moves on the share too', () => {
+    const f = run({
+      members: [person('a', 'self'), person('b', 'spouse')],
+      txns: [trade('a', 'buy', '2021-05-03', 1000, 1_00_000), { ...trade('a', 'buy', '2022-05-03', 500, 1_20_000), account: 'Angel One' }, { ...trade('a', 'buy', '2024-05-03', 1500, 75_000), account: 'Angel One' }],
+      pnlExits: [left('a', '2026-08-03', 1000, 1_00_000, '2021-05-03'), { ...left('a', '2026-09-03', 500, 1_20_000, '2022-05-03'), account: 'Angel One' }],
+      positions: [file('b', X, 1000, 2_50_000)], giftAnswers: [yes(1000, { date: '2026-08-03' })],
+    });
+    expect(f.gifts.used[0]).toMatchObject({ giverUnsure: true });
+    expect(f.moves.filter((m) => m.isin === X)).toEqual([]);
+  });
+
+  // Sixth review: B sold units of their own that no file dates, and B's broker total says so.
+  it.each<[string, Partial<FamilyState>, GiftAnswer, number]>([
+    ['bought this year, no known day', { txns: [trade('a', 'buy', '2026-04-06', 1000, 4_00_000), trade('b', 'sell', '2026-11-03', 1000, 2_00_000)], positions: [file('a', Y, 1, 100)] }, yes(1000), 1_50_000],
+    ['bought in 2021, no known day', { txns: [trade('a', 'buy', '2021-04-06', 1000, 4_00_000), trade('b', 'sell', '2026-11-03', 1000, 2_00_000)], positions: [file('a', Y, 1, 100)] }, yes(1000), 1_50_000],
+    ['bought this year, dated', { txns: [trade('a', 'buy', '2026-04-06', 1000, 4_00_000), trade('b', 'sell', '2026-11-03', 1000, 2_00_000)], pnlExits: [left('a', '2026-08-01', 1000, 4_00_000, '2026-04-06')] }, yes(1000, { date: '2026-08-01' }), 1_50_000],
+  ])('a yes the receiver\u2019s own broker total contradicts changes no figure: %s', (_name, s, answer, lt) => {
+    const summary = { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-30', intraday: null, equityShortTerm: 0, equityLongTerm: rs(lt), mfShortTerm: null, mfLongTerm: null } as BrokerSummary;
+    const f = changesNothing({ ...s, brokerSummaries: [{ memberId: 'b', account: 'Zerodha', summary }] }, [answer]);
+    expect(view(f, 'b').year.room.free).toBe(0);
+  });
+
   it('random families: a proven yes gives the true lots and gains, any other yes changes no figure', () => {
     // mulberry32, seeded: the same families every run.
     let state = 31;
@@ -348,7 +372,7 @@ describe('gifts: cases from the guardrail review (#31)', () => {
       const held: Record<Who, TrueLot[]> = { a: [], b: [], c: [] }, broker: Array<{ d: string; n: number; cost: number }> = [];
       const have = (w: Who) => held[w].reduce((n, l) => n + l.n, 0);
       const take = (l: Array<{ n: number; cost: number }>, n: number) => { const out: typeof l = []; while (n > 0) { const x = l[0]!, t = Math.min(n, x.n); out.push({ ...x, n: t }); x.n -= t; n -= t; if (!x.n) l.shift(); } return out; };
-      const txns: Txn[] = [], exits: PnlExit[] = [], answers: GiftAnswer[] = [], gains: number[] = [];
+      const txns: Txn[] = [], exits: PnlExit[] = [], answers: GiftAnswer[] = [], gains: number[] = [], trueSales: Realised[] = [], total = { st: 0, lt: 0 };
       const reported = rnd() < 0.6;
       let hidden = false;
       for (const e of evs) {
@@ -358,7 +382,12 @@ describe('gifts: cases from the guardrail review (#31)', () => {
         const lots = take(held[e.who], e.n) as TrueLot[];
         if (e.side === 'sell') {
           txns.push(trade(e.who, 'sell', e.d, e.n, e.n * 260, isin));
-          if (e.who === 'b') { take(broker, e.n); if (e.d >= '2026-04-01') gains.push(lots.reduce((s, l) => s + l.n * (260 - l.cost), 0)); }
+          if (e.who !== 'b') continue;
+          const sold = take(broker, e.n) as typeof broker, term = (d: string) => (isLongTerm(d, e.d, 12) ? 'lt' as const : 'st' as const);
+          if (e.d < '2026-04-01') continue;
+          gains.push(lots.reduce((s, l) => s + l.n * (260 - l.cost), 0));
+          for (const l of sold) total[term(l.d)] += rs(l.n * (260 - l.cost));
+          for (const l of lots) trueSales.push({ memberId: 'b', isin, buyDate: l.date, sellDate: e.d, qty: q(l.n), proceeds: rs(l.n * 260), cost: rs(l.n * l.cost), gain: rs(l.n * (260 - l.cost)), term: term(l.date), taxType: 'equity' });
           continue;
         }
         if (e.side === 'gift') { held.b.push(...lots.map((l) => ({ ...l }))); broker.push({ d: e.d, n: e.n, cost: 250 }); } else take(broker, e.n);
@@ -369,12 +398,16 @@ describe('gifts: cases from the guardrail review (#31)', () => {
       }
       if (!answers.length) continue;
       const from = rnd() < 0.3 ? day(300, 1500) : '';
+      // B's broker totals, with B's tradebook sometimes starting late and B's holdings file missing.
+      const totals = rnd() < 0.5, fromB = totals && rnd() < 0.5 ? day(300, END) : '', noFileB = !!fromB && rnd() < 0.5;
       const fund = isin === F, src = fund ? { source: 'Angel One fund holdings', canTrim: undefined } : {};
       const fileOf = (w: Who, ls: Array<{ n: number; cost: number; d: string }>) => (have(w)
         ? [file(w, isin, have(w), ls.reduce((s, l) => s + l.n * l.cost, 0), { ltQty: fund ? undefined : q(ls.filter((l) => l.d < '2025-11-20').reduce((s, l) => s + l.n, 0)), ...src }), ...(fund ? [file(w, Y, 1, 100)] : [])] : [file(w, Y, 1, 100)]);
       const s: Partial<FamilyState> = {
-        members: [person('a', 'self'), person('b', relation), person('c', 'sibling')], txns: txns.filter((t) => t.memberId !== 'a' || t.date >= from), pnlExits: exits,
-        positions: [...fileOf('a', held.a.map((l) => ({ ...l, d: l.date }))), ...fileOf('b', broker), ...fileOf('c', held.c.map((l) => ({ ...l, d: l.date }))),
+        members: [person('a', 'self'), person('b', relation), person('c', 'sibling')], txns: txns.filter((t) => (t.memberId !== 'a' || t.date >= from) && (t.memberId !== 'b' || t.date >= fromB)), pnlExits: exits,
+        ...(totals ? { brokerSummaries: [{ memberId: 'b', account: 'Zerodha', summary: { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-30', intraday: null,
+          equityShortTerm: fund ? null : total.st, equityLongTerm: fund ? null : total.lt, mfShortTerm: fund ? total.st : null, mfLongTerm: fund ? total.lt : null } as BrokerSummary }] } : {}),
+        positions: [...fileOf('a', held.a.map((l) => ({ ...l, d: l.date }))), ...(noFileB ? [] : fileOf('b', broker)), ...fileOf('c', held.c.map((l) => ({ ...l, d: l.date }))),
           // A second account of B's with as many units of B's own, which no trade explains.
           ...(!fund && rnd() < 0.1 ? [file('b', isin, answers[0]!.qty / QTY_SCALE, answers[0]!.qty / QTY_SCALE * 20, { account: 'Angel One', importId: 'h2', ltQty: undefined })] : [])],
       };
@@ -386,6 +419,12 @@ describe('gifts: cases from the guardrail review (#31)', () => {
       }
       // Units that left B with no report can cancel out ones that came: then no file shows anything wrong.
       if (hidden) continue;
+      if (totals && relation !== 'spouse') {
+        const b = view(f, 'b'), truth = summariseYear(b.member, trueSales, R).room.free;
+        expect(b.year.room.free, where + JSON.stringify({ fromB, noFileB, total })).toBeLessThanOrEqual(Math.max(truth, view(run(s), 'b').year.room.free) + 100);
+      }
+      // Without B's file no one can say what B holds now.
+      if (fromB) continue;
       seen.proven++; if (proven.some((g) => g.booked)) seen.dated++;
       expect(lotsOf(f, 'b', isin).map((l) => [l.date, l.qty, l.cost]), where).toEqual(held.b.map((l) => [l.date, q(l.n), rs(l.n * l.cost)]));
       for (const w of new Set(proven.map((g) => g.fromId as Who))) expect(lotsOf(f, w, isin).map((l) => [l.date, l.qty, l.cost]), where).toEqual(held[w].map((l) => [l.date, q(l.n), rs(l.n * l.cost)]));

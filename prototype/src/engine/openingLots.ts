@@ -214,15 +214,16 @@ export function tradebookSalesMissing(txns: Txn[]): Array<{ memberId: string; ac
  * 4. With `gifts`, units that left one member and appeared with another are matched (gifts.ts). A yes the files prove
  *    adds the gift to the history and 1–3 run again, so the receiver's fill-in shrinks by the gifted units. A yes they
  *    don't prove changes nothing here: it is `used` with `unproven`, and the family view makes no move on those units.
+ *    `turnedDown` are yes answers already found not to hold: they count as unproven.
  */
 export function effectiveTxnsWithNotes(
-  txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [], gifts?: GiftInput,
+  txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [], gifts?: GiftInput, turnedDown: GiftAnswer[] = [],
 ): Replay & { gifts: { open: GiftQuestion[]; used: GiftInUse[] } } {
   const plain = replay(txns, positions, asOf, securities, answers);
   if (!gifts) return { ...plain, gifts: { open: [], used: [] } };
   // Matched without the "bought all of these before" answers: they would claim the gifted units too.
   const undated = answers.some((a) => a.held) ? replay(txns, positions, asOf, securities, answers.filter((a) => !a.held)) : plain;
-  const undone = new Set<GiftAnswer>();
+  const undone = new Set(turnedDown);
   const apply = () => {
     const m = matchGifts(txns, undated.txns, positions, asOf, gifts, undone);
     return { ...m, out: m.rows.length ? replay(txns.map((t) => (m.tagged.has(t.id) ? { ...t, giftOut: m.tagged.get(t.id)! } : t)), positions, asOf, securities, answers, m.rows) : plain };

@@ -199,6 +199,8 @@ function build(state: FamilyState, fam: FamilyView) {
       .map((m) => `${'fromId' in m ? m.fromId : m.memberId}|${m.isin}|${m.account}`),
     ...fam.plannedRealised.map((r) => `${r.memberId}|${r.isin}|${r.account ?? ''}`),
   ]);
+  // Shares a family member holds units of that a gift answer leaves unsure (#31): no more of them move within the family.
+  const giftUnsure = new Set([...fam.ledger.lots.values()].flat().filter((l) => l.giftUnsure).map((l) => l.isin));
   for (const v of live) {
     for (const h of v.holdings) {
       const sec = fam.securities.get(h.isin);
@@ -206,7 +208,7 @@ function build(state: FamilyState, fam: FamilyView) {
       if (!sec || !taxClass || h.price == null) continue;
       const rc = returnClassOf(sec);
       const annualReturn = nominalReturn(rc ?? FALLBACK[taxClass], rules);
-      const canMove = rc != null && v.member.type !== 'huf' && !needSoon(v.member.id, h.isin);
+      const canMove = rc != null && v.member.type !== 'huf' && !needSoon(v.member.id, h.isin) && !giftUnsure.has(h.isin);
       for (const account of [...new Set(h.lots.map((l) => l.account))].sort()) {
         const lots = season.lotsOf(v.member.id, h.isin, account);
         const switchedNow = season.switchedOf(v.member.id, h.isin, account);

@@ -529,14 +529,15 @@ function brokerTerms(mine: Realised[], group: Array<{ account: string; summary: 
   return out;
 }
 
-export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules): FamilyView {
+/** `turnedDown`: yes answers about gifts (#31) that the receiver's own broker totals contradict. Only this function passes it. */
+export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules, turnedDown: GiftAnswer[] = []): FamilyView {
   // A carried loss or trading figure entered for another tax year is not this year's: left out, so it never makes room (#182).
   // One with no year was saved before years were kept, when FY 2026-27 was the only year (the alerts function reads unmigrated copies).
   const other = (x?: { year?: string }) => !!x && (x.year ?? 'FY 2026-27') !== rules.label;
   state = { ...state, members: state.members.map((m) => (other(m.carriedLoss) || other(m.business)
     ? { ...m, carriedLoss: other(m.carriedLoss) ? undefined : m.carriedLoss, business: other(m.business) ? undefined : m.business } : m)) };
   const { txns: effective, gifts, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers,
-    { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] });
+    { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] }, turnedDown);
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
   // A yes the files can't prove (#31) changes no figure: it only keeps every move off the receiver's units of that share.
   // With more units gone from the giver and no one to say where, the giver's lots of the share get no move either.
@@ -664,6 +665,12 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       if (top) brokerAdjustments.push(top);
     }
   }
+  // A receiver's sales of a gifted share must add up to the total their broker booked. Where they don't, the units sold
+  // may not be the gifted ones, so the yes proves nothing: work the family out again without it. Each pass turns down one more.
+  const contradicted = gifts.used.filter((g) => !g.unproven && brokerAdjustments.some((a) => a.memberId === g.toId && a.label.startsWith('Shares') === isEq(g.isin)
+    && thisYear.some((b) => b.memberId === g.toId && normAccount(b.account) === normAccount(g.toAccount)
+      && ledger.realised.some((r) => r.memberId === g.toId && r.isin === g.isin && normAccount(r.account) === normAccount(g.toAccount) && over(b)(r)))));
+  if (contradicted.length) return computeFamily(state, asOf, rules, [...turnedDown, ...contradicted.map((g) => g.answer)]);
   const adjRealised: Realised[] = brokerAdjustments.map((a) => ({
     memberId: a.memberId, isin: `ADJ:${a.label}`, account: a.account, buyDate: rules.start, sellDate: rules.start,
     qty: 0, proceeds: 0, cost: 0, gain: a.gain, term: a.term, taxType: a.fundTypeUnknown ? 'check' : 'equity',

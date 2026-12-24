@@ -205,6 +205,18 @@ describe('placement moves', () => {
     expect(view.moves.filter((m) => m.kind === 'place_holding')).toEqual([]);
   });
 
+  it('no placement of a fund the receiver holds units of that a gift answer leaves unsure (#31)', () => {
+    const state: FamilyState = {
+      members: [person('e', 'self', 3_00_000), person('p', 'parent', 30_00_000)], securities: [hybrid],
+      txns: [buy('p', hybrid.isin, '2021-01-01', 10_000, 100), buy('e', hybrid.isin, '2021-01-01', 100, 100)],
+    };
+    const fam = computeFamily(state, ASOF, R);
+    const placed = () => computePlacement(state, fam).moves.filter((m) => m.kind === 'place_holding').map(isPlacementFrom);
+    expect(placed()).toEqual(['p>e']);
+    for (const lots of fam.ledger.lots.values()) for (const l of lots) if (l.memberId === 'e') l.giftUnsure = true;
+    expect(placed()).toEqual([]);
+  });
+
   it('only lots in front of an unknown one can move', () => {
     // The parent's hybrid fund units: one estimated lot first, then a known 2021 lot. A transfer takes the estimated lot
     // first, so none of the fund can move, though without it the fund would go to the earner.
