@@ -219,7 +219,10 @@ export function effectiveTxnsWithNotes(
 ): Replay & { gifts: { open: GiftQuestion[]; used: GiftInUse[] } } {
   const plain = replay(txns, positions, asOf, securities, answers);
   if (!gifts) return { ...plain, gifts: { open: [], used: [] } };
-  const { open, used, rows, tagged } = matchGifts(txns, plain.txns, positions, asOf, gifts);
+  // Matched without the "bought all of these before" answers: they would claim the gifted units too. Once the gift is in
+  // the history, such an answer covers only the units left over.
+  const undated = answers.some((a) => a.held) ? replay(txns, positions, asOf, securities, answers.filter((a) => !a.held)) : plain;
+  const { open, used, rows, tagged } = matchGifts(txns, undated.txns, positions, asOf, gifts);
   const out = used.length ? replay(txns.map((t) => (tagged.has(t.id) ? { ...t, giftOut: tagged.get(t.id)! } : t)), positions, asOf, securities, answers, rows) : plain;
   // The gift question stands in for "bought all of these before …?" about the same units.
   const asked = (u: UndatedShare) => open.some((g) => g.toId === u.memberId && g.isin === u.isin && normAccount(g.toAccount) === normAccount(u.account));
@@ -603,10 +606,11 @@ function withSnapshots(txns: Txn[], positions: HeldPosition[], asOf: ISODate, pr
   }
   const added: Txn[] = [];
   const fileUnits: Array<{ p: HeldPosition; qty: Qty }> = [];
+  const giftedInto = (t: Txn, p: HeldPosition) => !!t.giftIn && normAccount(t.account) === normAccount(saved.get(p)?.account ?? p.account);
   for (const p of snaps) {
     const ref = p.asOf ?? asOf;
     const explained = rest
-      .filter((t) => t.memberId === p.memberId && t.isin === p.isin && t.date <= ref && (isDematSnapshot(p) ? !isFolio(t) : isFolio(t) || inFileAccount(p, t)))
+      .filter((t) => t.memberId === p.memberId && t.isin === p.isin && t.date <= ref && (isDematSnapshot(p) ? !isFolio(t) : isFolio(t) || inFileAccount(p, t) || giftedInto(t, p)))
       .reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0)
       // A demat CAS lists the units a broker file dated on or before it shows beyond that account's trades.
       + (isDematSnapshot(p) ? fileUnits.filter((f) => f.p.memberId === p.memberId && f.p.isin === p.isin && (f.p.asOf ?? asOf) <= ref).reduce((a, f) => a + f.qty, 0) : 0);

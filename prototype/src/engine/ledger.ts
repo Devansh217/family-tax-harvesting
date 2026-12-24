@@ -65,6 +65,17 @@ export function saleTerms(
 }
 
 /**
+ * A sale under the member taxed on it: a clubbed gift's gain or loss is the giver's (s.99, #31). Where it is clubbed only
+ * for a son's wife and the app can't tell, a gain counts for both and a loss for neither, so no one's room is overstated.
+ */
+export function taxedRows(r: Realised): Realised[] {
+  const to = r.gift?.clubbedTo;
+  if (!to) return [r];
+  if (r.gift!.clubbedMaybe) return r.gain > 0 ? [r, { ...r, memberId: to }] : [];
+  return [{ ...r, memberId: to }];
+}
+
+/**
  * A sale as the holder's broker books it: units a relative gave count from the day and cost they arrived at (#31). With
  * no known cost the broker's gain is taken as nil, so a correction never takes the true gain away.
  */
@@ -126,7 +137,7 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
       const slices = handed.get(t.giftIn.id) ?? [];
       const missing = t.qty - slices.reduce((a, l) => a + l.qty, 0);
       const base = { memberId: t.memberId, isin: t.isin, account, source: t.source, gift: t.giftIn };
-      queue.push(...slices.map((l) => ({ ...base, ...l })));
+      queue.push(...slices.map((l) => ({ ...base, ...l, ...(t.giftIn!.lotsUnsure ? { estimated: true } : {}) })));
       if (missing > 0) queue.push({ ...base, date: t.date, qty: missing, cost: prorate(t.amount, missing, t.qty), estimated: true });
       continue;
     }

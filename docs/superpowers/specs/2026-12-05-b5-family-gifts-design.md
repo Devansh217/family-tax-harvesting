@@ -208,6 +208,12 @@ These replace the matching lines above. They came from tracing every caller.
 - **An ordinary-looking sale** (an account with no tradebook) is asked about only when the units are equal, so families holding the same share aren't asked about every sale.
 - **Too few units in the giver's history** shows on the answered card, not as a ledger warning: those warnings say "sold more units than were bought", which isn't what happened.
 
+Added after the guardrail review of PR 1 (24 Dec):
+
+- **Clubbed units are taxed as the giver's income everywhere** (booked, planned, Simulate), a loss too. This replaces step 5's "the plan doesn't model it": leaving a clubbed loss with the holder made false room. For a child-in-law who may not be a son's wife, a gain counts for both and a loss for neither.
+- **A gift with no known day** is never dated after the day it was asked about. If the giver sold, or the receiver bought, that share in the time it could have been made, the lots stay guessed.
+- **Matching ignores "bought all of these before …?" answers,** which would claim the gifted units. Once a yes is in, such an answer covers only the units left over.
+
 ## Build order (my call)
 
 Two PRs, so each engine change can be reviewed and checked alone:

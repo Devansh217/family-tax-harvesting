@@ -33,8 +33,10 @@ export function Gifts({ memberId }: { memberId: string }) {
     if (!g) return [`You said ${mid(from)} gifted ${count(a)} to ${mid(to)}. The files here don't show it now, so the answer isn't used.`];
     return [
       `${from} gifted ${count(a)} to ${mid(to)}. ${possessive(to)} cost and buy dates for them are ${whose(from)}.${g.brokerCost ? ` ${possessive(to)} broker shows ${inr(g.brokerCost)} as the cost.` : ''}`,
-      ...(undated(g) ? [`${possessive(from)} files don't show when some of these were bought, so the plan leaves those out.`] : []),
-      ...(g.clubbedTo ? [`A gain on them counts as ${whose(nameOf(g.clubbedTo))} income, so the plan suggests no move on them. If ${mid(to)} sells them, the app still counts the gain as ${whose(to)}: check it with your CA.`] : []),
+      ...(undated(g) ? [`We can't tell which of ${whose(from)} purchases some of these came from, so the plan leaves those out. ${possessive(from)} tax P&L would date the gift.`] : []),
+      ...(g.clubbedTo ? [g.clubbedMaybe
+        ? `If ${mid(to)} is ${whose(from)} son's wife, a gain on them counts as ${whose(nameOf(g.clubbedTo))} income. The app can't tell, so it suggests no move on them, counts a gain for both and leaves out a loss: check it with your CA.`
+        : `A gain or loss on them counts as ${whose(nameOf(g.clubbedTo))} income, and the app counts it there. The plan suggests no move on them.`] : []),
       g.booked
         ? `${possessive(from)} tax P&L lists this as a sale, and ${whose(from)} booked figures still count it.`
         : `If ${whose(from)} tax P&L lists this as a sale, ${whose(from)} booked figures still count it.`,
@@ -59,7 +61,7 @@ export function Gifts({ memberId }: { memberId: string }) {
                 <p>
                   {g.booked ? `${possessive(from)} tax P&L shows them sold on ${dateLabel(g.date)}` : `They left ${whose(from)} account by ${dateLabel(g.date)}`}, and {whose(to)} account shows units that {whose(to)} own trades don&rsquo;t explain.
                 </p>
-                <p className="muted">A gift isn&rsquo;t a sale for tax: {mid(to)} keeps the cost and buy dates {mid(from)} had.</p>
+                <p className="muted">A gift isn&rsquo;t a sale for tax: {whose(from)} cost and buy dates carry on.</p>
               </div>
               <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <button className="btn sm" type="button" onClick={() => answer(true)}>Yes, a gift</button>
