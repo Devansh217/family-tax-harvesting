@@ -385,6 +385,8 @@ for (const size of SIZES) {
         await expect(holding.getByText('₹16,000')).toHaveCount(0);
         await page.getByRole('button', { name: 'Yes, a gift' }).click();
         await expect(page.getByText("Asha gifted 100 shares of Test Share A to Ravi. Ravi's cost and buy dates for them are Asha's. Ravi's broker shows ₹25,000 as the cost.")).toBeVisible();
+        // The broker counts gifted units from the day they arrived: not a mismatch to warn about.
+        await expect(page.getByText(/broker counts/)).toHaveCount(0);
         // ₹26,000 now less Asha's ₹10,000.
         await expect(holding.getByText('₹16,000')).toBeVisible();
         await expectNoSideScroll(page);
