@@ -352,12 +352,12 @@ function shownTerm(sec: Security, buyDate: ISODate, asOf: ISODate, rules: TaxRul
 }
 
 /** Whether a move may use the lot: date and cost known, and a gain on it is the holder's own income (not clubbed back, #31). */
-function isCertain(lot: Pick<Lot, 'date' | 'estimated' | 'gift'>, sec: Security, rules: TaxRules) {
+function isCertain(lot: Pick<Lot, 'date' | 'estimated' | 'gift' | 'giftUnsure'>, sec: Security, rules: TaxRules) {
   return !lot.gift?.clubbedTo && isDated(lot, sec, rules);
 }
 
-function isDated(lot: Pick<Lot, 'date' | 'estimated'>, sec: Security, rules: TaxRules) {
-  if (lot.estimated) return false;
+function isDated(lot: Pick<Lot, 'date' | 'estimated' | 'giftUnsure'>, sec: Security, rules: TaxRules) {
+  if (lot.estimated || lot.giftUnsure) return false;
   return !(sec.taxType === 'equity' && lot.date <= rules.grandfatherDate && !sec.fmv2018);
 }
 
@@ -538,6 +538,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const { txns: effective, gifts, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers,
     { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] });
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
+  // A yes the files can't prove (#31) changes no figure: it only keeps every move off those units.
+  for (const g of gifts.used) {
+    if (g.unproven) for (const { lots, account } of queues(ledger, g.toId, g.isin)) if (normAccount(account) === normAccount(g.toAccount)) for (const l of lots) l.giftUnsure = true;
+  }
   const tradebookFrom: Record<string, ISODate> = {};
   for (const t of state.txns) {
     if (!isTradebook(t)) continue;
@@ -1228,7 +1232,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const guessed = first < 0 ? [] : lots.slice(first);
         const qty = guessed.reduce((a, l) => a + l.qty, 0);
         // Tax on a clubbed gift is the giver's, so this member's figures would be wrong (#31).
-        if (qty === 0 || guessed.some((l) => l.gift?.clubbedTo)) continue;
+        if (qty === 0 || guessed.some((l) => l.gift?.clubbedTo || l.giftUnsure)) continue;
         const value = valueOf(sec, qty);
         const fee = feeSaved(sec, value);
         if (fee < MIN_NET_SAVING) continue;

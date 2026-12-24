@@ -211,8 +211,8 @@ These replace the matching lines above. They came from tracing every caller.
 Added after the guardrail review of PR 1 (24 Dec):
 
 - **Clubbed units are taxed as the giver's income everywhere** (booked, planned, Simulate), by the receiver's age on the sale date. This replaces step 5's "the plan doesn't model it". Where the app can't tell whether a sale is clubbed, the gain counts for both. A clubbed loss counts for no one: the giver's Tax P&L still books the gift, so the same fall would count twice. PR 2 can give it to the giver once that booking comes out.
-- **A gift with no known day** is never dated after the day it was asked about. Its lots are known only if no other trade or undated unit on either side could change them. Otherwise it stays where the guess sat, first in the queue, at the least it can have cost. No attempt is made to narrow down when it was made: the second review broke each way of doing that.
-- **Matching ignores "bought all of these before …?" answers,** which would claim the gifted units. Once a yes is in, such an answer covers only the units left over.
+- **Only a proven yes changes figures** (after the third review; replaces "units the giver's history can't date stay guessed"). Three reviews each found new ways for a best guess about a gift's day, order or cost to make false room. So a yes hands over lots only when the files settle which they were (`provenGifts` lists the conditions). Any other yes is kept and shown, changes no figure, and stops moves on the receiver's units of that share. Importing the giver's full trade history and Tax P&L can prove it later.
+- **Matching ignores "bought all of these before …?" answers,** which would claim the gifted units.
 
 ## Build order (my call)
 

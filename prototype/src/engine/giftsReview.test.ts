@@ -57,30 +57,35 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(f.moves.filter((m) => m.kind === 'harvest_gain')).toEqual([]);
   });
 
-  it('"bought all of these before" covers only the units that weren\u2019t the gift', () => {
+  /** What a yes the files can't prove must leave as it was: everything but the moves and which lots a move may use. */
+  const figures = (f: ReturnType<typeof run>) => ({
+    booked: f.booked, adj: f.brokerAdjustments, years: f.members.map((m) => [m.year, m.plan, m.planned]),
+    lots: f.members.map((m) => m.holdings.map((h) => [h.isin, h.qty, h.cost, h.ltGain, h.stGain, h.lots.map(({ certain: _c, ...l }) => l)])),
+  });
+  const changesNothing = (s: Partial<FamilyState>, answers: GiftAnswer[]) => {
+    const f = run({ ...s, giftAnswers: answers }), none = run(s);
+    expect(f.gifts.used).toMatchObject(answers.map(() => ({ unproven: true })));
+    expect(figures(f)).toEqual(figures(none));
+    expect(lotsOf(f, 'b').some((l) => l.certain)).toBe(false);
+    return f;
+  };
+
+  it('a yes beside units answered "bought all of these before" changes no figure and stops the moves', () => {
     const s: Partial<FamilyState> = {
       txns: [trade('a', 'buy', '2022-05-02', 1000, 1_00_000)],
       positions: [file('a', Y, 1, 100), file('b', X, 1500, 3_30_000, { ltQty: undefined })],
       termAnswers: [{ memberId: 'b', account: 'Zerodha', isin: X, sellDate: ASOF, buyDate: '2025-12-03', held: true }],
     };
     expect(run(s).gifts.open).toHaveLength(1);
-    const f = run({ ...s, giftAnswers: [yes(1000)] });
-    expect(f.gifts.used).toHaveLength(1);
-    const lots = lotsOf(f, 'b');
-    expect(lots.filter((l) => l.answered)).toMatchObject([{ qty: q(500) }]);
-    expect(lots.filter((l) => l.giftId)).toMatchObject([{ qty: q(1000), cost: rs(1_00_000) }]);
+    changesNothing(s, [yes(1000)]);
   });
 
-  it('a file average that mixes in the receiver\u2019s own units never cancels part of the true gain', () => {
-    // B's own 1,000 at ₹10 and 1,000 of A's ₹100 lots, all sold at ₹260: ₹2,50,000 + ₹1,60,000.
+  it('an undated gift beside the receiver\u2019s own units keeps the broker\u2019s figures', () => {
     const summary = { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-30', intraday: null, equityShortTerm: rs(10_000), equityLongTerm: rs(2_50_000), mfShortTerm: null, mfLongTerm: null } as BrokerSummary;
-    const f = run({
-      txns: [trade('a', 'buy', '2022-05-02', 1000, 1_00_000), trade('b', 'buy', '2023-05-02', 1000, 10_000), trade('b', 'sell', '2026-11-25', 2000, 5_20_000)],
-      positions: [file('a', Y, 1, 100), file('b', X, 2000, 2_60_000, { ltQty: q(1000) })], giftAnswers: [yes(1000)], brokerSummaries: [{ memberId: 'b', account: 'Zerodha', summary }],
-    });
-    expect(f.gifts.used).toHaveLength(1);
-    expect(f.brokerAdjustments.every((a) => a.gain >= 0)).toBe(true);
-    expect(view(f, 'b').year.ltNet + view(f, 'b').year.stNet).toBeGreaterThanOrEqual(rs(4_10_000));
+    changesNothing({
+      txns: [trade('a', 'buy', '2022-05-02', 1000, 1_00_000), trade('b', 'buy', '2023-05-02', 1000, 10_000), trade('b', 'sell', '2026-11-25', 1500, 3_90_000)],
+      positions: [file('a', Y, 1, 100), file('b', X, 2000, 2_60_000, { ltQty: q(1000) })], brokerSummaries: [{ memberId: 'b', account: 'Zerodha', summary }],
+    }, [yes(1000)]);
   });
 
   it('Simulate and planned sales tax clubbed units as the giver\u2019s income', () => {
@@ -121,7 +126,7 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(lotsOf(f, 'b', F).reduce((n, l) => n + l.qty, 0)).toBe(q(100));
   });
 
-  // Second review: B's position is only ever as good as with no answer when the order of events can't be told.
+  // Second review: when the order of events can't be told, a yes must not do better than no answer.
   const harvests = (f: ReturnType<typeof run>, id = 'b') => f.moves.filter((m) => m.kind === 'harvest_gain' && 'memberId' in m && m.memberId === id);
   const noLt = { ltQty: undefined };
 
@@ -148,13 +153,12 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(harvests(f)).toEqual([]);
   });
 
-  it('an undated gift stays ahead of the receiver\u2019s own units', () => {
-    const f = run({
+  it('an undated gift beside the receiver\u2019s own units stops the moves on both', () => {
+    const s = {
       txns: [trade('a', 'buy', '2021-05-03', 1000, 50_000), trade('b', 'buy', '2024-05-02', 1000, 2_00_000)],
-      positions: [file('a', Y, 1, 100), file('b', X, 2000, 4_50_000, noLt)], giftAnswers: [yes(1000)],
-    });
-    expect(lotsOf(f, 'b')).toMatchObject([{ qty: q(1000), cost: rs(50_000), certain: false }, { date: '2024-05-02' }]);
-    expect(harvests(f)).toEqual([]);
+      positions: [file('a', Y, 1, 100), file('b', X, 2000, 4_50_000, noLt)],
+    };
+    expect(harvests(changesNothing(s, [yes(1000)]))).toEqual([]);
   });
 
   it('a file that later calls the units long-term doesn\u2019t make unsure lots known', () => {
@@ -168,14 +172,15 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(harvests(two)).toEqual([]);
   });
 
-  it('unsure lots are booked at the least they can have cost, never as a loss that may not exist', () => {
-    const f = run({
+  it('an undated gift the giver\u2019s sales make unsure frees no room', () => {
+    const s = {
       txns: [trade('a', 'buy', '2022-05-02', 1000, 1_00_000), trade('a', 'buy', '2024-05-02', 1000, 5_00_000), trade('a', 'sell', '2026-08-03', 1000, 2_60_000),
         trade('b', 'sell', '2026-11-25', 1000, 2_60_000), trade('b', 'buy', '2023-05-02', 1000, 1_40_000, Y), trade('b', 'sell', '2026-11-25', 1000, 2_60_000, Y)],
-      positions: [file('a', F, 1, 100), file('b', F, 1, 100)], giftAnswers: [yes(1000)],
-    });
-    expect(f.gifts.used).toHaveLength(1);
-    expect(view(f, 'b').year).toMatchObject({ ltNet: rs(2_80_000), room: { free: 0 } });
+      positions: [file('a', F, 1, 100), file('b', F, 1, 100)],
+    };
+    const f = run({ ...s, giftAnswers: [yes(1000)] });
+    expect(f.gifts.used).toMatchObject([{ unproven: true }]);
+    expect(figures(f)).toEqual(figures(run(s)));
   });
 
   it('a yes still holds when a newer file calls the units long-term', () => {
@@ -198,36 +203,79 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(view(f, 'b').year.ltNet).toBe(0);
   });
 
-  it('a yes never gives more room, or a harvest that costs tax, whenever the undated gift was made', () => {
-    // Every made-up family replayed against its true history, with the gift on each possible day.
-    let used = 0;
-    const days = ['2023-06-01', '2024-06-03', '2025-06-02', '2026-03-02', '2026-08-03'];
-    for (const cheapFirst of [true, false]) for (const giverSold of [undefined, '2025-01-06', '2026-06-01']) for (const ownBuy of [undefined, '2022-08-01', '2024-01-02', '2026-04-06'])
-      for (const ownSold of ownBuy ? [false, true] : [false]) for (const lt of [true, false]) for (const day of days) for (const relation of ['parent', 'spouse'] as const) {
-        const A = [trade('a', 'buy', '2022-05-02', 1000, cheapFirst ? 50_000 : 2_40_000), trade('a', 'buy', '2023-05-02', 1000, cheapFirst ? 2_40_000 : 50_000), ...(giverSold ? [trade('a', 'sell', giverSold, 1000, 2_60_000)] : [])];
-        const B = ownBuy ? [trade('b', 'buy', ownBuy, 500, 60_000), ...(ownSold ? [trade('b', 'sell', '2026-04-20', 400, 1_04_000)] : [])] : [];
-        // What each holds at the end, first in first out, in the true order.
-        const lots = { a: [] as number[][], b: [] as number[][] };
-        const take = (l: number[][], n: number) => { const out: number[][] = []; while (n > 0) { const x = l[0]!, t = Math.min(n, x[0]!); out.push([t, x[1]!]); x[0]! -= t; n -= t; if (!x[0]) l.shift(); } return out; };
-        for (const e of [...[...A, ...B].map((t) => ({ d: t.date, t })), { d: day, t: undefined }].sort((x, y) => x.d.localeCompare(y.d))) {
-          if (!e.t) lots.b.push(...take(lots.a, 1000));
-          else if (e.t.side === 'buy') lots[e.t.memberId as 'a' | 'b'].push([e.t.qty / QTY_SCALE, e.t.amount / (e.t.qty / QTY_SCALE)]);
-          else take(lots[e.t.memberId as 'a' | 'b'], e.t.qty / QTY_SCALE);
+  // Third review: a dated gift needs its lots proven too.
+  const gone = (units: number, cost: number, buyDate: string): PnlExit => ({ id: `x${++seq}`, memberId: 'a', account: 'Zerodha', isin: X, buyDate, date: '2026-06-01', qty: q(units), cost: rs(cost), amount: rs(units * 250) });
+  it.each<[string, Partial<FamilyState>]>([
+    ['the exit lists other lots than first in, first out gives', {
+      txns: [trade('a', 'buy', '2021-05-03', 1000, 2_00_000), trade('a', 'buy', '2023-05-02', 1000, 50_000)], pnlExits: [gone(1000, 50_000, '2023-05-02')], positions: [file('a', Y, 1, 100), file('b', X, 1000, 2_50_000)],
+    }],
+    ['the giver\u2019s trades start after the units were bought', {
+      txns: [trade('a', 'buy', '2026-05-04', 1, 100, Y)], pnlExits: [gone(1000, 1_00_000, '2021-05-03')], positions: [file('a', X, 500, 2_00_000, { ltQty: q(500) }), file('b', X, 1000, 2_50_000)],
+    }],
+    ['some of the exit\u2019s units are missing from the giver\u2019s trades', {
+      txns: [trade('a', 'buy', '2024-05-02', 1000, 2_35_000)], pnlExits: [gone(1000, 50_000, '2021-05-03'), gone(1000, 2_35_000, '2024-05-02')], positions: [file('a', Y, 1, 100), file('b', X, 2000, 5_00_000)],
+    }],
+  ])('a dated yes changes nothing when %s', (_name, s) => {
+    changesNothing(s, [yes(s.pnlExits!.reduce((n, x) => n + x.qty, 0) / QTY_SCALE, { date: '2026-06-01' })]);
+  });
+
+  it('random families: a proven yes gives the true lots and gains, any other yes changes no figure', () => {
+    let state = 31;
+    const rnd = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
+    const pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]!;
+    const day = (from: number, to: number) => new Date(Date.UTC(2021, 0, 4) + Math.floor(from + rnd() * (to - from)) * 864e5).toISOString().slice(0, 10);
+    const END = 2145, FY = 1916; // Days from 4 Jan 2021 to 19 Nov 2026 and to 4 Apr 2026.
+    type TrueLot = { date: string; n: number; cost: number };
+    const seen = { proven: 0, dated: 0, sold: 0, unproven: 0 };
+    for (let i = 0; i < 4000; i++) {
+      const isin = pick([X, X, F]), relation = pick<Member['relation']>(['parent', 'spouse', 'sibling']);
+      type Ev = { d: string; who: 'a' | 'b'; side: 'buy' | 'sell' | 'gift'; n: number; price: number };
+      const evs: Ev[] = [];
+      const add = (who: 'a' | 'b', side: Ev['side'], count: number, from = 0) => { for (let k = 0; k < count; k++) evs.push({ d: day(from, END), who, side, n: 100 * pick([1, 2, 3, 5]), price: pick([20, 100, 200, 240, 400]) }); };
+      add('a', 'buy', pick([1, 2, 3])); add('a', 'sell', pick([0, 0, 1, 2])); add('a', 'gift', pick([1, 1, 1, 2]), pick([400, FY]));
+      add('b', 'buy', pick([0, 0, 1, 2])); add('b', 'sell', pick([0, 0, 1, 2]), pick([0, FY]));
+      evs.sort((x, y) => x.d.localeCompare(y.d));
+      if (new Set(evs.map((e) => e.d)).size !== evs.length) continue;
+      // The true history: lots move first in first out, and a trade nobody had the units for is dropped.
+      const held: Record<'a' | 'b', TrueLot[]> = { a: [], b: [] }, broker: Array<{ d: string; n: number; cost: number }> = [];
+      const have = (w: 'a' | 'b') => held[w].reduce((n, l) => n + l.n, 0);
+      const take = (l: Array<{ n: number; cost: number }>, n: number) => { const out: typeof l = []; while (n > 0) { const x = l[0]!, t = Math.min(n, x.n); out.push({ ...x, n: t }); x.n -= t; n -= t; if (!x.n) l.shift(); } return out; };
+      const txns: Txn[] = [], exits: PnlExit[] = [], answers: GiftAnswer[] = [], gains: number[] = [];
+      const reported = rnd() < 0.6;
+      for (const e of evs) {
+        if (e.side === 'buy') { held[e.who].push({ date: e.d, n: e.n, cost: e.price }); if (e.who === 'b') broker.push({ d: e.d, n: e.n, cost: e.price }); txns.push(trade(e.who, 'buy', e.d, e.n, e.n * e.price, isin)); continue; }
+        if (have(e.who) < e.n) continue;
+        const lots = take(held[e.who], e.n) as TrueLot[];
+        if (e.side === 'sell') {
+          txns.push(trade(e.who, 'sell', e.d, e.n, e.n * 260, isin));
+          if (e.who === 'b') { take(broker, e.n); if (e.d >= '2026-04-01') gains.push(lots.reduce((s, l) => s + l.n * (260 - l.cost), 0)); }
+          continue;
         }
-        const units = (ownBuy ? 1500 : 1000) - (ownSold ? 400 : 0), left = giverSold ? 0 : 1000;
-        const s: Partial<FamilyState> = {
-          members: [person('a', 'self'), person('b', relation)], txns: [...A, ...B],
-          positions: [left ? file('a', X, left, 2_00_000, { ltQty: q(left) }) : file('a', Y, 1, 100), file('b', X, units, units * 200, { ltQty: lt ? q(units) : undefined })],
-        };
-        const f = run({ ...s, giftAnswers: [yes(1000)] });
-        if (!f.gifts.used.length) continue;
-        used++;
-        expect(view(f, 'b').year.room.free).toBeLessThanOrEqual(view(run(s), 'b').year.room.free);
-        for (const m of harvests(f)) {
-          const gain = take(lots.b.map((x) => [...x]), (m as { qty: number }).qty / QTY_SCALE).reduce((n, [u, c]) => n + u! * (rs(260) - c!), 0);
-          expect(gain, JSON.stringify({ cheapFirst, giverSold, ownBuy, ownSold, lt, day })).toBeLessThanOrEqual(rs(1_25_000));
-        }
+        held.b.push(...lots.map((l) => ({ ...l }))); broker.push({ d: e.d, n: e.n, cost: 250 });
+        const inReport = reported && e.d >= '2026-04-01';
+        if (inReport) for (const l of lots) exits.push({ id: `r${++seq}`, memberId: 'a', account: 'Zerodha', isin, buyDate: l.date, date: e.d, qty: q(l.n), cost: rs(l.n * l.cost), amount: rs(l.n * 250) });
+        if (rnd() < 0.85) answers.push(yes(e.n, { isin, date: inReport ? e.d : '2026-11-20' }));
       }
-    expect(used).toBeGreaterThan(100);
+      if (!answers.length) continue;
+      const from = rnd() < 0.3 ? day(300, 1500) : '';
+      const fund = isin === F, src = fund ? { source: 'Angel One fund holdings', canTrim: undefined } : {};
+      const fileOf = (w: 'a' | 'b', ls: Array<{ n: number; cost: number; d: string }>) => (have(w)
+        ? [file(w, isin, have(w), ls.reduce((s, l) => s + l.n * l.cost, 0), { ltQty: fund ? undefined : q(ls.filter((l) => l.d < '2025-11-20').reduce((s, l) => s + l.n, 0)), ...src }), ...(fund ? [file(w, Y, 1, 100)] : [])] : [file(w, Y, 1, 100)]);
+      const s: Partial<FamilyState> = {
+        members: [person('a', 'self'), person('b', relation)], txns: txns.filter((t) => t.memberId === 'b' || t.date >= from), pnlExits: exits,
+        positions: [...fileOf('a', held.a.map((l) => ({ ...l, d: l.date }))), ...fileOf('b', broker)],
+      };
+      const f = run({ ...s, giftAnswers: answers }), where = JSON.stringify({ i, evs, from, reported });
+      const proven = f.gifts.used.filter((g) => !g.unproven);
+      if (!proven.length) {
+        if (f.gifts.used.length) { seen.unproven++; expect(figures(f), where).toEqual(figures(run(s))); expect(lotsOf(f, 'b', isin).some((l) => l.certain), where).toBe(false); }
+        continue;
+      }
+      seen.proven++; if (proven.some((g) => g.booked)) seen.dated++;
+      expect(lotsOf(f, 'b', isin).map((l) => [l.date, l.qty, l.cost]), where).toEqual(held.b.map((l) => [l.date, q(l.n), rs(l.n * l.cost)]));
+      expect(lotsOf(f, 'a', isin).map((l) => [l.date, l.qty, l.cost]), where).toEqual(held.a.map((l) => [l.date, q(l.n), rs(l.n * l.cost)]));
+      if (gains.length) { seen.sold++; expect(f.ledger.realised.filter((r) => r.memberId === 'b' && r.sellDate >= '2026-04-01').reduce((n, r) => n + r.gain, 0), where).toBe(rs(gains.reduce((x, y) => x + y, 0))); }
+    }
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(50);
   });
 });

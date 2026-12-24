@@ -157,8 +157,6 @@ export interface GiftMark {
   clubbedMaybe?: true;
   /** Clubbed only on sales before this day, the receiver's 18th birthday. */
   clubbedBefore?: { to: string; until: ISODate };
-  /** Which of the giver's lots these were, or their place in the queue, can't be told: one guessed lot at the least they can have cost, first in the queue. */
-  unsureCost?: Paise;
   /** The cost the receiver's broker shows for all `qty` units, where known. */
   broker?: { cost: Paise; qty: Qty };
 }
@@ -170,6 +168,8 @@ export interface Lot {
   estimated?: boolean;
   /** See Txn.approx: moves on it keep a cushion in the room. */
   approx?: boolean;
+  /** Some units of this share here were a gift the files can't pin down (#31): no figure changes, and no move is made on any. */
+  giftUnsure?: true;
   /** See Txn.answered. */
   answered?: true;
   gift?: GiftMark;

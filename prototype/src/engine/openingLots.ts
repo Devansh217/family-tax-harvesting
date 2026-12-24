@@ -211,21 +211,21 @@ export function tradebookSalesMissing(txns: Txn[]): Array<{ memberId: string; ac
  * 3. Units the history holds on the deciding file's date beyond what the file lists left the account: a `left` sell
  *    removes them, oldest first, with no gain. Only when the file may trim and is not older than the account's last
  *    trade (Tax P&L exits aside); a file older than that is returned in `staleFiles` instead.
- * 4. With `gifts`, units that left one member and appeared with another are matched (gifts.ts). A yes the files support
- *    adds the gift to the history and 1–3 run again, so the receiver's fill-in shrinks by the gifted units.
+ * 4. With `gifts`, units that left one member and appeared with another are matched (gifts.ts). A yes the files prove
+ *    adds the gift to the history and 1–3 run again, so the receiver's fill-in shrinks by the gifted units. A yes they
+ *    don't prove changes nothing here: it is `used` with `unproven`, and the family view makes no move on those units.
  */
 export function effectiveTxnsWithNotes(
   txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [], gifts?: GiftInput,
 ): Replay & { gifts: { open: GiftQuestion[]; used: GiftInUse[] } } {
   const plain = replay(txns, positions, asOf, securities, answers);
   if (!gifts) return { ...plain, gifts: { open: [], used: [] } };
-  // Matched without the "bought all of these before" answers: they would claim the gifted units too. Once the gift is in
-  // the history, such an answer covers only the units left over.
+  // Matched without the "bought all of these before" answers: they would claim the gifted units too.
   const undated = answers.some((a) => a.held) ? replay(txns, positions, asOf, securities, answers.filter((a) => !a.held)) : plain;
   const { open, used, rows, tagged } = matchGifts(txns, undated.txns, positions, asOf, gifts);
-  const out = used.length ? replay(txns.map((t) => (tagged.has(t.id) ? { ...t, giftOut: tagged.get(t.id)! } : t)), positions, asOf, securities, answers, rows) : plain;
-  // The gift question stands in for "bought all of these before …?" about the same units.
-  const asked = (u: UndatedShare) => open.some((g) => g.toId === u.memberId && g.isin === u.isin && normAccount(g.toAccount) === normAccount(u.account));
+  const out = rows.length ? replay(txns.map((t) => (tagged.has(t.id) ? { ...t, giftOut: tagged.get(t.id)! } : t)), positions, asOf, securities, answers, rows) : plain;
+  // The gift question, or a yes the files can't prove, stands in for "bought all of these before …?" about the same units.
+  const asked = (u: UndatedShare) => [...open, ...used.filter((g) => g.unproven)].some((g) => g.toId === u.memberId && g.isin === u.isin && normAccount(g.toAccount) === normAccount(u.account));
   return { ...out, undatedShares: out.undatedShares.filter((u) => u.answered || !asked(u)), gifts: { open, used } };
 }
 
@@ -426,8 +426,7 @@ function fillIn(
   // First in, first out: this year's sales took the opening units first.
   const soldFromOpening = Math.min(sold, opening);
   const heldOpening = opening - soldFromOpening;
-  // A gift with no known day stands in for the fill-in, so it doesn't move it.
-  const first = history.filter((t) => t.giftIn?.unsureCost == null).reduce<ISODate | null>((a, t) => (a == null || t.date < a ? t.date : a), null);
+  const first = history.reduce<ISODate | null>((a, t) => (a == null || t.date < a ? t.date : a), null);
   const before = first ? addDays(first, -1) : addDays(ref, -1);
   const account = all.length ? [...all].sort((a, b) => a.date.localeCompare(b.date))[0]!.account ?? '' : p.account ?? '';
   const id = (kind: string) => `${p.memberId}|${p.isin}|${account}|${kind}`;
@@ -444,10 +443,7 @@ function fillIn(
     undated.answered = a.buyDate!;
     return answeredDate(undated, a.buyDate!);
   };
-  const answered = (kind: string, date: ISODate, qty: Qty, amount: Paise): Txn => ({ ...base, id: id(kind), date, qty, amount, approx: true, answered: true, ...besideGift(date) });
-
-  // Units bought some day before `d` have no sure place in the queue beside a gift made before `d` (#31): guessed, no moves.
-  const besideGift = (d: ISODate) => (history.some((t) => t.giftIn && t.giftIn.on < d) ? { estimated: true } : {});
+  const answered = (kind: string, date: ISODate, qty: Qty, amount: Paise): Txn => ({ ...base, id: id(kind), date, qty, amount, approx: true, answered: true });
 
   if (p.cost == null) return { lots: [guessed('opening-est', opening, price != null ? Math.round((price * opening) / QTY_SCALE) : 0)] };
 
@@ -487,7 +483,7 @@ function fillIn(
       const ltDate = [addMonths(ref, -13), before].sort()[0]!;
       const ltAmount = prorate(total, ltQty, units);
       const soldAmount = prorate(total, sale, units);
-      if (ltHeld > 0) lots.unshift({ ...base, id: id('opening-lt'), date: ltDate, qty: ltHeld, amount: ltAmount - soldAmount, approx: true, ...besideGift(addMonths(ref, -12)) });
+      if (ltHeld > 0) lots.unshift({ ...base, id: id('opening-lt'), date: ltDate, qty: ltHeld, amount: ltAmount - soldAmount, approx: true });
       // Units sold before the file: it proves what is long-term now, not at that sale, so their term is unknown
       // (`estimated`). First in the queue, so the sales take them and never the held long-term units: dated with the
       // long-term part (the day before the history, or earlier when that is under 13 months before the file).

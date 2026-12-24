@@ -93,7 +93,7 @@ describe('a yes hands the lots over (#31)', () => {
   const two = () => [trade('a', 'buy', '2022-05-02', 60, 6_000), trade('a', 'buy', '2024-05-02', 90, 18_000)];
 
   it('gives the receiver the giver\u2019s oldest lots, with their cost and dates', () => {
-    const r = run(two(), [file('a', 50, 10_000, { ltQty: q(50) }), file('b', 100, 25_000)], { answers: [answer()], exits: [exit(60, 6_000, 15_000), exit(40, 8_000, 10_000)] });
+    const r = run(two(), [file('a', 50, 10_000, { ltQty: q(50) }), file('b', 100, 25_000)], { answers: [answer()], exits: [exit(60, 6_000, 15_000), exit(40, 8_000, 10_000, { buyDate: '2024-05-02' })] });
     expect(r.lots('b')).toMatchObject([{ date: '2022-05-02', qty: q(60), cost: rs(6_000) }, { date: '2024-05-02', qty: q(40), cost: rs(8_000) }]);
     expect(r.lots('b').some((l) => l.estimated)).toBe(false);
     expect(r.lots('a')).toMatchObject([{ date: '2024-05-02', qty: q(50), cost: rs(10_000) }]);
@@ -108,13 +108,11 @@ describe('a yes hands the lots over (#31)', () => {
     expect(r.lots('b')).toMatchObject([{ date: '2022-05-02', qty: q(100), cost: rs(10_000) }]);
   });
 
-  it('keeps the receiver\u2019s own units apart: only the gifted ones change', () => {
-    const r = run(bought(), [without('a'), file('b', 150, 35_000, { ltQty: q(50) })], { answers: [answer({ date: FILE })] });
-    const lots = r.lots('b');
-    expect(lots.reduce((s, l) => s + l.qty, 0)).toBe(q(150));
-    // No file says when the gift came, so it can't be placed among B's other undated units: guessed, at A's cost.
-    expect(lots.filter((l) => l.gift)).toMatchObject([{ qty: q(100), cost: rs(10_000), estimated: true }]);
-    expect(lots.filter((l) => !l.gift)).toMatchObject([{ qty: q(50), approx: true }]);
+  it('a yes beside other units nobody can date is kept, and changes nothing', () => {
+    const files = [without('a'), file('b', 150, 35_000, { ltQty: q(50) })], txns = bought();
+    const r = run(txns, files, { answers: [answer({ date: FILE })] });
+    expect(r.gifts).toMatchObject({ open: [], used: [{ unproven: true }] });
+    expect(r.txns).toEqual(run(txns, files).txns);
   });
 
   it('units the giver\u2019s history can\u2019t date stay guessed', () => {

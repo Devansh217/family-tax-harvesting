@@ -26,14 +26,13 @@ export function Gifts({ memberId }: { memberId: string }) {
   const count = (g: { isin: string; qty: number }) => `${units(g.qty)} ${unitWord(g.isin, g.qty)} of ${share(g.isin)}`;
   // The button pressed goes away: focus moves to the box, which says what happened.
   const after = (msg: string) => { setSaid(msg); box.current?.focus(); };
-  const undated = (g: GiftInUse) => fam.members.find((m) => m.member.id === g.toId)?.holdings.find((h) => h.isin === g.isin)?.lots.some((l) => l.giftId === g.id && !l.certain);
   const answerLines = (a: (typeof answers)[number]): string[] => {
     const from = nameOf(a.fromId), to = nameOf(a.toId), g = fam.gifts.used.find((x) => x.answer === a);
     if (!a.gift) return [`You said ${mid(from)} didn't gift ${count(a)} to ${mid(to)}.`];
     if (!g) return [`You said ${mid(from)} gifted ${count(a)} to ${mid(to)}. The files here don't show it now, so the answer isn't used.`];
+    if (g.unproven) return [`${from} gifted ${count(a)} to ${mid(to)}. The files don't show for certain which of ${whose(from)} purchases these were, so no figure changes and the plan suggests nothing on ${whose(to)} units of this share. ${possessive(from)} full trade history and tax P&L can settle it.`];
     return [
-      `${from} gifted ${count(a)} to ${mid(to)}.${undated(g) ? '' : ` ${possessive(to)} cost and buy dates for them are ${whose(from)}.`}${g.brokerCost ? ` ${possessive(to)} broker shows ${inr(g.brokerCost)} as the cost.` : ''}`,
-      ...(undated(g) ? [`We can't tell when some of these were given or which purchases they came from, so the plan leaves out units we can't be sure of. ${possessive(from)} tax P&L would date the gift.`] : []),
+      `${from} gifted ${count(a)} to ${mid(to)}. ${possessive(to)} cost and buy dates for them are ${whose(from)}.${g.brokerCost ? ` ${possessive(to)} broker shows ${inr(g.brokerCost)} as the cost.` : ''}`,
       ...(g.clubbedTo ? [g.clubbedMaybe
         ? `If ${mid(to)} is ${whose(from)} son's wife, a gain on them counts as ${whose(nameOf(g.clubbedTo))} income. The app can't tell, so it suggests no move on them and counts a gain for both. A loss is left out: check it with your CA.`
         : `A gain on them counts as ${whose(nameOf(g.clubbedTo))} income, and the app counts it there. A loss is left out, so ask your CA about one. The plan suggests no move on them.`] : []),
