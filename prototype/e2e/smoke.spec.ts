@@ -580,6 +580,8 @@ for (const size of SIZES) {
           await route.fulfill({ json: funds ? { date: '2026-12-02', funds: {} } : { date: '2026-12-02', prices: {} } });
         });
         await page.goto('./#plan');
+        // Plan shows once this page's own price files are in: a reload that cuts them short is a page error in WebKit (#208).
+        await expect(h1(page, 'Plan')).toBeVisible();
         await page.reload();
         await expect(page.getByRole('status').filter({ hasText: 'Opening your family' })).toHaveCount(0);
         const waiting = page.getByRole('status').filter({ hasText: 'Getting the latest closing prices' });
@@ -608,6 +610,8 @@ for (const size of SIZES) {
           await route.fulfill({ json: { date: '2026-12-02', source: 'test', prices: {} } });
         });
         await page.goto('./#plan');
+        // Plan shows once this page's own price files are in: a reload that cuts them short is a page error in WebKit (#208).
+        await expect(h1(page, 'Plan')).toBeVisible();
         await page.reload();
         const line = page.getByText(/^Prices are from your statements; the latest close hasn.t loaded\.$/);
         // The wait ends at about 4 s: the Plan shows, marked as using old prices.
