@@ -346,6 +346,17 @@ describe('gifts: cases from the guardrail review (#31)', () => {
     expect(view(f, 'b').year.room.free).toBe(0);
   });
 
+  it.each([1_50_000, 2_00_000])('a yes changes no figure when the receiver sold the share and the broker\u2019s cost for the gift is unknown (long-term total %i)', (lt) => {
+    // B's own older units, missing from a late tradebook, were sold at a loss or at cost; B's other share made ₹2,00,000.
+    const summary = { broker: 'Zerodha', from: '2026-04-01', to: '2026-11-30', intraday: null, equityShortTerm: 0, equityLongTerm: rs(lt), mfShortTerm: null, mfLongTerm: null } as BrokerSummary;
+    const f = changesNothing({
+      members: [person('a', 'self'), person('b', 'sibling')],
+      txns: [trade('a', 'buy', '2021-04-06', 1000, 4_00_000), trade('b', 'sell', '2026-11-03', 1000, 2_60_000), trade('b', 'buy', '2023-05-02', 4000, 6_40_000, Y), trade('b', 'sell', '2026-10-05', 2000, 5_20_000, Y)],
+      positions: [file('a', F, 1, 100)], brokerSummaries: [{ memberId: 'b', account: 'Zerodha', summary }],
+    }, [yes(1000)]);
+    expect(view(f, 'b').year.room.free).toBe(0);
+  });
+
   it('random families: a proven yes gives the true lots and gains, any other yes changes no figure', () => {
     // mulberry32, seeded: the same families every run.
     let state = 31;

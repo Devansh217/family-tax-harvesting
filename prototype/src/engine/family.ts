@@ -666,10 +666,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     }
   }
   // A receiver's sales of a gifted share must add up to the total their broker booked. Where they don't, the units sold
-  // may not be the gifted ones, so the yes proves nothing: work the family out again without it. Each pass turns down one more.
-  const contradicted = gifts.used.filter((g) => !g.unproven && brokerAdjustments.some((a) => a.memberId === g.toId && a.label.startsWith('Shares') === isEq(g.isin)
+  // may not be the gifted ones, and with the broker's cost of the gift unknown no total can tell, so the yes proves nothing: work the family out again without it. Each pass turns down one more.
+  const contradicted = gifts.used.filter((g) => !g.unproven && (g.brokerCost == null || brokerAdjustments.some((a) => a.memberId === g.toId && a.label.startsWith('Shares') === isEq(g.isin)))
     && thisYear.some((b) => b.memberId === g.toId && normAccount(b.account) === normAccount(g.toAccount)
-      && ledger.realised.some((r) => r.memberId === g.toId && r.isin === g.isin && normAccount(r.account) === normAccount(g.toAccount) && over(b)(r)))));
+      && ledger.realised.some((r) => r.memberId === g.toId && r.isin === g.isin && normAccount(r.account) === normAccount(g.toAccount) && over(b)(r))));
   if (contradicted.length) return computeFamily(state, asOf, rules, [...turnedDown, ...contradicted.map((g) => g.answer)]);
   const adjRealised: Realised[] = brokerAdjustments.map((a) => ({
     memberId: a.memberId, isin: `ADJ:${a.label}`, account: a.account, buyDate: rules.start, sellDate: rules.start,
