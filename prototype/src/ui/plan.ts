@@ -143,7 +143,7 @@ export const importMemberOf = (route: string) => (route.startsWith('import-') ? 
 
 export interface PlanGap {
   memberId: string;
-  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown' | 'tradebook_again';
+  key: 'no_holdings' | 'shares_no_dates' | 'funds_no_dates' | 'funds_to_check' | 'holdings_no_date' | 'buyback_pnl' | 'pnl_again' | 'pnl_overlap' | 'old_data' | 'old_room' | 'income_needed' | 'sale_type_unknown' | 'tradebook_again' | 'gift_question';
   text: string;
   /** Where to fix it. */
   href: string;
@@ -186,7 +186,7 @@ export const sharesNoDatesGap = (memberId: string, name: string, shares: Paise):
  * buy dates get no moves; funds with an unknown tax type get none either.
  */
 export function planGaps(
-  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments' | 'tradebookAgain' | 'booked'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
+  fam: Pick<FamilyView, 'members'> & Partial<Pick<FamilyView, 'securities' | 'holdingsNotes' | 'rules' | 'oldAccounts' | 'oldRoom' | 'brokerAdjustments' | 'tradebookAgain' | 'booked' | 'gifts'>>, positions: HeldPositionLike[], brokerSummaries: SummaryLike[] = [],
   imports: ImportLike[] = [],
 ): PlanGap[] {
   const out: PlanGap[] = [];
@@ -214,10 +214,22 @@ export function planGaps(
       missing.set(p.isin, Math.max(missing.get(p.isin) ?? 0, p.qty));
     }
     const unexplained = (isin: string) => unexplainedValue(fam, id, isin, missing.get(isin) ?? 0);
+    // Units that may be a gift ask that first: a yes dates them, with no file to import (#31).
+    const mayBeGift = (fam.gifts?.open ?? []).filter((g) => g.toId === id);
+    const asked = new Set(mayBeGift.map((g) => g.isin));
     const undated = (fund: boolean) => v.holdings
-      .filter((h) => h.isin.startsWith('INF') === fund && h.uncertainLots > 0)
+      .filter((h) => !asked.has(h.isin) && h.isin.startsWith('INF') === fund && h.uncertainLots > 0)
       .reduce((a, h) => a + h.lots.filter((l) => !l.certain).reduce((b, l) => b + (l.value ?? 0), 0), 0)
-      + [...missing.keys()].filter((isin) => isin.startsWith('INF') === fund).reduce((a, isin) => a + unexplained(isin), 0);
+      + [...missing.keys()].filter((isin) => !asked.has(isin) && isin.startsWith('INF') === fund).reduce((a, isin) => a + unexplained(isin), 0);
+    if (mayBeGift.length) {
+      const g = mayBeGift[0]!, from = fam.members.find((m) => m.member.id === g.fromId)?.member.name ?? 'a relative';
+      out.push({
+        memberId: id, key: 'gift_question', href: `#member-${id}`, action: 'Answer',
+        text: mayBeGift.length === 1
+          ? `${name}: some units of ${fam.securities?.get(g.isin)?.name ?? g.isin} may be a gift from ${from.trim().toLowerCase() === 'you' ? 'you' : from}. If they were, their cost and buy dates are already known here.`
+          : `${name}: units of ${asked.size} ${asked.size === 1 ? 'holding' : 'holdings'} may be gifts from family. If they were, their cost and buy dates are already known here.`,
+      });
+    }
     const shares = undated(false);
     // Set when a gap already asks for the holdings file again, so the undated-file gap below doesn't repeat it.
     let askedAgain = false;
@@ -542,6 +554,7 @@ const LEFT_BY_GAP: Partial<Record<PlanGap['key'], (whose: string) => string>> = 
   income_needed: (w) => `Add ${w} income on the Family page.`,
   sale_type_unknown: (w) => `Import ${w} full trade history.`,
   tradebook_again: (w) => `Import ${w} trade history again.`,
+  gift_question: (w) => `Say if ${w} new units were a gift.`,
 };
 
 /**

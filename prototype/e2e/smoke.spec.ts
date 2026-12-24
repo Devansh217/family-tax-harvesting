@@ -356,6 +356,47 @@ for (const size of SIZES) {
         await expect(page.getByText(/Test Share A, sold 10 Jun 2026: Buy date entered by you/)).toBeVisible();
       });
 
+      test('a possible gift is asked about, a yes moves the cost and dates, and Change asks again (#31)', async ({ page }) => {
+        // Made-up: Asha's 100 units left her account and Ravi, her father, has 100 his trades don't explain.
+        const income = [{ kind: 'other', amount: 5_00_000_00, from: 'manual' }];
+        const buy = { id: 'g1', importId: 'i1', memberId: 'a', isin: 'INE000A01011', date: '2022-05-02', side: 'buy', qty: 1_000_000, amount: 10_000_00, source: 'Trade history · x', account: 'Zerodha' };
+        const held = (memberId: string, isin: string, qty: number, cost: number) =>
+          ({ memberId, isin, account: 'Zerodha', qty, ltQty: 0, cost, asOf: '2026-11-20', source: 'Zerodha holdings', importId: `h-${memberId}`, canTrim: true });
+        await restore(page, {
+          version: 1, isSample: false, ackGuidance: true, done: {},
+          members: [
+            { id: 'a', name: 'Asha', relation: 'self', age: 40, dob: '1986-04-10', regime: 'new', income },
+            { id: 'r', name: 'Ravi', relation: 'parent', age: 68, dob: '1958-02-01', regime: 'new', income, consent: true },
+          ],
+          securities: [
+            { isin: 'INE000A01011', name: 'Test Share A', taxType: 'equity', listed: true, price: 260_00 },
+            { isin: 'INE000B01019', name: 'Test Share B', taxType: 'equity', listed: true, price: 100_00 },
+          ],
+          txns: [buy], positions: [held('a', 'INE000B01019', 10_000, 100_00), held('r', 'INE000A01011', 1_000_000, 25_000_00)],
+        });
+        await open(page, 'plan');
+        const all = page.getByRole('button', { name: 'Show all' });
+        if (await all.count()) await all.click();
+        await expect(page.getByRole('heading', { name: 'Possible gift in the family' })).toBeVisible();
+        await page.getByRole('link', { name: 'Answer', exact: true }).click();
+        await expect(page.getByText('Did Asha gift 100 shares of Test Share A to Ravi?')).toBeVisible();
+        await expectNoSideScroll(page);
+        const holding = page.getByRole('row').filter({ has: page.getByLabel('Price of Test Share A') });
+        await expect(holding.getByText('₹16,000')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Yes, a gift' }).click();
+        await expect(page.getByText("Asha gifted 100 shares of Test Share A to Ravi. Ravi's cost and buy dates for them are Asha's. Ravi's broker shows ₹25,000 as the cost.")).toBeVisible();
+        // ₹26,000 now less Asha's ₹10,000.
+        await expect(holding.getByText('₹16,000')).toBeVisible();
+        await expectNoSideScroll(page);
+        await page.screenshot({ path: test.info().outputPath('gift-answered.png'), fullPage: true });
+        await page.getByRole('button', { name: 'Change the answer about Test Share A' }).click();
+        await expect(page.getByText('Did Asha gift 100 shares of Test Share A to Ravi?')).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath('gift-question.png'), fullPage: true });
+        await page.getByRole('button', { name: 'No, sold and bought' }).click();
+        await expect(page.getByText("You said Asha didn't gift 100 shares of Test Share A to Ravi.")).toBeVisible();
+        await expect(holding.getByText('₹16,000')).toHaveCount(0);
+      });
+
       test('an old account\'s moves are marked and listed as a gap', async ({ page }) => {
         // Synthetic family: Olga's only account has data to 31 Mar 2026, so its harvest rests on old data.
         await open(page, 'family');

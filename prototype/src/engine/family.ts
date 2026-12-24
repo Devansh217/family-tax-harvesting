@@ -140,6 +140,8 @@ export interface HoldingLot {
   answered?: true;
   /** A relative's gift whose gain is this member's income, not the holder's: no move is made on it (#31). */
   clubbedTo?: string;
+  /** The gift in use (`GiftInUse.id`) the units came by. */
+  giftId?: string;
 }
 
 export interface Holding {
@@ -461,7 +463,7 @@ export function previewSale(lots: Lot[], qty: Qty, sec: Security, saleDate: ISOD
  */
 function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRules, room: Paise, skip: Qty) {
   // `used` is the room the gain takes: an approx lot's gain counts (1 + margin) times, a loss on one (1 − margin) times.
-  let qty = 0, gain = 0, used = 0, approx = false, answered = false, toSkip = skip;
+  let qty = 0, gain = 0, used = 0, approx = false, answered = false, giftFrom: string | undefined, toSkip = skip;
   const weight = (lot: Lot, g: Paise) => (lot.approx ? (g > 0 ? 1 + APPROX_MARGIN : 1 - APPROX_MARGIN) : 1);
   const unit = unitStep(sec);
   for (const lot of lots) {
@@ -481,7 +483,7 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
       gain += whole;
       used += whole * w;
       approx ||= !!lot.approx;
-      answered ||= !!lot.answered;
+      answered ||= !!lot.answered; giftFrom ??= lot.gift?.fromId;
       continue;
     }
     const perUnit = (whole * w) / avail;
@@ -493,11 +495,11 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
       gain += g;
       used += g * w;
       approx ||= !!lot.approx;
-      answered ||= !!lot.answered;
+      answered ||= !!lot.answered; giftFrom ??= lot.gift?.fromId;
     }
     break;
   }
-  return { qty, gain, used: Math.round(used), approx, answered };
+  return { qty, gain, used: Math.round(used), approx, answered, giftFrom };
 }
 
 /**
@@ -577,7 +579,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const rupees = (p: Paise) => `₹${Math.round(p / 100).toLocaleString('en-IN')}`;
   const LT = ltRate(rules), ST = stRate(rules);
   const approxOf = (r: { approx: boolean; answered?: boolean }) => ({ ...(r.approx ? { approx: true as const } : {}), ...(r.answered ? { answered: true as const } : {}) });
-  const approxWhy = (r: { approx: boolean; answered?: boolean }) => [
+  const approxWhy = (r: { approx: boolean; answered?: boolean; giftFrom?: string }) => [
+    ...(r.giftFrom ? [`Uses ${nameOf(r.giftFrom)}'s cost and buy dates for units you said were a gift`] : []),
     ...(r.approx ? [`Some units were bought before your trade history, so their cost is the broker's average cost: this leaves ${Math.round(APPROX_MARGIN * 100)}% of the room spare in case the real gain is higher. After selling, check the gain in your broker's tax P&L; import the full tradebook or a CAS for exact figures`] : []),
     ...(r.answered ? ['Counted as long-term from your answer about when these units were bought. If any were bought later, their gain is taxed as short-term: import last year\'s tradebook to be sure'] : []),
   ];
@@ -671,6 +674,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           longTermOn: longTermFrom(l.date, shownLongTermMonths(lotTaxType(sec, l.date, rules), sec.listed, rules) ?? rules.longTermMonths),
           certain: isDated(l, sec, rules),
           ...(l.gift?.clubbedTo ? { clubbedTo: l.gift.clubbedTo } : {}),
+          ...(l.gift ? { giftId: l.gift.id } : {}),
           ...(l.approx ? { approx: true } : {}),
           ...(l.answered ? { answered: true as const } : {}),
           ...(locked ? { lockedUntil: locked } : {}),

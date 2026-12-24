@@ -7,6 +7,7 @@ import { useApp } from '../app-context';
 import { FundsToCheck, NewlyKnownFunds, TaxTypeChip } from './FundsToCheck';
 import { dateLabel, guessedByImport, importCounts, inr, possessive, RELATIONS, units } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
+import { Gifts } from './Gifts';
 import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
 import { effectiveTxns } from '../../engine/openingLots';
@@ -166,6 +167,7 @@ export function MemberScreen({ id }: { id: string }) {
 
       <NewlyKnownFunds memberId={id} />
       <FundsToCheck memberId={id} />
+      <Gifts memberId={id} />
 
       <div className="grid-2">
         <section className="stack" aria-labelledby="room-h">

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reconcile } from '../reconcile';
 import type { BrokerSummary } from '../parsers';
+import { planGaps } from '../ui/plan';
 import { computeFamily, type FamilyState } from './family';
 import { FY_2026_27 as R } from './rules';
 import { QTY_SCALE, type GiftAnswer, type Member, type PnlExit, type Security, type Txn } from './types';
@@ -38,7 +39,7 @@ describe('a gift within the family, in the family view (#31)', () => {
     expect(movesOf(before, 'b')).toEqual([]);
     expect(after.gifts).toMatchObject({ open: [], used: [{ fromId: 'a', toId: 'b', brokerCost: rs(25_000) }] });
     expect(view(after, 'b').holdings.find((h) => h.isin === X)).toMatchObject({ qty: q(100), cost: rs(10_000), ltGain: rs(16_000), uncertainLots: 0 });
-    expect(after.moves.find((m) => m.kind === 'harvest_gain' && m.memberId === 'b')).toMatchObject({ gain: rs(16_000) });
+    expect(after.moves.find((m) => m.kind === 'harvest_gain' && m.memberId === 'b')).toMatchObject({ gain: rs(16_000), reasons: expect.arrayContaining([expect.stringContaining("A's cost and buy dates")]) });
   });
 
   it('the giver\u2019s booked figures stay as the broker shows them', () => {
@@ -61,6 +62,13 @@ describe('a gift within the family, in the family view (#31)', () => {
     const f = run(family({ members: [person('a', 'self'), person('b', 'spouse')], giftAnswers: [yes] }));
     expect(movesOf(f, 'b')).toEqual([]);
     expect(view(f, 'b').holdings.find((h) => h.isin === X)).toMatchObject({ cost: rs(10_000), uncertainLots: 0, lots: [{ clubbedTo: 'a' }] });
+  });
+
+  it('the plan asks about the gift instead of asking for a file, until it is answered', () => {
+    const keys = (s: FamilyState) => { const f = run(s); return planGaps(f, f.positions).filter((g) => g.memberId === 'b').map((g) => g.key); };
+    expect(keys(family())).toEqual(['gift_question']);
+    expect(keys(family({ giftAnswers: [yes] }))).toEqual([]);
+    expect(keys(family({ giftAnswers: [{ ...yes, gift: false }] }))).toEqual(['shares_no_dates']);
   });
 
   it('a no changes no figure', () => {
