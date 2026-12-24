@@ -157,6 +157,8 @@ export interface GiftMark {
   clubbedMaybe?: true;
   /** Clubbed only on sales before this day, the receiver's 18th birthday. */
   clubbedBefore?: { to: string; until: ISODate };
+  /** No file gives the gift's day: `on` is the latest it can be, so the term the broker gives a sale isn't known. */
+  undated?: true;
   /** The cost the receiver's broker shows for all `qty` units, where known. */
   broker?: { cost: Paise; qty: Qty };
 }

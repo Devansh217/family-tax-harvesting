@@ -1,9 +1,9 @@
 import { addDays, addMonths, isLongTerm } from './dates';
-import { matchGifts, type GiftInput, type GiftInUse, type GiftQuestion } from './gifts';
+import { giftsUndone, matchGifts, type GiftInput, type GiftInUse, type GiftQuestion } from './gifts';
 import { isShareIsin } from './isin';
 import { normAccount, prorate } from './ledger';
 import { rulesFor } from './rules';
-import { QTY_SCALE, type ISODate, type Paise, type Qty, type TermAnswer, type Txn } from './types';
+import { QTY_SCALE, type GiftAnswer, type ISODate, type Paise, type Qty, type TermAnswer, type Txn } from './types';
 
 /**
  * Units a holdings file says a member holds in one account. `ltQty` is the long-term part and `cost` the total at the
@@ -222,10 +222,19 @@ export function effectiveTxnsWithNotes(
   if (!gifts) return { ...plain, gifts: { open: [], used: [] } };
   // Matched without the "bought all of these before" answers: they would claim the gifted units too.
   const undated = answers.some((a) => a.held) ? replay(txns, positions, asOf, securities, answers.filter((a) => !a.held)) : plain;
-  const { open, used, rows, tagged } = matchGifts(txns, undated.txns, positions, asOf, gifts);
-  const out = rows.length ? replay(txns.map((t) => (tagged.has(t.id) ? { ...t, giftOut: tagged.get(t.id)! } : t)), positions, asOf, securities, answers, rows) : plain;
+  const undone = new Set<GiftAnswer>();
+  const apply = () => {
+    const m = matchGifts(txns, undated.txns, positions, asOf, gifts, undone);
+    return { ...m, out: m.rows.length ? replay(txns.map((t) => (m.tagged.has(t.id) ? { ...t, giftOut: m.tagged.get(t.id)! } : t)), positions, asOf, securities, answers, m.rows) : plain };
+  };
+  let { open, used, out } = apply();
+  // A gift that changes what the files explain isn't proven after all. Each pass turns down at least one yes, so it ends.
+  for (let bad = giftsUndone(used, undated.txns, out.txns); bad.length; bad = giftsUndone(used, undated.txns, out.txns)) {
+    for (const a of bad) undone.add(a);
+    ({ open, used, out } = apply());
+  }
   // The gift question, or a yes the files can't prove, stands in for "bought all of these before …?" about the same units.
-  const asked = (u: UndatedShare) => [...open, ...used.filter((g) => g.unproven)].some((g) => g.toId === u.memberId && g.isin === u.isin && normAccount(g.toAccount) === normAccount(u.account));
+  const asked = (u: UndatedShare) => [...open, ...used.filter((g) => g.unproven)].some((g) => g.toId === u.memberId && g.isin === u.isin && (('unproven' in g && g.unproven) || normAccount(g.toAccount) === normAccount(u.account)));
   return { ...out, undatedShares: out.undatedShares.filter((u) => u.answered || !asked(u)), gifts: { open, used } };
 }
 

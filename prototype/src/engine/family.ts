@@ -538,9 +538,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const { txns: effective, gifts, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers,
     { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] });
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
-  // A yes the files can't prove (#31) changes no figure: it only keeps every move off those units.
+  // A yes the files can't prove (#31) changes no figure: it only keeps every move off the receiver's units of that share.
   for (const g of gifts.used) {
-    if (g.unproven) for (const { lots, account } of queues(ledger, g.toId, g.isin)) if (normAccount(account) === normAccount(g.toAccount)) for (const l of lots) l.giftUnsure = true;
+    if (g.unproven) for (const { lots } of queues(ledger, g.toId, g.isin)) for (const l of lots) l.giftUnsure = true;
   }
   const tradebookFrom: Record<string, ISODate> = {};
   for (const t of state.txns) {
@@ -608,45 +608,59 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const thisYear = (state.brokerSummaries ?? []).filter((b) => (b.summary.from ?? rules.start) <= rules.end && (b.summary.to ?? rules.end) >= rules.start);
   for (const g of pnlGroups(thisYear)) {
     // Gifted units at the broker's own cost and date, or the true gain on them would be corrected away (#31).
-    const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)))
-      .map((r) => asBrokerSees(r, secs.get(r.isin), rules));
-    const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
-    // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
-    // ETFs, and the engine can't tell those apart (#202). Where the history with every listed sale already matches
-    // Zerodha's total, nothing is missing: no correction, as before. Otherwise a listed sale that isn't equity counts
-    // against it only when it is a loss, so the correction is never below the true one whichever row Zerodha used.
-    const zerodha = g.group.some((b) => b.summary.broker === 'Zerodha');
-    const outOfZerodhaEquity = (r: Realised) => zerodha && r.taxType !== 'equity' && r.gain >= 0;
-    catsOf(g.summary).forEach(([label, , term, eq], i) => {
-      const inCatAll = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
-      const inCat = (r: Realised) => inCatAll(r) && !(eq && outOfZerodhaEquity(r));
-      const sumOf = (rows: Realised[]) => rows.reduce((x, r) => x + r.gain, 0);
-      /** The broker total less the history's sales: zero when the history with every listed sale matches it. */
-      const gap = (broker: Paise, rows: Realised[]) => (Math.abs(broker - sumOf(rows.filter(inCatAll))) <= tolerance(broker) ? 0 : broker - sumOf(rows.filter(inCat)));
-      const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
-      if (!withTotal.length) return;
-      const perPnl = withTotal.reduce((a, b) => {
-        const broker = catsOf(b.summary)[i]![1]!;
-        const diff = gap(broker, mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
-        return a + (Math.abs(diff) > tolerance(broker) ? diff : 0);
-      }, 0);
-      const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
-      const asOne = gap(broker, mine.filter((r) => withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))));
-      const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
-      if (gain === 0) return;
-      // What the broker books on gifted units of unknown cost can't be told from a wrong history: a correction may then
-      // add a gain, never take one away (#31).
-      if (gain < 0 && mine.some((r) => r.gift && !r.gift.broker && isEq(r.isin) === eq)) return;
-      // Whether a missing sale is known to be equity (rules below). A loss stays equity: it
-      // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
-      // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
-      // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
-      // equity: a buyback beside a tradebook reaches the engine only as a correction, and no import would clear it.
-      const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
-      const notEquity = sold.some((r) => r.taxType !== 'equity');
-      const unknown = gain > 0 && (eq ? notEquity : !sold.length || notEquity);
-      brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
-    });
+    const sales = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
+    const correct = (undatedAs: Term): BrokerAdjustment[] => {
+      const found: BrokerAdjustment[] = [];
+      const mine = sales.map((r) => asBrokerSees(r, secs.get(r.isin), rules, undatedAs));
+      const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
+      // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
+      // ETFs, and the engine can't tell those apart (#202). Where the history with every listed sale already matches
+      // Zerodha's total, nothing is missing: no correction, as before. Otherwise a listed sale that isn't equity counts
+      // against it only when it is a loss, so the correction is never below the true one whichever row Zerodha used.
+      const zerodha = g.group.some((b) => b.summary.broker === 'Zerodha');
+      const outOfZerodhaEquity = (r: Realised) => zerodha && r.taxType !== 'equity' && r.gain >= 0;
+      catsOf(g.summary).forEach(([label, , term, eq], i) => {
+        const inCatAll = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
+        const inCat = (r: Realised) => inCatAll(r) && !(eq && outOfZerodhaEquity(r));
+        const sumOf = (rows: Realised[]) => rows.reduce((x, r) => x + r.gain, 0);
+        /** The broker total less the history's sales: zero when the history with every listed sale matches it. */
+        const gap = (broker: Paise, rows: Realised[]) => (Math.abs(broker - sumOf(rows.filter(inCatAll))) <= tolerance(broker) ? 0 : broker - sumOf(rows.filter(inCat)));
+        const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
+        if (!withTotal.length) return;
+        const perPnl = withTotal.reduce((a, b) => {
+          const broker = catsOf(b.summary)[i]![1]!;
+          const diff = gap(broker, mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
+          return a + (Math.abs(diff) > tolerance(broker) ? diff : 0);
+        }, 0);
+        const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
+        const asOne = gap(broker, mine.filter((r) => withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))));
+        const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
+        if (gain === 0) return;
+        // What the broker books on gifted units of unknown cost can't be told from a wrong history: a correction may then
+        // add a gain, never take one away (#31).
+        if (gain < 0 && mine.some((r) => r.gift && !r.gift.broker && isEq(r.isin) === eq)) return;
+        // Whether a missing sale is known to be equity (rules below). A loss stays equity: it
+        // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
+        // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
+        // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
+        // equity: a buyback beside a tradebook reaches the engine only as a correction, and no import would clear it.
+        const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
+        const notEquity = sold.some((r) => r.taxType !== 'equity');
+        const unknown = gain > 0 && (eq ? notEquity : !sold.length || notEquity);
+        found.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
+      });
+      return found;
+    };
+    const st = correct('st');
+    if (!st.length || !sales.some((r) => r.gift?.undated)) { brokerAdjustments.push(...st); continue; }
+    // A gift with no known day: the term that leaves nothing to correct is the broker's. With neither, each line takes the
+    // higher gain of the two, none counting as nil, so a correction never frees room on a guess.
+    const lt = correct('lt');
+    if (lt.length) for (const [label] of catsOf(g.summary)) {
+      const [x, y] = [st, lt].map((l) => l.find((a) => a.label === label));
+      const top = (x?.gain ?? 0) >= (y?.gain ?? 0) ? x : y;
+      if (top) brokerAdjustments.push(top);
+    }
   }
   const adjRealised: Realised[] = brokerAdjustments.map((a) => ({
     memberId: a.memberId, isin: `ADJ:${a.label}`, account: a.account, buyDate: rules.start, sellDate: rules.start,
@@ -696,7 +710,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         value: priced ? sum((x) => x.value ?? 0) : null,
         ltGain: sum((x) => (x.term === 'lt' ? x.gain ?? 0 : 0)),
         stGain: sum((x) => (x.term === 'st' ? x.gain ?? 0 : 0)),
-        lots: hl, accounts: qs.map((q) => q.account), uncertainLots: hl.filter((x) => !x.certain).length,
+        lots: hl, accounts: qs.map((q) => q.account), uncertainLots: qs.reduce((a, q) => a + q.lots.filter((l) => !isDated({ ...l, giftUnsure: undefined }, sec, rules)).length, 0),
       });
     }
     holdings.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
@@ -805,6 +819,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (made.has(id) || h.taxType !== 'equity' || noEquityMoves(h.isin) || !h.listed || h.price == null || needSoon(giver.member.id, h.isin) || isElssFund(sec) || isClosedScheme(sec)) return;
     if ((rec.roomAfterPlan < MIN_GAIN && !isDated) || !canGift(giver.member, rec.member, state.members, asOf)) return;
     if (held.has(giver.member.id) || held.has(rec.member.id)) return;
+    // The receiver's sale would take their own units first, and those are unsure (#31).
+    if (queues(ledger, rec.member.id, h.isin).some((x) => x.lots.some((l) => l.giftUnsure))) return;
     const key = lotKey(giver.member.id, h.isin, q.account);
     const r = harvestableQty(q.lots, sec, asOf, rules, rec.roomAfterPlan, usedQty.get(key) ?? 0);
     if (isDated ? r.qty === 0 : r.gain < MIN_GAIN) return;

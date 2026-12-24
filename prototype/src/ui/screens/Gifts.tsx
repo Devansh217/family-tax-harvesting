@@ -51,7 +51,7 @@ export function Gifts({ memberId }: { memberId: string }) {
           const { toAccount: _a, booked: _b, ...key } = g;
           const answer = (gift: boolean) => {
             update((s) => setGiftAnswer(s, { ...key, gift }));
-            after(gift ? `Saved. ${possessive(to)} cost and buy dates for ${share(g.isin)} are now ${whose(from)}.` : 'Saved. Nothing changes in the figures.');
+            after(gift ? 'Saved. What it changes is shown below.' : 'Saved. Nothing changes in the figures.');
           };
           return (
             <div className="li" key={`${g.fromId}|${g.fromAccount}|${g.toId}|${g.isin}|${g.date}|${g.qty}`} style={{ flexWrap: 'wrap', gap: 8 }}>

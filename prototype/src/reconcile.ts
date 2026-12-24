@@ -2,7 +2,7 @@ import { inRange } from './engine/dates';
 import { normAccount } from './engine/openingLots';
 import { asBrokerSees } from './engine/ledger';
 import type { FamilyView } from './engine/family';
-import type { Paise } from './engine/types';
+import type { Paise, Term } from './engine/types';
 import type { BrokerSummary } from './parsers';
 
 export interface ReconLine {
@@ -21,10 +21,16 @@ const close = (a: Paise, b: Paise) => Math.abs(a - b) <= Math.max(100, Math.abs(
  * Only lines the broker reports are compared.
  */
 export function reconcile(fam: FamilyView, rec: { memberId: string; account: string; summary: BrokerSummary }): ReconLine[] {
+  // A gift with no known day: the app can't tell which term the broker gave its sale, so the one that matches is shown.
+  const [st, lt] = [linesAs(fam, rec, 'st'), linesAs(fam, rec, 'lt')];
+  return lt.every((l) => l.ok) ? lt : st;
+}
+
+function linesAs(fam: FamilyView, rec: { memberId: string; account: string; summary: BrokerSummary }, undatedAs: Term): ReconLine[] {
   const { summary: s } = rec;
   const from = s.from ?? fam.rules.start, to = s.to ?? fam.rules.end;
   const mine = fam.ledger.realised.filter((r) => r.memberId === rec.memberId && normAccount(r.account) === normAccount(rec.account) && inRange(r.sellDate, from, to))
-    .map((r) => asBrokerSees(r, fam.securities.get(r.isin), fam.rules));
+    .map((r) => asBrokerSees(r, fam.securities.get(r.isin), fam.rules, undatedAs));
   // Brokers report shares (listed) and mutual funds separately.
   const isShare = (isin: string) => fam.securities.get(isin)?.listed ?? true;
   const total = (pred: (r: (typeof mine)[number]) => boolean) => mine.filter(pred).reduce((a, r) => a + r.gain, 0);

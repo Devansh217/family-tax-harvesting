@@ -2,7 +2,7 @@ import { isElssFund } from './categories';
 import { isLongTerm } from './dates';
 import { FY_2026_27, type TaxRules } from './rules';
 import { longTermMonthsFor, lotTaxType } from './tax';
-import { QTY_SCALE, type IntradayTrade, type Ledger, type ISODate, type Lot, type Paise, type Qty, type Realised, type Security, type TermAnswer, type Txn } from './types';
+import { QTY_SCALE, type IntradayTrade, type Ledger, type ISODate, type Lot, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn } from './types';
 
 export const lotKey = (memberId: string, isin: string, account = '') => `${memberId}|${isin}|${account}`;
 
@@ -78,12 +78,13 @@ export function taxedRows(r: Realised): Realised[] {
 
 /**
  * A sale as the holder's broker books it: units a relative gave count from the day and cost they arrived at (#31). With
- * no known cost the broker's gain is taken as nil, so a correction never takes the true gain away.
+ * no known cost the broker's gain is taken as nil, so a correction never takes the true gain away. A gift with no known
+ * day takes `undatedAs`, the term to try: the caller compares both with the broker's totals.
  */
-export function asBrokerSees(r: Realised, sec: Security | undefined, rules: TaxRules): Realised {
+export function asBrokerSees(r: Realised, sec: Security | undefined, rules: TaxRules, undatedAs: Term = 'st'): Realised {
   if (!r.gift) return r;
   const cost = r.gift.broker ? prorate(r.gift.broker.cost, r.qty, r.gift.broker.qty) : r.proceeds;
-  return { ...r, cost, gain: r.proceeds - cost, buyDate: r.gift.on, ...lotTerms(sec, r.gift.on, r.sellDate, rules) };
+  return { ...r, cost, gain: r.proceeds - cost, buyDate: r.gift.on, ...lotTerms(sec, r.gift.on, r.sellDate, rules), ...(r.gift.undated ? { term: undatedAs } : {}) };
 }
 
 /** Account labels are free text: one account matches whatever the spaces and case. */

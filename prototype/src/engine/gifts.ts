@@ -122,12 +122,13 @@ const COST_TOLERANCE = 0.01;
  * - The giver's trades explain all their units: nothing filled in, and nothing else left that the trades don't show
  *   (a dated exit is fine if it came later, or is itself a proven gift).
  * - The lots first in, first out gives are the ones the Tax P&L lists for that day, where it does.
- * - Proven gifts are all the receiver has beyond their own trades.
+ * - Proven gifts are all the receiver has beyond their own trades, in every account, and no units left them.
+ * - Two gifts into one account came on different known days: their order is their place in the queue.
  * - With no known day, no trade on either side came before the last day it can be, buys by the giver aside.
  */
-function provenGifts(settled: Settled[], outs: Out[], raw: Txn[], replayed: Txn[]): Set<Settled> {
+function provenGifts(settled: Settled[], outs: Out[], ins: In[], raw: Txn[], replayed: Txn[], undone: Set<GiftAnswer>): Set<Settled> {
   const giver = (o: Out) => holding({ ...o, memberId: o.fromId });
-  const proven = new Set(settled);
+  const proven = new Set(settled.filter((x) => !undone.has(x.a)));
   const holds = ({ a, o, r, date }: Settled): boolean => {
     const own = replayed.filter((t) => !t.left && holding(t) === giver(o));
     if (o.qty !== a.qty || own.some((t) => t.id.includes('|opening'))) return false;
@@ -137,7 +138,10 @@ function provenGifts(settled: Settled[], outs: Out[], raw: Txn[], replayed: Txn[
       if (x.kind === 'left' || (x.date <= date && (x.kind === 'exit' || o.kind === 'left'))) return false;
     }
     if (o.kind === 'left' && (r.bought.some((d) => d <= date) || own.some((t) => t.side === 'sell' && t.date <= date))) return false;
+    if (ins.some((x) => x !== r && x.toId === r.toId && x.isin === r.isin)) return false;
+    if (outs.some((x) => x.kind !== 'sale' && giver(x) === holding({ ...r, memberId: r.toId }))) return false;
     const into = settled.filter((x) => x.r === r);
+    if (into.length > 1 && (into.some((x) => x.o.kind === 'left') || new Set(into.map((x) => x.date)).size < into.length)) return false;
     if (into.some((x) => !proven.has(x)) || sum(into.map((x) => x.a)) !== Math.max(r.guessed + r.longTerm, r.short('9999-12-31'))) return false;
     // The giver's lots, replayed with every proven gift taken out.
     const out = (x: Settled): Txn[] => (x.o.kind === 'sale' ? [] : [{ id: 'out', memberId: o.fromId, account: o.account, isin: o.isin, date: x.date, side: 'sell', qty: x.a.qty, amount: 0, left: true, source: '', ...(x.o === o ? { giftOut: 'g' } : {}) }]);
@@ -166,16 +170,30 @@ function provenGifts(settled: Settled[], outs: Out[], raw: Txn[], replayed: Txn[
 }
 
 /**
+ * The proven gifts that don't hold in the history they were added to: a file fills in or trims units once the gift is
+ * out, on either side, so the queues aren't the ones the proof used. They must be matched again as unproven.
+ */
+export function giftsUndone(used: GiftInUse[], before: Txn[], after: Txn[]): GiftAnswer[] {
+  const proven = used.filter((g) => !g.unproven);
+  const trades = (txns: Txn[], k: string) => txns.filter((t) => holding(t) === k && !t.giftIn && !(t.left && t.giftOut) && !(txns === before && (t.left || t.id.includes('|opening'))))
+    .map((t) => `${t.id}|${t.date}|${t.side}|${t.qty}|${t.amount}`).sort().join('\n');
+  const short = new Set(proven.length ? buildLedger(after, []).warnings.map(holding) : []);
+  return proven.filter((g) => [{ ...g, memberId: g.fromId, account: g.fromAccount }, { ...g, memberId: g.toId, account: g.toAccount }]
+    .some((x) => short.has(holding(x)) || trades(before, holding(x)) !== trades(after, holding(x)))).map((g) => g.answer);
+}
+
+/**
  * Pairs units that left one member with units another can't explain (#31). `open` are the questions to ask, `used` the
  * yes answers the files support, `rows` the gift rows the proven ones add to the replay, and `tagged` the giver's own sale rows
- * (by id) whose lots are handed over while the sale stays booked. A yes or no the files no longer support does nothing.
+ * (by id) whose lots are handed over while the sale stays booked. `undone` are yes answers `giftsUndone` turned down. A yes or no the files no longer support does nothing.
  */
-export function matchGifts(raw: Txn[], replayed: Txn[], positions: HeldPosition[], asOf: ISODate, input: GiftInput): {
+export function matchGifts(raw: Txn[], replayed: Txn[], positions: HeldPosition[], asOf: ISODate, input: GiftInput, undone: Set<GiftAnswer> = new Set()): {
   open: GiftQuestion[]; used: GiftInUse[]; rows: Txn[]; tagged: Map<string, string>;
 } {
   const { members } = input;
   const byId = new Map(members.map((m) => [m.id, m]));
-  const outs = unitsOut(raw, replayed, input.exits).filter((o) => byId.has(o.fromId) && byId.get(o.fromId)!.type !== 'huf');
+  const allOuts = unitsOut(raw, replayed, input.exits);
+  const outs = allOuts.filter((o) => byId.has(o.fromId) && byId.get(o.fromId)!.type !== 'huf');
   const ins = outs.length ? unitsIn(replayed, positions, asOf, new Set(outs.map((o) => o.isin))) : [];
   const canAsk = (o: Out, toId: string) => {
     const from = byId.get(o.fromId)!, to = byId.get(toId);
@@ -223,7 +241,7 @@ export function matchGifts(raw: Txn[], replayed: Txn[], positions: HeldPosition[
     if (!outs.some((o) => o.kind === 'left' && sameUnits(a, o) && settle(a, o))) outs.some((o) => o.kind !== 'left' && o.date < a.date && sameUnits(a, o) && settle(a, o));
   }
 
-  const proven = provenGifts(settled, outs, raw, replayed);
+  const proven = provenGifts(settled, allOuts, ins, raw, replayed, undone);
   const used: GiftInUse[] = [];
   const rows: Txn[] = [];
   const tagged = new Map<string, string>();
@@ -241,14 +259,14 @@ export function matchGifts(raw: Txn[], replayed: Txn[], positions: HeldPosition[
     // The file's average for the gifted units; the exit's value where the file mixes in others. An average that mixes in
     // the receiver's own units isn't what the broker holds the gifted ones at: not known.
     const share = r.file?.cost != null && r.file.qty <= a.qty ? Math.floor((r.file.cost * a.qty) / r.file.qty) : undefined;
-    const brokerCost = o.amount != null && share != null ? Math.min(o.amount, share) : o.amount ?? share;
+    const brokerCost = share ?? o.amount;
     used.push({ ...question, ...clubbed, ...(brokerCost != null ? { brokerCost } : {}) });
     const base = { isin: o.isin, date, qty: a.qty, source: `Gift from ${from.name}` };
     if (o.kind === 'sale') for (const row of o.rows) tagged.set(row, id);
     else rows.push({ ...base, id: `${id}|out`, memberId: o.fromId, account: o.account, side: 'sell', amount: 0, left: true, giftOut: id });
     rows.push({
       ...base, id: `${id}|in`, memberId: a.toId, account: r.account, side: 'buy', amount: brokerCost ?? 0,
-      giftIn: { id, fromId: o.fromId, on: date, ...clubbed, ...(asMinor ? { clubbedBefore: { to: asMinor.taxedInId, until: adult } } : {}), ...(brokerCost != null ? { broker: { cost: brokerCost, qty: a.qty } } : {}) },
+      giftIn: { id, fromId: o.fromId, on: date, ...clubbed, ...(asMinor ? { clubbedBefore: { to: asMinor.taxedInId, until: adult } } : {}), ...(o.kind === 'left' ? { undated: true as const } : {}), ...(brokerCost != null ? { broker: { cost: brokerCost, qty: a.qty } } : {}) },
     });
   }
 

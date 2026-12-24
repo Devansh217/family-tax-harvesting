@@ -376,8 +376,11 @@ for (const size of SIZES) {
         });
         await open(page, 'plan');
         const all = page.getByRole('button', { name: 'Show all' });
+        const card = page.getByRole('heading', { name: 'Possible gift in the family' });
+        // The card may sit behind "Show all": wait for either before looking.
+        await expect(all.or(card).first()).toBeVisible();
         if (await all.count()) await all.click();
-        await expect(page.getByRole('heading', { name: 'Possible gift in the family' })).toBeVisible();
+        await expect(card).toBeVisible();
         await page.getByRole('link', { name: 'Answer', exact: true }).click();
         await expect(page.getByText('Did Asha gift 100 shares of Test Share A to Ravi?')).toBeVisible();
         await expectNoSideScroll(page);
