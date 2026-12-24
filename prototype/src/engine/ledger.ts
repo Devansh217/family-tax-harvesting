@@ -65,14 +65,15 @@ export function saleTerms(
 }
 
 /**
- * A sale under the member taxed on it: a clubbed gift's gain or loss is the giver's (s.99, #31). Where it is clubbed only
- * for a son's wife and the app can't tell, a gain counts for both and a loss for neither, so no one's room is overstated.
+ * A sale under the member taxed on it: a clubbed gift's gain is the giver's (s.99, #31), or counts for both where it is
+ * clubbed only for a son's wife and the app can't tell, or the sale may have taken the holder's own units (`unsureCost`). A clubbed loss counts for no one: the giver's Tax P&L still
+ * books the gift itself, so the same fall in value would count twice.
  */
 export function taxedRows(r: Realised): Realised[] {
-  const to = r.gift?.clubbedTo;
+  const g = r.gift, to = g?.clubbedTo ?? (g?.clubbedBefore && r.sellDate < g.clubbedBefore.until ? g.clubbedBefore.to : undefined);
   if (!to) return [r];
-  if (r.gift!.clubbedMaybe) return r.gain > 0 ? [r, { ...r, memberId: to }] : [];
-  return [{ ...r, memberId: to }];
+  if (r.gain <= 0) return [];
+  return [...(g!.clubbedMaybe || g!.unsureCost != null ? [r] : []), { ...r, memberId: to }];
 }
 
 /**
@@ -133,11 +134,15 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
     lots.set(key, queue);
 
     if (t.giftIn) {
+      if (t.giftIn.unsureCost != null) {
+        queue.unshift({ memberId: t.memberId, isin: t.isin, account, date: t.date, qty: t.qty, cost: t.giftIn.unsureCost, source: t.source, estimated: true, gift: t.giftIn });
+        continue;
+      }
       // The giver's lots, with their dates and cost. Units the giver's history doesn't hold come in guessed.
       const slices = handed.get(t.giftIn.id) ?? [];
       const missing = t.qty - slices.reduce((a, l) => a + l.qty, 0);
       const base = { memberId: t.memberId, isin: t.isin, account, source: t.source, gift: t.giftIn };
-      queue.push(...slices.map((l) => ({ ...base, ...l, ...(t.giftIn!.lotsUnsure ? { estimated: true } : {}) })));
+      queue.push(...slices.map((l) => ({ ...base, ...l })));
       if (missing > 0) queue.push({ ...base, date: t.date, qty: missing, cost: prorate(t.amount, missing, t.qty), estimated: true });
       continue;
     }
@@ -202,6 +207,12 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
         message: `Sold ${(remaining / QTY_SCALE).toLocaleString('en-IN')} more units than the history shows were bought${account ? ` in ${account}` : ''}. Import older statements for exact gains.`,
       });
     }
+  }
+  // Once a sale has taken units of a gift with no sure place in the queue, which units are left can't be told either: those
+  // held by the last day it can have been made are guessed.
+  for (const r of realised) {
+    if (r.gift?.unsureCost == null) continue;
+    for (const l of lots.get(lotKey(r.memberId, r.isin, r.account)) ?? []) if (l.date <= r.gift.on) l.estimated = true;
   }
   // An intraday row carries its account's queue label, like the lots and sales (#224).
   return { lots, realised, intraday: intraday.map((x) => ({ ...x, account: labels.get(`${x.memberId}|${normAccount(x.account)}`) ?? x.account })), warnings };

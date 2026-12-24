@@ -426,7 +426,8 @@ function fillIn(
   // First in, first out: this year's sales took the opening units first.
   const soldFromOpening = Math.min(sold, opening);
   const heldOpening = opening - soldFromOpening;
-  const first = history.reduce<ISODate | null>((a, t) => (a == null || t.date < a ? t.date : a), null);
+  // A gift with no known day stands in for the fill-in, so it doesn't move it.
+  const first = history.filter((t) => t.giftIn?.unsureCost == null).reduce<ISODate | null>((a, t) => (a == null || t.date < a ? t.date : a), null);
   const before = first ? addDays(first, -1) : addDays(ref, -1);
   const account = all.length ? [...all].sort((a, b) => a.date.localeCompare(b.date))[0]!.account ?? '' : p.account ?? '';
   const id = (kind: string) => `${p.memberId}|${p.isin}|${account}|${kind}`;
@@ -443,7 +444,10 @@ function fillIn(
     undated.answered = a.buyDate!;
     return answeredDate(undated, a.buyDate!);
   };
-  const answered = (kind: string, date: ISODate, qty: Qty, amount: Paise): Txn => ({ ...base, id: id(kind), date, qty, amount, approx: true, answered: true });
+  const answered = (kind: string, date: ISODate, qty: Qty, amount: Paise): Txn => ({ ...base, id: id(kind), date, qty, amount, approx: true, answered: true, ...besideGift(date) });
+
+  // Units bought some day before `d` have no sure place in the queue beside a gift made before `d` (#31): guessed, no moves.
+  const besideGift = (d: ISODate) => (history.some((t) => t.giftIn && t.giftIn.on < d) ? { estimated: true } : {});
 
   if (p.cost == null) return { lots: [guessed('opening-est', opening, price != null ? Math.round((price * opening) / QTY_SCALE) : 0)] };
 
@@ -483,7 +487,7 @@ function fillIn(
       const ltDate = [addMonths(ref, -13), before].sort()[0]!;
       const ltAmount = prorate(total, ltQty, units);
       const soldAmount = prorate(total, sale, units);
-      if (ltHeld > 0) lots.unshift({ ...base, id: id('opening-lt'), date: ltDate, qty: ltHeld, amount: ltAmount - soldAmount, approx: true });
+      if (ltHeld > 0) lots.unshift({ ...base, id: id('opening-lt'), date: ltDate, qty: ltHeld, amount: ltAmount - soldAmount, approx: true, ...besideGift(addMonths(ref, -12)) });
       // Units sold before the file: it proves what is long-term now, not at that sale, so their term is unknown
       // (`estimated`). First in the queue, so the sales take them and never the held long-term units: dated with the
       // long-term part (the day before the history, or earlier when that is under 13 months before the file).

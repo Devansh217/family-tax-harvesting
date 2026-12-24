@@ -112,7 +112,8 @@ describe('a yes hands the lots over (#31)', () => {
     const r = run(bought(), [without('a'), file('b', 150, 35_000, { ltQty: q(50) })], { answers: [answer({ date: FILE })] });
     const lots = r.lots('b');
     expect(lots.reduce((s, l) => s + l.qty, 0)).toBe(q(150));
-    expect(lots.filter((l) => l.gift)).toMatchObject([{ date: '2022-05-02', qty: q(100), cost: rs(10_000) }]);
+    // No file says when the gift came, so it can't be placed among B's other undated units: guessed, at A's cost.
+    expect(lots.filter((l) => l.gift)).toMatchObject([{ qty: q(100), cost: rs(10_000), estimated: true }]);
     expect(lots.filter((l) => !l.gift)).toMatchObject([{ qty: q(50), approx: true }]);
   });
 

@@ -32,11 +32,11 @@ export function Gifts({ memberId }: { memberId: string }) {
     if (!a.gift) return [`You said ${mid(from)} didn't gift ${count(a)} to ${mid(to)}.`];
     if (!g) return [`You said ${mid(from)} gifted ${count(a)} to ${mid(to)}. The files here don't show it now, so the answer isn't used.`];
     return [
-      `${from} gifted ${count(a)} to ${mid(to)}. ${possessive(to)} cost and buy dates for them are ${whose(from)}.${g.brokerCost ? ` ${possessive(to)} broker shows ${inr(g.brokerCost)} as the cost.` : ''}`,
-      ...(undated(g) ? [`We can't tell which of ${whose(from)} purchases some of these came from, so the plan leaves those out. ${possessive(from)} tax P&L would date the gift.`] : []),
+      `${from} gifted ${count(a)} to ${mid(to)}.${undated(g) ? '' : ` ${possessive(to)} cost and buy dates for them are ${whose(from)}.`}${g.brokerCost ? ` ${possessive(to)} broker shows ${inr(g.brokerCost)} as the cost.` : ''}`,
+      ...(undated(g) ? [`We can't tell when some of these were given or which purchases they came from, so the plan leaves out units we can't be sure of. ${possessive(from)} tax P&L would date the gift.`] : []),
       ...(g.clubbedTo ? [g.clubbedMaybe
-        ? `If ${mid(to)} is ${whose(from)} son's wife, a gain on them counts as ${whose(nameOf(g.clubbedTo))} income. The app can't tell, so it suggests no move on them, counts a gain for both and leaves out a loss: check it with your CA.`
-        : `A gain or loss on them counts as ${whose(nameOf(g.clubbedTo))} income, and the app counts it there. The plan suggests no move on them.`] : []),
+        ? `If ${mid(to)} is ${whose(from)} son's wife, a gain on them counts as ${whose(nameOf(g.clubbedTo))} income. The app can't tell, so it suggests no move on them and counts a gain for both. A loss is left out: check it with your CA.`
+        : `A gain on them counts as ${whose(nameOf(g.clubbedTo))} income, and the app counts it there. A loss is left out, so ask your CA about one. The plan suggests no move on them.`] : []),
       g.booked
         ? `${possessive(from)} tax P&L lists this as a sale, and ${whose(from)} booked figures still count it.`
         : `If ${whose(from)} tax P&L lists this as a sale, ${whose(from)} booked figures still count it.`,

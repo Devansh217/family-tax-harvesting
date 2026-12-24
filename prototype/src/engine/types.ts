@@ -151,12 +151,14 @@ export interface Txn {
 /** Marks units that came as a gift within the family (#31). */
 export interface GiftMark {
   id: string; fromId: string; on: ISODate;
-  /** Whose income a gain or loss on them is, when the gift is clubbed back (`taxedRows`): no move is made on them. */
+  /** Whose income a gain on them is, when the gift is clubbed back (`taxedRows`): no move is made on them. */
   clubbedTo?: string;
   /** Clubbed only if the receiver is a son's wife, which the family's details don't say. */
   clubbedMaybe?: true;
-  /** Which of the giver's lots these were can't be told: they come in guessed. */
-  lotsUnsure?: true;
+  /** Clubbed only on sales before this day, the receiver's 18th birthday. */
+  clubbedBefore?: { to: string; until: ISODate };
+  /** Which of the giver's lots these were, or their place in the queue, can't be told: one guessed lot at the least they can have cost, first in the queue. */
+  unsureCost?: Paise;
   /** The cost the receiver's broker shows for all `qty` units, where known. */
   broker?: { cost: Paise; qty: Qty };
 }
