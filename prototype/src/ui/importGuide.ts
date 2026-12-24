@@ -74,7 +74,7 @@ export function usableShare(fam: Pick<FamilyView, 'members' | 'positions' | 'sec
     for (const l of h.lots) {
       if (l.value == null) continue;
       total += l.value;
-      if (l.certain && h.taxType !== 'check') usable += l.value;
+      if (l.certain && !l.clubbedTo && h.taxType !== 'check') usable += l.value;
     }
   }
   const missing = new Map<string, number>();

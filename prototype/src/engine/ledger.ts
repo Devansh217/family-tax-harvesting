@@ -64,6 +64,16 @@ export function saleTerms(
   return lot.estimated || lot.answered ? unknownTerms(sec, lot.date, sellDate, gain, rules, answer) : lotTerms(sec, lot.date, sellDate, rules);
 }
 
+/**
+ * A sale as the holder's broker books it: units a relative gave count from the day and cost they arrived at (#31). With
+ * no known cost the broker's gain is taken as nil, so a correction never takes the true gain away.
+ */
+export function asBrokerSees(r: Realised, sec: Security | undefined, rules: TaxRules): Realised {
+  if (!r.gift) return r;
+  const cost = r.gift.broker ? prorate(r.gift.broker.cost, r.qty, r.gift.broker.qty) : r.proceeds;
+  return { ...r, cost, gain: r.proceeds - cost, buyDate: r.gift.on, ...lotTerms(sec, r.gift.on, r.sellDate, rules) };
+}
+
 /** Account labels are free text: one account matches whatever the spaces and case. */
 export const normAccount = (a?: string): string => (a ?? '').trim().toLowerCase();
 

@@ -1,8 +1,9 @@
 import { equityPickDisputed, isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence, type TradeSpan } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
-import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
-import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, tradebookSalesMissing, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
+import { asBrokerSees, buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
+import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTaxPnlSource, isTradebook, tradebookSalesMissing, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
+import type { GiftInUse, GiftQuestion } from './gifts';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
 import { giftTransferCost, incomeTooVagueForRoom, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
@@ -14,7 +15,7 @@ import { buybackDate, holidaysIn } from './season';
 import { compactRows, extraRoomOf, extraTaxOf, lotTaxType, normalIncomeOf, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
-  QTY_SCALE, type ISODate, type Ledger, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
+  QTY_SCALE, type GiftAnswer, type ISODate, type Ledger, type PnlExit, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
 } from './types';
 
 export interface PlannedSale { id: string; memberId: string; isin: string; qty: Qty }
@@ -41,6 +42,9 @@ export interface FamilyState {
   recommendations?: RecommendationRecord[];
   /** The family's answers for sales whose buy date is unknown (see `Realised.termUnknown`). */
   termAnswers?: TermAnswer[];
+  /** The family's answers to "Did A gift these to B?" and the Tax P&L exits no tradebook sale explains (#31). */
+  giftAnswers?: GiftAnswer[];
+  pnlExits?: PnlExit[];
   /** SIP amounts the family confirmed per member and fund (sips.ts); `monthly: 0` means stopped. */
   confirmedSips?: ConfirmedSip[];
 }
@@ -134,6 +138,8 @@ export interface HoldingLot {
   approx?: boolean;
   /** Long-term only because the family answered when it was bought (#180). */
   answered?: true;
+  /** A relative's gift whose gain is this member's income, not the holder's: no move is made on it (#31). */
+  clubbedTo?: string;
 }
 
 export interface Holding {
@@ -277,6 +283,8 @@ export interface FamilyView {
   brokerAdjustments: BrokerAdjustment[];
   /** What the holdings files changed: units that left, files older than the trades, units changed without a trade. */
   holdingsNotes: HoldingsNotes;
+  /** Units that may have been a gift between members, to ask about, and the yes answers in use (#31). */
+  gifts: { open: GiftQuestion[]; used: GiftInUse[] };
   /** Each account with newest data 30+ days old in which a member holds something. */
   oldAccounts: Array<{ memberId: string; account: string; newest: ISODate }>;
   /** Each member whose room a move uses while that room rests on old data (`roomMayBeSmaller`), in move order. */
@@ -341,7 +349,12 @@ function shownTerm(sec: Security, buyDate: ISODate, asOf: ISODate, rules: TaxRul
   return months != null && isLongTerm(buyDate, asOf, months) ? 'lt' : 'st';
 }
 
-export function isCertain(lot: Pick<Lot, 'date' | 'estimated'>, sec: Security, rules: TaxRules) {
+/** Whether a move may use the lot: date and cost known, and a gain on it is the holder's own income (not clubbed back, #31). */
+function isCertain(lot: Pick<Lot, 'date' | 'estimated' | 'gift'>, sec: Security, rules: TaxRules) {
+  return !lot.gift?.clubbedTo && isDated(lot, sec, rules);
+}
+
+function isDated(lot: Pick<Lot, 'date' | 'estimated'>, sec: Security, rules: TaxRules) {
   if (lot.estimated) return false;
   return !(sec.taxType === 'equity' && lot.date <= rules.grandfatherDate && !sec.fmv2018);
 }
@@ -520,7 +533,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const other = (x?: { year?: string }) => !!x && (x.year ?? 'FY 2026-27') !== rules.label;
   state = { ...state, members: state.members.map((m) => (other(m.carriedLoss) || other(m.business)
     ? { ...m, carriedLoss: other(m.carriedLoss) ? undefined : m.carriedLoss, business: other(m.business) ? undefined : m.business } : m)) };
-  const { txns: effective, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers);
+  const { txns: effective, gifts, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers,
+    { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] });
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
   const tradebookFrom: Record<string, ISODate> = {};
   for (const t of state.txns) {
@@ -584,7 +598,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   // earned this year. (The import guide's Tax P&L step uses the same overlap.)
   const thisYear = (state.brokerSummaries ?? []).filter((b) => (b.summary.from ?? rules.start) <= rules.end && (b.summary.to ?? rules.end) >= rules.start);
   for (const g of pnlGroups(thisYear)) {
-    const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
+    // Gifted units at the broker's own cost and date, or the true gain on them would be corrected away (#31).
+    const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)))
+      .map((r) => asBrokerSees(r, secs.get(r.isin), rules));
     const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
     // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
     // ETFs, and the engine can't tell those apart (#202). Where the history with every listed sale already matches
@@ -653,7 +669,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           // Term per lot and type: slab-taxed funds never turn long-term (longTermOn then shows the equity date, unused).
           term: shownTerm(sec, l.date, asOf, rules),
           longTermOn: longTermFrom(l.date, shownLongTermMonths(lotTaxType(sec, l.date, rules), sec.listed, rules) ?? rules.longTermMonths),
-          certain: isCertain(l, sec, rules),
+          certain: isDated(l, sec, rules),
+          ...(l.gift?.clubbedTo ? { clubbedTo: l.gift.clubbedTo } : {}),
           ...(l.approx ? { approx: true } : {}),
           ...(l.answered ? { answered: true as const } : {}),
           ...(locked ? { lockedUntil: locked } : {}),
@@ -1198,7 +1215,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const first = lots.findIndex((l) => l.estimated);
         const guessed = first < 0 ? [] : lots.slice(first);
         const qty = guessed.reduce((a, l) => a + l.qty, 0);
-        if (qty === 0) continue;
+        // Tax on a clubbed gift is the giver's, so this member's figures would be wrong (#31).
+        if (qty === 0 || guessed.some((l) => l.gift?.clubbedTo)) continue;
         const value = valueOf(sec, qty);
         const fee = feeSaved(sec, value);
         if (fee < MIN_NET_SAVING) continue;
@@ -1227,8 +1245,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const sum = (f: (v: MemberView) => number) => views.reduce((a, v) => a + f(v), 0);
   const later = moves.filter(isLaterBenefit);
   const now = moves.filter((m) => !isLaterBenefit(m));
+  // A Tax P&L sale that is or may be a gift is not a tradebook sale gone missing.
+  const isGift = (t: Txn) => isTaxPnlSource(t.source) && [...gifts.open, ...gifts.used]
+    .some((g) => g.booked && g.fromId === t.memberId && g.isin === t.isin && g.date === t.date && normAccount(g.fromAccount) === normAccount(t.account));
   return {
-    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, undatedSwitches, heldMembers: [...held], positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, tradebookAgain: tradebookSalesMissing(state.txns), booked, plannedRealised, securities: secs,
+    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, gifts, oldAccounts, oldRoom, undatedSwitches, heldMembers: [...held], positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, tradebookAgain: tradebookSalesMissing(state.txns.filter((t) => !isGift(t))), booked, plannedRealised, securities: secs,
     totals: {
       freeRoom: sum((v) => v.plan.room.free),
       bonusFree: sum((v) => v.plan.bonus.free),

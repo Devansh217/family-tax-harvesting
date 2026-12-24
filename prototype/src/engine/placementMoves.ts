@@ -212,7 +212,7 @@ function build(state: FamilyState, fam: FamilyView) {
         const switchedNow = season.switchedOf(v.member.id, h.isin, account);
         // Known lots only: never an estimated lot or an ELSS lot still locked (GUARDRAILS §1). A transfer takes units
         // first in, first out, as a sale does, so only the lots in front of the first unknown one can move.
-        const ok = (l: HoldingLot) => l.certain && !(l.lockedUntil && l.lockedUntil > asOf);
+        const ok = (l: HoldingLot) => l.certain && !l.clubbedTo && !(l.lockedUntil && l.lockedUntil > asOf);
         const stop = lots.findIndex((l) => !ok(l));
         const front = stop < 0 ? lots : lots.slice(0, stop);
         const movable = canMove && !seasonOpen.has(`${v.member.id}|${h.isin}|${account}`);
