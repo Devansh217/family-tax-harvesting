@@ -142,6 +142,19 @@ export interface Txn {
    * account with tradebooks, where other Tax P&L exits are dropped (openingLots.ts).
    */
   buyback?: true;
+  /** On a sell: the lots it takes go to the gift with this id (#31). With `left` nothing is booked; else the sale stays booked. */
+  giftOut?: string;
+  /** On a buy: units a relative gave (#31). The ledger gives them the giver's lots; `amount` is only what the broker shows. */
+  giftIn?: GiftMark;
+}
+
+/** Marks units that came as a gift within the family (#31). */
+export interface GiftMark {
+  id: string; fromId: string; on: ISODate;
+  /** Whose income a gain on them is, when the gift is clubbed back: no move is made on them. */
+  clubbedTo?: string;
+  /** The cost the receiver's broker shows for all `qty` units, where known. */
+  broker?: { cost: Paise; qty: Qty };
 }
 
 export interface Lot {
@@ -153,6 +166,7 @@ export interface Lot {
   approx?: boolean;
   /** See Txn.answered. */
   answered?: true;
+  gift?: GiftMark;
   date: ISODate;
   qty: Qty;
   cost: Paise;
@@ -178,6 +192,8 @@ export interface Realised {
    * gain long-term, a loss short-term; ELSS always long-term; non-equity keeps its own type. A `TermAnswer` clears it.
    */
   termUnknown?: true;
+  /** Sold from units a relative gave: `buyDate` and `cost` are the giver's, not what the broker shows. */
+  gift?: GiftMark;
 }
 
 /**

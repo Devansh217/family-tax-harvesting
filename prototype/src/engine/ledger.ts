@@ -77,22 +77,29 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
   const answerFor = (t: Txn, account: string) =>
     answers.find((a) => !a.held && a.memberId === t.memberId && a.isin === t.isin && a.sellDate === t.date && normAccount(a.account) === normAccount(account) && (a.term || a.buyDate));
   const { delivery, intraday } = splitIntraday(txns);
-  // Units that left the account go last on their date: the holdings file shows the end of that day.
-  const rank = (t: Txn) => (t.left ? 2 : t.side === 'sell' ? 0 : 1);
+  // Units that left the account go last on their date: the holdings file shows the end of that day. A gift leaves the
+  // giver first and reaches the receiver after that day's sales, so the giver's lots are ready to hand over.
+  const rank = (t: Txn) => (t.giftIn ? 2 : t.giftOut && t.left ? 0 : t.left ? 4 : t.side === 'sell' ? 1 : 3);
   const ordered = [...delivery].sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
   const lots = new Map<string, Lot[]>();
   const realised: Realised[] = [];
   const warnings: Ledger['warnings'] = [];
+  // Lots each gift took from the giver, waiting for the receiver.
+  const handed = new Map<string, Array<Pick<Lot, 'date' | 'qty' | 'cost' | 'estimated' | 'approx' | 'answered'>>>();
+  const handOver = (id: string | undefined, lot: Lot, qty: Qty, cost: Paise) => {
+    if (id) handed.set(id, [...(handed.get(id) ?? []), { date: lot.date, qty, cost, estimated: lot.estimated, ...(lot.approx ? { approx: true } : {}), ...(lot.answered ? { answered: true as const } : {}) }]);
+  };
 
   // One queue per real account: labels typed differently ("Angel One", "angel one") share one label, so a guessed lot
   // ahead in one blocks the units behind it in the other (#84). The label is the first in import order, not by date:
   // older trades imported later under another spelling don't rename the queue, so move ids and picked days stay.
   // One spelling keeps its label as it was.
-  // Units that left are made from the holdings file, not imported, so they never choose the label. Trades squared off
+  // Units that left or came as a gift are worked out, not imported, so they never choose the label. Trades squared off
   // as intraday never reach the queue, so they choose it only for an account with no other trade (#233).
   const queued = new Set(delivery.map((x) => x.id));
   const labels = new Map<string, string>();
-  for (const t of [...txns.filter((x) => !x.left && queued.has(x.id)), ...txns.filter((x) => !x.left && !queued.has(x.id)), ...txns.filter((x) => x.left)]) {
+  const made = (x: Txn) => !!(x.left || x.giftIn);
+  for (const t of [...txns.filter((x) => !made(x) && queued.has(x.id)), ...txns.filter((x) => !made(x) && !queued.has(x.id)), ...txns.filter(made)]) {
     const k = `${t.memberId}|${normAccount(t.account)}`;
     if (!labels.has(k)) labels.set(k, t.account ?? '');
   }
@@ -103,6 +110,16 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
     const key = lotKey(t.memberId, t.isin, account);
     const queue = lots.get(key) ?? [];
     lots.set(key, queue);
+
+    if (t.giftIn) {
+      // The giver's lots, with their dates and cost. Units the giver's history doesn't hold come in guessed.
+      const slices = handed.get(t.giftIn.id) ?? [];
+      const missing = t.qty - slices.reduce((a, l) => a + l.qty, 0);
+      const base = { memberId: t.memberId, isin: t.isin, account, source: t.source, gift: t.giftIn };
+      queue.push(...slices.map((l) => ({ ...base, ...l })));
+      if (missing > 0) queue.push({ ...base, date: t.date, qty: missing, cost: prorate(t.amount, missing, t.qty), estimated: true });
+      continue;
+    }
 
     if (t.side === 'buy') {
       queue.push({ memberId: t.memberId, isin: t.isin, account, date: t.date, qty: t.qty, cost: t.amount, source: t.source, estimated: t.estimated, ...(t.approx ? { approx: true } : {}), ...(t.answered ? { answered: true as const } : {}) });
@@ -115,7 +132,9 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
       while (remaining > 0 && queue.length > 0) {
         const lot = queue[0]!;
         const take = Math.min(lot.qty, remaining);
-        lot.cost -= take === lot.qty ? lot.cost : prorate(lot.cost, take, lot.qty);
+        const cost = take === lot.qty ? lot.cost : prorate(lot.cost, take, lot.qty);
+        handOver(t.giftOut, lot, take, cost);
+        lot.cost -= cost;
         lot.qty -= take;
         remaining -= take;
         if (lot.qty === 0) queue.shift();
@@ -143,7 +162,9 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
         cost,
         gain: proceeds - cost,
         ...saleTerms(sec, lot, t.date, proceeds - cost, rules, lot.estimated || lot.answered ? answerFor(t, account) : undefined),
+        ...(lot.gift ? { gift: lot.gift } : {}),
       });
+      handOver(t.giftOut, lot, take, actualCost);
       lot.qty -= take;
       lot.cost -= actualCost;
       remaining -= take;
@@ -169,14 +190,14 @@ export function buildLedger(txns: Txn[], securities: Security[], rules: TaxRules
  * Buys and sells of the same security on the same day in the same account square off: that matched quantity is
  * intraday (speculative business income at slab rates), not a capital gain. Only the unmatched rest goes to lots.
  * This also catches a same-day sell-and-buy-back, which is why harvest moves say to buy back the next trading day.
- * Units that left the account are not a sale and go straight to delivery.
+ * Units that left the account, or came as a gift, are not trades and go straight to delivery.
  */
 export function splitIntraday(txns: Txn[]): { delivery: Txn[]; intraday: IntradayTrade[] } {
   const groups = new Map<string, Txn[]>();
   const delivery: Txn[] = [];
   const intraday: IntradayTrade[] = [];
   for (const t of txns) {
-    if (t.left) { delivery.push(t); continue; }
+    if (t.left || t.giftIn) { delivery.push(t); continue; }
     // One real account whatever the label's case or spaces, as the ledger's queues (#224).
     const k = `${t.memberId}|${normAccount(t.account)}|${t.isin}|${t.date}`;
     const g = groups.get(k) ?? [];

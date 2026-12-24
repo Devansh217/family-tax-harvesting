@@ -1,4 +1,5 @@
 import { addDays, addMonths, isLongTerm } from './dates';
+import { matchGifts, type GiftInput, type GiftInUse, type GiftQuestion } from './gifts';
 import { isShareIsin } from './isin';
 import { normAccount, prorate } from './ledger';
 import { rulesFor } from './rules';
@@ -164,8 +165,8 @@ export const heldAnswerFits = (u: Pick<UndatedShare, 'before' | 'ref' | 'fileSay
   !(u.fileSaysShort && isLongTerm(answeredDate(u, buyDate), u.ref, rulesFor(u.ref).longTermMonths));
 
 /** The transactions the ledger should replay. See `effectiveTxnsWithNotes`. */
-export function effectiveTxns(txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = []): Txn[] {
-  return effectiveTxnsWithNotes(txns, positions, asOf, securities, answers).txns;
+export function effectiveTxns(txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [], gifts?: GiftInput): Txn[] {
+  return effectiveTxnsWithNotes(txns, positions, asOf, securities, answers, gifts).txns;
 }
 
 /** The latest price of a security, for guessed lots from a holdings row with no cost. */
@@ -210,17 +211,33 @@ export function tradebookSalesMissing(txns: Txn[]): Array<{ memberId: string; ac
  * 3. Units the history holds on the deciding file's date beyond what the file lists left the account: a `left` sell
  *    removes them, oldest first, with no gain. Only when the file may trim and is not older than the account's last
  *    trade (Tax P&L exits aside); a file older than that is returned in `staleFiles` instead.
+ * 4. With `gifts`, units that left one member and appeared with another are matched (gifts.ts). A yes the files support
+ *    adds the gift to the history and 1–3 run again, so the receiver's fill-in shrinks by the gifted units.
  */
 export function effectiveTxnsWithNotes(
-  txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [],
-): {
+  txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[] = [], answers: TermAnswer[] = [], gifts?: GiftInput,
+): Replay & { gifts: { open: GiftQuestion[]; used: GiftInUse[] } } {
+  const plain = replay(txns, positions, asOf, securities, answers);
+  if (!gifts) return { ...plain, gifts: { open: [], used: [] } };
+  const { open, used, rows, tagged } = matchGifts(txns, plain.txns, positions, asOf, gifts);
+  const out = used.length ? replay(txns.map((t) => (tagged.has(t.id) ? { ...t, giftOut: tagged.get(t.id)! } : t)), positions, asOf, securities, answers, rows) : plain;
+  // The gift question stands in for "bought all of these before …?" about the same units.
+  const asked = (u: UndatedShare) => open.some((g) => g.toId === u.memberId && g.isin === u.isin && normAccount(g.toAccount) === normAccount(u.account));
+  return { ...out, undatedShares: out.undatedShares.filter((u) => u.answered || !asked(u)), gifts: { open, used } };
+}
+
+interface Replay {
   txns: Txn[]; trimmed: TrimNote[]; staleFiles: Array<{ memberId: string; account: string; asOf: ISODate }>; corporateActions: CorporateActionNote[];
   undatedShares: UndatedShare[];
-} {
+}
+
+/** Steps 1–3 of `effectiveTxnsWithNotes`, with the gift rows in the history. */
+function replay(txns: Txn[], positions: HeldPosition[], asOf: ISODate, securities: PricedSecurity[], answers: TermAnswer[], giftRows: Txn[] = []): Replay {
   const tradebookAccounts = new Set(txns.filter(isTradebook).map((t) => `${t.memberId}|${normAccount(t.account)}`));
   // A buyback tender never shows in a tradebook: its sale stays and takes the tradebook's lots first in first out
   // (its buy leg would count the units twice).
   let out = txns.filter((t) => !(isTaxPnl(t) && tradebookAccounts.has(`${t.memberId}|${normAccount(t.account)}`) && !(t.buyback && t.side === 'sell')));
+  if (giftRows.length) out = [...out, ...giftRows];
 
   const files = decidingFiles(positions);
   const isHoldingsFile = (p: HeldPosition) => isHoldingsFileRow(p.source, p.isin);
@@ -263,12 +280,12 @@ function deliveryParts(history: Txn[]): Array<{ side: Txn['side']; qty: Qty; amo
   for (const t of history) byDate.set(t.date, [...(byDate.get(t.date) ?? []), t]);
   const out: Array<{ side: Txn['side']; qty: Qty; amount: Paise; date: ISODate; txn: Txn }> = [];
   for (const day of byDate.values()) {
-    const trades = day.filter((t) => !t.left);
+    const trades = day.filter((t) => !t.left && !t.giftIn);
     const buys = trades.filter((t) => t.side === 'buy'), sells = trades.filter((t) => t.side === 'sell');
     const bq = buys.reduce((a, t) => a + t.qty, 0), sq = sells.reduce((a, t) => a + t.qty, 0);
     const matched = buys.some((t) => t.estimated) ? 0 : Math.min(bq, sq);
     for (const t of day) {
-      if (t.left || matched === 0) { out.push({ side: t.side, qty: t.qty, amount: t.amount, date: t.date, txn: t }); continue; }
+      if (t.left || t.giftIn || matched === 0) { out.push({ side: t.side, qty: t.qty, amount: t.amount, date: t.date, txn: t }); continue; }
       const total = t.side === 'buy' ? bq : sq;
       const qty = Math.round((t.qty * (total - matched)) / total);
       if (qty > 0) out.push({ side: t.side, qty, amount: prorate(t.amount, qty, t.qty), date: t.date, txn: t });
@@ -476,8 +493,8 @@ function fillIn(
   return { lots: guessAll ? lots.map(({ approx: _a, ...l }) => ({ ...l, estimated: true })) : lots, scaled, corporateAction, undated };
 }
 
-/** A trade the family made: not a saved guess, not a Tax P&L exit. These date the account's last trade. */
-const isRealTrade = (t: Txn) => !isTaxPnl(t) && !t.id.includes('|opening') && !t.left;
+/** A trade the family made: not a saved guess, not a Tax P&L exit, not a gift. These date the account's last trade. */
+const isRealTrade = (t: Txn) => !isTaxPnl(t) && !t.id.includes('|opening') && !t.left && !t.giftIn;
 
 /** Units from buys dated this many calendar days before a holdings file's date, or later up to it, are never trimmed (T+1). */
 export const UNSETTLED_DAYS = 3;
