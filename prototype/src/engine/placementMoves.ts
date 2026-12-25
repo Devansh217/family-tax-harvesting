@@ -199,6 +199,8 @@ function build(state: FamilyState, fam: FamilyView) {
       .map((m) => `${'fromId' in m ? m.fromId : m.memberId}|${m.isin}|${m.account}`),
     ...fam.plannedRealised.map((r) => `${r.memberId}|${r.isin}|${r.account ?? ''}`),
   ]);
+  // Shares a family member holds units of that a gift answer leaves unsure (#31): no more of them move within the family.
+  const giftUnsure = new Set([...fam.ledger.lots.values()].flat().filter((l) => l.giftUnsure).map((l) => l.isin));
   for (const v of live) {
     for (const h of v.holdings) {
       const sec = fam.securities.get(h.isin);
@@ -206,13 +208,13 @@ function build(state: FamilyState, fam: FamilyView) {
       if (!sec || !taxClass || h.price == null) continue;
       const rc = returnClassOf(sec);
       const annualReturn = nominalReturn(rc ?? FALLBACK[taxClass], rules);
-      const canMove = rc != null && v.member.type !== 'huf' && !needSoon(v.member.id, h.isin);
+      const canMove = rc != null && v.member.type !== 'huf' && !needSoon(v.member.id, h.isin) && !giftUnsure.has(h.isin);
       for (const account of [...new Set(h.lots.map((l) => l.account))].sort()) {
         const lots = season.lotsOf(v.member.id, h.isin, account);
         const switchedNow = season.switchedOf(v.member.id, h.isin, account);
         // Known lots only: never an estimated lot or an ELSS lot still locked (GUARDRAILS §1). A transfer takes units
         // first in, first out, as a sale does, so only the lots in front of the first unknown one can move.
-        const ok = (l: HoldingLot) => l.certain && !(l.lockedUntil && l.lockedUntil > asOf);
+        const ok = (l: HoldingLot) => l.certain && !l.clubbedTo && !(l.lockedUntil && l.lockedUntil > asOf);
         const stop = lots.findIndex((l) => !ok(l));
         const front = stop < 0 ? lots : lots.slice(0, stop);
         const movable = canMove && !seasonOpen.has(`${v.member.id}|${h.isin}|${account}`);
@@ -357,10 +359,11 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
       const qty: Qty = Math.floor((total * p.share) / step) * step;
       if (qty <= 0) continue;
       // The transfer takes the oldest lots first; the move is approx if any of them is.
-      let left = qty, approx = false;
+      let left = qty, approx = false, giftId: string | undefined;
       for (const l of x.lots) {
         if (left <= 0) break;
         approx ||= !!l.approx;
+        giftId ??= l.giftId;
         left -= Math.min(left, l.qty);
       }
       const demat = x.sec.listed || !x.sec.isin.startsWith('INF');
@@ -369,6 +372,7 @@ export function computePlacement(state: FamilyState, fam: FamilyView): Placement
         ...(approx ? { approx: true as const } : {}),
         reasons: [
           ...(approx ? ['Some units were bought before your trade history, so their cost is the broker\'s average cost and this saving is an estimate. Import the full tradebook or a CAS for exact figures'] : []),
+          ...(giftId ? [`Uses ${nameOf(fam.gifts.used.find((x) => x.id === giftId)!.fromId)}'s cost and buy dates for units you said were a gift`] : []),
           ...common,
           demat
             ? `Paperwork: a signed gift letter, and an off-market transfer of the units from ${g}'s demat account to ${r}'s`

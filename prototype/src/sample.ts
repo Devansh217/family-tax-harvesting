@@ -59,7 +59,7 @@ export function sampleState(today: string = todayISO()): AppState {
     t('s', 'INF0SAMPLE02', '2020-02-01', 'buy', 1000, 400),
   ];
   return {
-    version: 1, isSample: true, members, securities, txns, positions: [], done: {}, plannedSales: [], needSoon: {}, history: [], brokerSummaries: [], taxTypeOverrides: {}, recommendations: [], datedMoves: [], termAnswers: [], confirmedSips: [],
+    version: 1, isSample: true, members, securities, txns, positions: [], done: {}, plannedSales: [], needSoon: {}, history: [], brokerSummaries: [], taxTypeOverrides: {}, recommendations: [], datedMoves: [], termAnswers: [], giftAnswers: [], pnlExits: [], confirmedSips: [],
     imports: [{ id: 'sample', memberId: 'a', fileName: 'Sample family', format: 'Sample data', at: `${on('2026-11-14')}T00:00:00Z`, txns: txns.length, prices: securities.length, warnings: [] }],
   };
 }

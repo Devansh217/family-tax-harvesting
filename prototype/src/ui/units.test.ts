@@ -50,4 +50,12 @@ describe('units long-term only from the family\'s date answer (#180)', () => {
     const file = { memberId: 'a', isin: 'X', qty: q(150), ltQty: 0, asOf: '2026-03-31', source: 'Zerodha holdings', account: 'Zerodha' };
     expect(unitMismatches('a', [{ isin: 'X', qty: q(150), ltQty: q(150), lots }], [], [file])).toEqual([]);
   });
+
+  it('gifted units are long-term here and short-term to the broker: no mismatch, but a wrong unit count still shows (#31)', () => {
+    const file = { ...pos(100, undefined, 0), account: 'Zerodha', source: 'Zerodha holdings' };
+    const gifted = (n: number, giftId?: string) => [{ isin: 'X', qty: q(n), ltQty: q(n), lots: [{ account: 'Zerodha', qty: q(n), term: 'lt' as const, ...(giftId ? { giftId } : {}) }] }];
+    expect(unitMismatches('a', gifted(100, 'g'), [], [file])).toEqual([]);
+    expect(unitMismatches('a', gifted(100), [], [file])).toHaveLength(1);
+    expect(unitMismatches('a', gifted(90, 'g'), [], [file])).toHaveLength(1);
+  });
 });

@@ -99,6 +99,9 @@ export function Simulate() {
                   <span className="tiny muted">
                     {ok ? `${inr(r.gain)} gain (${inr(r.ltGain)} long, ${inr(r.stGain)} short) · uses ${inr(r.roomUsed)} of room` : `Holds only ${inr(valueOf(r.available))}`}
                   </span>
+                  {ok && r.taxedInIds.some((x) => x !== v.member.id) && (
+                    <span className="tiny muted">Some of these units were a gift that counts as {nameOf(r.taxedInIds.find((x) => x !== v.member.id)!)}&rsquo;s income: the tax and room here include theirs.</span>
+                  )}
                   {ok && equity && r.stGain > 0 && (
                     <span className="tiny muted">
                       {r.ltGain > 0 ? 'The short-term part gets' : 'Short-term gain gets'} no tax-free room: the ₹1.25 L covers long-term gains only.

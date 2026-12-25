@@ -3,7 +3,7 @@ import { computeFamily } from './engine/family';
 import { FY_2026_27, rulesFor } from './engine/rules';
 import { parseTablePreview, previewTable, readHoldings, type ParseResult } from './parsers';
 import { sampleState } from './sample';
-import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, removeMember, RESTORE_ALERTS_NOTE, setNoFiles, setTermAnswer, type AppState } from './store';
+import { applyImport, importAddedNothing, emptyState, hasRealData, normalizeState, backupHadSeasonHelp, parseBackup, removeImport, removeMember, RESTORE_ALERTS_NOTE, setNoFiles, clearGiftAnswer, setGiftAnswer, setTermAnswer, type AppState } from './store';
 import { ageOn } from './engine/dates';
 import { QTY_SCALE } from './engine/types';
 import { unitMismatches } from './ui/units';
@@ -885,5 +885,65 @@ describe('removing a member', () => {
       { id: 'h', name: 'A HUF', relation: 'other', type: 'huf', age: 40, regime: 'new', hufMemberIds: ['a', 'b'] },
     ] };
     expect(removeMember(s, 'b').members.find((m) => m.id === 'h')?.hufMemberIds).toEqual(['a']);
+  });
+});
+
+describe('gifts within the family (#31)', () => {
+  const two = (): AppState => ({ ...emptyState(), members: [
+    { id: 'a', name: 'A', relation: 'self', age: 45, regime: 'new' }, { id: 'b', name: 'B', relation: 'parent', age: 70, regime: 'new' },
+  ] });
+  const row = (side: 'buy' | 'sell', date: string, units: number, rupees: number, isin = 'INE000A01011') => ({ isin, name: 'EXAMPLE', date, side, qty: units * QTY_SCALE, amount: rupees * 100 });
+  const tradebook: ParseResult = { format: 'Trade history · x', warnings: [], skipped: 0, prices: [], txns: [
+    row('buy', '2022-05-02', 100, 10_000), row('buy', '2022-05-02', 50, 5_000, 'INE000B01019'), row('sell', '2026-06-10', 50, 9_000, 'INE000B01019'),
+  ] };
+  // The P&L lists the gift of A as an exit; B's sale is in the tradebook too.
+  const pnl: ParseResult = { format: 'Zerodha Tax P&L', warnings: [], skipped: 0, prices: [], txns: [
+    row('buy', '2022-05-02', 100, 10_000), row('sell', '2026-08-03', 100, 25_000),
+    row('buy', '2022-05-02', 50, 5_000, 'INE000B01019'), row('sell', '2026-06-10', 50, 9_000, 'INE000B01019'),
+  ] };
+  const imported = () => applyImport(applyImport(two(), 'a', 'tb', tradebook, { account: 'Zerodha' }), 'a', 'pnl', pnl, { account: 'zerodha ', checkOnly: true });
+
+  it('a check-only Tax P&L keeps only the exits no tradebook sale explains, apart from the trades', () => {
+    const s = imported();
+    expect(s.txns).toHaveLength(3);
+    expect(s.pnlExits).toMatchObject([{ memberId: 'a', account: 'zerodha ', isin: 'INE000A01011', buyDate: '2022-05-02', date: '2026-08-03', qty: 100 * QTY_SCALE, cost: 10_000_00, amount: 25_000_00 }]);
+  });
+
+  it('a Tax P&L imported as trades keeps no separate exits', () => {
+    expect(applyImport(two(), 'a', 'pnl', pnl, { account: 'Zerodha' }).pnlExits).toEqual([]);
+  });
+
+  it('the same report again adds no second copy, and brings the exits to a family saved before they were kept', () => {
+    const s = imported();
+    const again = applyImport(s, 'a', 'pnl', pnl, { account: 'zerodha ', checkOnly: true });
+    expect(again.pnlExits).toHaveLength(1);
+    expect(importAddedNothing(s, again)).toBe(true);
+    const before = { ...s, pnlExits: [] };
+    expect(importAddedNothing(before, applyImport(before, 'a', 'pnl', pnl, { account: 'zerodha ', checkOnly: true }))).toBe(false);
+  });
+
+  it('exits go with their import and their member, and so do the member\u2019s gift answers', () => {
+    const s = setGiftAnswer(imported(), { fromId: 'a', fromAccount: 'Zerodha', toId: 'b', isin: 'INE000A01011', qty: 100 * QTY_SCALE, date: '2026-08-03', gift: true });
+    expect(removeImport(s, s.pnlExits[0]!.importId).pnlExits).toEqual([]);
+    expect(removeMember(s, 'a')).toMatchObject({ pnlExits: [], giftAnswers: [] });
+    expect(removeMember(s, 'b').giftAnswers).toEqual([]);
+  });
+
+  it('a new answer replaces the earlier one for the same units, and clearing removes it', () => {
+    const yes = { fromId: 'a', fromAccount: 'Zerodha', toId: 'b', isin: 'INE000A01011', qty: 100 * QTY_SCALE, date: '2026-08-03', gift: true };
+    const no = setGiftAnswer(setGiftAnswer(two(), yes), { ...yes, fromAccount: ' ZERODHA', gift: false });
+    expect(no.giftAnswers).toEqual([{ ...yes, fromAccount: ' ZERODHA', gift: false }]);
+    expect(setGiftAnswer(no, { ...yes, date: '2026-09-01' }).giftAnswers).toHaveLength(2);
+    expect(clearGiftAnswer(no, yes).giftAnswers).toEqual([]);
+  });
+
+  it('a family saved before gifts loads with none, and malformed rows are dropped', () => {
+    const { giftAnswers: _g, pnlExits: _p, ...old } = two();
+    expect(normalizeState(old as AppState)).toMatchObject({ giftAnswers: [], pnlExits: [] });
+    const good = { fromId: 'a', fromAccount: '', toId: 'b', isin: 'X', qty: 10, date: '2026-08-03', gift: true };
+    const exit = { id: 'e', importId: 'i', memberId: 'a', account: '', isin: 'X', buyDate: '2022-05-02', date: '2026-08-03', qty: 10, cost: 1, amount: 2 };
+    const s = normalizeState({ ...two(), giftAnswers: [good, null, { ...good, qty: -1 }, { ...good, date: 'soon' }, { ...good, gift: 'yes' }], pnlExits: [exit, 3, { ...exit, cost: 'x' }] } as unknown as AppState)!;
+    expect(s.giftAnswers).toEqual([good]);
+    expect(s.pnlExits).toEqual([exit]);
   });
 });

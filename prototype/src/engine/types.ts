@@ -142,6 +142,25 @@ export interface Txn {
    * account with tradebooks, where other Tax P&L exits are dropped (openingLots.ts).
    */
   buyback?: true;
+  /** On a sell: the lots it takes go to the gift with this id (#31). With `left` nothing is booked; else the sale stays booked. */
+  giftOut?: string;
+  /** On a buy: units a relative gave (#31). The ledger gives them the giver's lots; `amount` is only what the broker shows. */
+  giftIn?: GiftMark;
+}
+
+/** Marks units that came as a gift within the family (#31). */
+export interface GiftMark {
+  id: string; fromId: string; on: ISODate;
+  /** Whose income a gain on them is, when the gift is clubbed back (`taxedRows`): no move is made on them. */
+  clubbedTo?: string;
+  /** Clubbed only if the receiver is a son's wife, which the family's details don't say. */
+  clubbedMaybe?: true;
+  /** Clubbed only on sales before this day, the receiver's 18th birthday. */
+  clubbedBefore?: { to: string; until: ISODate };
+  /** No file gives the gift's day: `on` is the latest it can be, so the term the broker gives a sale isn't known. */
+  undated?: true;
+  /** The cost the receiver's broker shows for all `qty` units, where known. */
+  broker?: { cost: Paise; qty: Qty };
 }
 
 export interface Lot {
@@ -151,8 +170,11 @@ export interface Lot {
   estimated?: boolean;
   /** See Txn.approx: moves on it keep a cushion in the room. */
   approx?: boolean;
+  /** Some units of this share here were a gift the files can't pin down (#31): no figure changes, and no move is made on any. */
+  giftUnsure?: true;
   /** See Txn.answered. */
   answered?: true;
+  gift?: GiftMark;
   date: ISODate;
   qty: Qty;
   cost: Paise;
@@ -178,6 +200,8 @@ export interface Realised {
    * gain long-term, a loss short-term; ELSS always long-term; non-equity keeps its own type. A `TermAnswer` clears it.
    */
   termUnknown?: true;
+  /** Sold from units a relative gave: `buyDate` and `cost` are the giver's, not what the broker shows. */
+  gift?: GiftMark;
 }
 
 /**
@@ -193,6 +217,23 @@ export interface TermAnswer {
    * matched to a sale.
    */
   held?: true;
+}
+
+/**
+ * The family's answer to "Did A gift these to B?" (#31). `date` is the day the units left A as asked: exact when a Tax
+ * P&L shows it, else no later than either holdings file. A yes gives B's units A's cost and dates (gifts.ts); a no
+ * changes nothing. The receiver's account isn't kept: it is worked out each time, as newer files can change it.
+ */
+export interface GiftAnswer {
+  fromId: string; fromAccount: string; toId: string; isin: string; qty: Qty; date: ISODate; gift: boolean;
+}
+
+/**
+ * One sold lot of a Tax P&L imported beside a tradebook that shows no sale of that share that day (#31). Zerodha books
+ * a gift this way. Kept apart from the trades: it books nothing and only helps to recognise a gift.
+ */
+export interface PnlExit {
+  id: string; memberId: string; account: string; isin: string; buyDate: ISODate; date: ISODate; qty: Qty; cost: Paise; amount: Paise;
 }
 
 export interface LedgerWarning {

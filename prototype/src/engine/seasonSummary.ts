@@ -27,7 +27,7 @@ function harvestable(v: MemberView, asOf: ISODate): Paise {
   for (const h of v.holdings) {
     if (h.taxType !== 'equity') continue;
     for (const l of h.lots) {
-      if (l.term === 'lt' && l.certain && (l.gain ?? 0) > 0 && !(l.lockedUntil && l.lockedUntil > asOf)) sum += l.gain ?? 0;
+      if (l.term === 'lt' && l.certain && !l.clubbedTo && (l.gain ?? 0) > 0 && !(l.lockedUntil && l.lockedUntil > asOf)) sum += l.gain ?? 0;
     }
   }
   return sum;

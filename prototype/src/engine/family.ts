@@ -1,8 +1,9 @@
 import { equityPickDisputed, isClosedScheme, isElssFund } from './categories';
 import { accountKey, isOld, newestEvidence, newestRoomEvidence, type TradeSpan } from './freshness';
 import { addMonths, daysBetween, isLongTerm, longTermFrom } from './dates';
-import { buildLedger, effectiveCost, lotKey, prorate, saleTerms } from './ledger';
-import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTradebook, tradebookSalesMissing, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
+import { asBrokerSees, buildLedger, effectiveCost, lotKey, prorate, saleTerms, taxedRows } from './ledger';
+import { APPROX_MARGIN, countingPositions, effectiveTxnsWithNotes, isTaxPnlSource, isTradebook, tradebookSalesMissing, normAccount, type CorporateActionNote, type HeldPosition, type TrimNote, type UndatedShare } from './openingLots';
+import type { GiftInUse, GiftQuestion } from './gifts';
 import { terGapFor } from './data/ter-gap';
 import { directTwin, type FundsMap } from './directTwin';
 import { giftTransferCost, incomeTooVagueForRoom, ltRate, roundTripCost, saleCost, slabRate, stRate, type TaxRules } from './rules';
@@ -14,7 +15,7 @@ import { buybackDate, holidaysIn } from './season';
 import { compactRows, extraRoomOf, extraTaxOf, lotTaxType, normalIncomeOf, shownLongTermMonths, summariseYear, type BusinessIncome, type YearSummary } from './tax';
 import { inRange } from './dates';
 import {
-  QTY_SCALE, type ISODate, type Ledger, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
+  QTY_SCALE, type GiftAnswer, type ISODate, type Ledger, type PnlExit, type Lot, type Member, type Paise, type Qty, type Realised, type Security, type Term, type TermAnswer, type Txn,
 } from './types';
 
 export interface PlannedSale { id: string; memberId: string; isin: string; qty: Qty }
@@ -41,6 +42,9 @@ export interface FamilyState {
   recommendations?: RecommendationRecord[];
   /** The family's answers for sales whose buy date is unknown (see `Realised.termUnknown`). */
   termAnswers?: TermAnswer[];
+  /** The family's answers to "Did A gift these to B?" and the Tax P&L exits no tradebook sale explains (#31). */
+  giftAnswers?: GiftAnswer[];
+  pnlExits?: PnlExit[];
   /** SIP amounts the family confirmed per member and fund (sips.ts); `monthly: 0` means stopped. */
   confirmedSips?: ConfirmedSip[];
 }
@@ -134,6 +138,10 @@ export interface HoldingLot {
   approx?: boolean;
   /** Long-term only because the family answered when it was bought (#180). */
   answered?: true;
+  /** A relative's gift whose gain is this member's income, not the holder's: no move is made on it (#31). */
+  clubbedTo?: string;
+  /** The gift in use (`GiftInUse.id`) the units came by. */
+  giftId?: string;
 }
 
 export interface Holding {
@@ -277,6 +285,8 @@ export interface FamilyView {
   brokerAdjustments: BrokerAdjustment[];
   /** What the holdings files changed: units that left, files older than the trades, units changed without a trade. */
   holdingsNotes: HoldingsNotes;
+  /** Units that may have been a gift between members, to ask about, and the yes answers in use (#31). */
+  gifts: { open: GiftQuestion[]; used: GiftInUse[] };
   /** Each account with newest data 30+ days old in which a member holds something. */
   oldAccounts: Array<{ memberId: string; account: string; newest: ISODate }>;
   /** Each member whose room a move uses while that room rests on old data (`roomMayBeSmaller`), in move order. */
@@ -341,8 +351,13 @@ function shownTerm(sec: Security, buyDate: ISODate, asOf: ISODate, rules: TaxRul
   return months != null && isLongTerm(buyDate, asOf, months) ? 'lt' : 'st';
 }
 
-export function isCertain(lot: Pick<Lot, 'date' | 'estimated'>, sec: Security, rules: TaxRules) {
-  if (lot.estimated) return false;
+/** Whether a move may use the lot: date and cost known, and a gain on it is the holder's own income (not clubbed back, #31). */
+function isCertain(lot: Pick<Lot, 'date' | 'estimated' | 'gift' | 'giftUnsure'>, sec: Security, rules: TaxRules) {
+  return !lot.gift?.clubbedTo && isDated(lot, sec, rules);
+}
+
+function isDated(lot: Pick<Lot, 'date' | 'estimated' | 'giftUnsure'>, sec: Security, rules: TaxRules) {
+  if (lot.estimated || lot.giftUnsure) return false;
   return !(sec.taxType === 'equity' && lot.date <= rules.grandfatherDate && !sec.fmv2018);
 }
 
@@ -435,7 +450,7 @@ export function previewSale(lots: Lot[], qty: Qty, sec: Security, saleDate: ISOD
     const cost = effectiveCost(lot, actual, take, value, sec, rules);
     out.push({
       memberId: lot.memberId, isin: lot.isin, account: lot.account, buyDate: lot.date, sellDate: saleDate, qty: take, proceeds: value, cost,
-      gain: value - cost, ...saleTerms(sec, lot, saleDate, value - cost, rules),
+      gain: value - cost, ...saleTerms(sec, lot, saleDate, value - cost, rules), ...(lot.gift ? { gift: lot.gift } : {}),
     });
     left -= take;
   }
@@ -448,7 +463,7 @@ export function previewSale(lots: Lot[], qty: Qty, sec: Security, saleDate: ISOD
  */
 function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRules, room: Paise, skip: Qty) {
   // `used` is the room the gain takes: an approx lot's gain counts (1 + margin) times, a loss on one (1 − margin) times.
-  let qty = 0, gain = 0, used = 0, approx = false, answered = false, toSkip = skip;
+  let qty = 0, gain = 0, used = 0, approx = false, answered = false, giftFrom: string | undefined, toSkip = skip;
   const weight = (lot: Lot, g: Paise) => (lot.approx ? (g > 0 ? 1 + APPROX_MARGIN : 1 - APPROX_MARGIN) : 1);
   const unit = unitStep(sec);
   for (const lot of lots) {
@@ -468,7 +483,7 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
       gain += whole;
       used += whole * w;
       approx ||= !!lot.approx;
-      answered ||= !!lot.answered;
+      answered ||= !!lot.answered; giftFrom ??= lot.gift?.fromId;
       continue;
     }
     const perUnit = (whole * w) / avail;
@@ -480,11 +495,11 @@ function harvestableQty(lots: Lot[], sec: Security, asOf: ISODate, rules: TaxRul
       gain += g;
       used += g * w;
       approx ||= !!lot.approx;
-      answered ||= !!lot.answered;
+      answered ||= !!lot.answered; giftFrom ??= lot.gift?.fromId;
     }
     break;
   }
-  return { qty, gain, used: Math.round(used), approx, answered };
+  return { qty, gain, used: Math.round(used), approx, answered, giftFrom };
 }
 
 /**
@@ -514,14 +529,22 @@ function brokerTerms(mine: Realised[], group: Array<{ account: string; summary: 
   return out;
 }
 
-export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules): FamilyView {
+/** `turnedDown`: yes answers about gifts (#31) that the receiver's own broker totals contradict. Only this function passes it. */
+export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules, turnedDown: GiftAnswer[] = []): FamilyView {
   // A carried loss or trading figure entered for another tax year is not this year's: left out, so it never makes room (#182).
   // One with no year was saved before years were kept, when FY 2026-27 was the only year (the alerts function reads unmigrated copies).
   const other = (x?: { year?: string }) => !!x && (x.year ?? 'FY 2026-27') !== rules.label;
   state = { ...state, members: state.members.map((m) => (other(m.carriedLoss) || other(m.business)
     ? { ...m, carriedLoss: other(m.carriedLoss) ? undefined : m.carriedLoss, business: other(m.business) ? undefined : m.business } : m)) };
-  const { txns: effective, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers);
+  const { txns: effective, gifts, ...holdingsNotes } = effectiveTxnsWithNotes(state.txns, state.positions ?? [], asOf, state.securities, state.termAnswers,
+    { members: state.members, answers: state.giftAnswers ?? [], exits: state.pnlExits ?? [] }, turnedDown);
   const ledger = buildLedger(effective, state.securities, rules, state.termAnswers);
+  // A yes the files can't prove (#31) changes no figure: it only keeps every move off the receiver's units of that share.
+  // With more units gone from the giver and no one to say where, the giver's lots of the share get no move either.
+  for (const g of gifts.used) {
+    const unsure = g.unproven ? g.toId : g.giverUnsure ? g.fromId : undefined;
+    if (unsure) for (const { lots } of queues(ledger, unsure, g.isin)) for (const l of lots) l.giftUnsure = true;
+  }
   const tradebookFrom: Record<string, ISODate> = {};
   for (const t of state.txns) {
     if (!isTradebook(t)) continue;
@@ -563,7 +586,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const rupees = (p: Paise) => `₹${Math.round(p / 100).toLocaleString('en-IN')}`;
   const LT = ltRate(rules), ST = stRate(rules);
   const approxOf = (r: { approx: boolean; answered?: boolean }) => ({ ...(r.approx ? { approx: true as const } : {}), ...(r.answered ? { answered: true as const } : {}) });
-  const approxWhy = (r: { approx: boolean; answered?: boolean }) => [
+  /** A move on gifted units rests on the family's answer, and says so (#31). */
+  const giftWhy = (fromId?: string) => (fromId ? [`Uses ${nameOf(fromId)}'s cost and buy dates for units you said were a gift`] : []);
+  const approxWhy = (r: { approx: boolean; answered?: boolean; giftFrom?: string }) => [
+    ...giftWhy(r.giftFrom),
     ...(r.approx ? [`Some units were bought before your trade history, so their cost is the broker's average cost: this leaves ${Math.round(APPROX_MARGIN * 100)}% of the room spare in case the real gain is higher. After selling, check the gain in your broker's tax P&L; import the full tradebook or a CAS for exact figures`] : []),
     ...(r.answered ? ['Counted as long-term from your answer about when these units were bought. If any were bought later, their gain is taxed as short-term: import last year\'s tradebook to be sure'] : []),
   ];
@@ -584,47 +610,72 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   // earned this year. (The import guide's Tax P&L step uses the same overlap.)
   const thisYear = (state.brokerSummaries ?? []).filter((b) => (b.summary.from ?? rules.start) <= rules.end && (b.summary.to ?? rules.end) >= rules.start);
   for (const g of pnlGroups(thisYear)) {
-    const mine = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
-    const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
-    // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
-    // ETFs, and the engine can't tell those apart (#202). Where the history with every listed sale already matches
-    // Zerodha's total, nothing is missing: no correction, as before. Otherwise a listed sale that isn't equity counts
-    // against it only when it is a loss, so the correction is never below the true one whichever row Zerodha used.
-    const zerodha = g.group.some((b) => b.summary.broker === 'Zerodha');
-    const outOfZerodhaEquity = (r: Realised) => zerodha && r.taxType !== 'equity' && r.gain >= 0;
-    catsOf(g.summary).forEach(([label, , term, eq], i) => {
-      const inCatAll = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
-      const inCat = (r: Realised) => inCatAll(r) && !(eq && outOfZerodhaEquity(r));
-      const sumOf = (rows: Realised[]) => rows.reduce((x, r) => x + r.gain, 0);
-      /** The broker total less the history's sales: zero when the history with every listed sale matches it. */
-      const gap = (broker: Paise, rows: Realised[]) => (Math.abs(broker - sumOf(rows.filter(inCatAll))) <= tolerance(broker) ? 0 : broker - sumOf(rows.filter(inCat)));
-      const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
-      if (!withTotal.length) return;
-      const perPnl = withTotal.reduce((a, b) => {
-        const broker = catsOf(b.summary)[i]![1]!;
-        const diff = gap(broker, mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
-        return a + (Math.abs(diff) > tolerance(broker) ? diff : 0);
-      }, 0);
-      const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
-      const asOne = gap(broker, mine.filter((r) => withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))));
-      const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
-      if (gain === 0) return;
-      // Whether a missing sale is known to be equity (rules below). A loss stays equity: it
-      // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
-      // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
-      // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
-      // equity: a buyback beside a tradebook reaches the engine only as a correction, and no import would clear it.
-      const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
-      const notEquity = sold.some((r) => r.taxType !== 'equity');
-      const unknown = gain > 0 && (eq ? notEquity : !sold.length || notEquity);
-      brokerAdjustments.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
-    });
+    // Gifted units at the broker's own cost and date, or the true gain on them would be corrected away (#31).
+    const sales = ledger.realised.filter((r) => r.memberId === g.memberId && g.group.some((b) => normAccount(r.account) === normAccount(b.account)));
+    const correct = (undatedAs: Term): BrokerAdjustment[] => {
+      const found: BrokerAdjustment[] = [];
+      const mine = sales.map((r) => asBrokerSees(r, secs.get(r.isin), rules, undatedAs));
+      const termOf = brokerTerms(mine, g.group, over, (r) => !isEq(r.isin));
+      // Zerodha's Equity rows leave out gold, silver, debt and liquid ETFs (its Non Equity rows) but keep international
+      // ETFs, and the engine can't tell those apart (#202). Where the history with every listed sale already matches
+      // Zerodha's total, nothing is missing: no correction, as before. Otherwise a listed sale that isn't equity counts
+      // against it only when it is a loss, so the correction is never below the true one whichever row Zerodha used.
+      const zerodha = g.group.some((b) => b.summary.broker === 'Zerodha');
+      const outOfZerodhaEquity = (r: Realised) => zerodha && r.taxType !== 'equity' && r.gain >= 0;
+      catsOf(g.summary).forEach(([label, , term, eq], i) => {
+        const inCatAll = (r: Realised) => (termOf.get(r) ?? r.term) === term && isEq(r.isin) === eq;
+        const inCat = (r: Realised) => inCatAll(r) && !(eq && outOfZerodhaEquity(r));
+        const sumOf = (rows: Realised[]) => rows.reduce((x, r) => x + r.gain, 0);
+        /** The broker total less the history's sales: zero when the history with every listed sale matches it. */
+        const gap = (broker: Paise, rows: Realised[]) => (Math.abs(broker - sumOf(rows.filter(inCatAll))) <= tolerance(broker) ? 0 : broker - sumOf(rows.filter(inCat)));
+        const withTotal = g.group.filter((b) => catsOf(b.summary)[i]![1] != null);
+        if (!withTotal.length) return;
+        const perPnl = withTotal.reduce((a, b) => {
+          const broker = catsOf(b.summary)[i]![1]!;
+          const diff = gap(broker, mine.filter((r) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
+          return a + (Math.abs(diff) > tolerance(broker) ? diff : 0);
+        }, 0);
+        const broker = withTotal.reduce((a, b) => a + catsOf(b.summary)[i]![1]!, 0);
+        const asOne = gap(broker, mine.filter((r) => withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r))));
+        const gain = g.group.length === 1 ? perPnl : Math.max(perPnl, Math.abs(asOne) > tolerance(broker) ? asOne : 0);
+        if (gain === 0) return;
+        // What the broker books on gifted units of unknown cost can't be told from a wrong history: a correction may then
+        // add a gain, never take one away (#31).
+        if (gain < 0 && mine.some((r) => r.gift && !r.gift.broker && isEq(r.isin) === eq)) return;
+        // Whether a missing sale is known to be equity (rules below). A loss stays equity: it
+        // meets the same gains whatever was sold, so typing it `check` would only free a long-term loss to meet slab.
+        // Fund lines (#190): unknown unless the account sold a fund there and all were equity. Shares lines (#196): unknown
+        // only when the account sold a listed holding that is not equity (a gold or debt ETF). With no listed sale they stay
+        // equity: a buyback beside a tradebook reaches the engine only as a correction, and no import would clear it.
+        const sold = mine.filter((r) => isEq(r.isin) === eq && withTotal.some((b) => normAccount(r.account) === normAccount(b.account) && over(b)(r)));
+        const notEquity = sold.some((r) => r.taxType !== 'equity');
+        const unknown = gain > 0 && (eq ? notEquity : !sold.length || notEquity);
+        found.push({ memberId: g.memberId, account: g.account, broker: g.summary.broker, label, term, gain, ...(unknown ? { fundTypeUnknown: true as const } : {}) });
+      });
+      return found;
+    };
+    const st = correct('st');
+    if (!st.length || !sales.some((r) => r.gift?.undated)) { brokerAdjustments.push(...st); continue; }
+    // A gift with no known day: the term that leaves nothing to correct is the broker's. With neither, each line takes the
+    // higher gain of the two, none counting as nil, so a correction never frees room on a guess.
+    const lt = correct('lt');
+    if (lt.length) for (const [label] of catsOf(g.summary)) {
+      const [x, y] = [st, lt].map((l) => l.find((a) => a.label === label));
+      const top = (x?.gain ?? 0) >= (y?.gain ?? 0) ? x : y;
+      if (top) brokerAdjustments.push(top);
+    }
   }
+  // A receiver's sales of a gifted share must add up to the total their broker booked. Where they don't, the units sold
+  // may not be the gifted ones, and with the broker's cost of the gift unknown no total can tell, so the yes proves nothing: work the family out again without it. Each pass turns down one more.
+  const contradicted = gifts.used.filter((g) => !g.unproven && (g.brokerCost == null || brokerAdjustments.some((a) => a.memberId === g.toId && a.label.startsWith('Shares') === isEq(g.isin)))
+    && thisYear.some((b) => b.memberId === g.toId && normAccount(b.account) === normAccount(g.toAccount)
+      && ledger.realised.some((r) => r.memberId === g.toId && r.isin === g.isin && normAccount(r.account) === normAccount(g.toAccount) && over(b)(r))));
+  if (contradicted.length) return computeFamily(state, asOf, rules, [...turnedDown, ...contradicted.map((g) => g.answer)]);
   const adjRealised: Realised[] = brokerAdjustments.map((a) => ({
     memberId: a.memberId, isin: `ADJ:${a.label}`, account: a.account, buyDate: rules.start, sellDate: rules.start,
     qty: 0, proceeds: 0, cost: 0, gain: a.gain, term: a.term, taxType: a.fundTypeUnknown ? 'check' : 'equity',
   }));
-  const booked = [...ledger.realised, ...adjRealised];
+  const booked = [...ledger.realised.flatMap(taxedRows), ...adjRealised];
 
   const views: MemberView[] = state.members.map((member) => {
     const intradayDetected = ledger.intraday
@@ -653,7 +704,9 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           // Term per lot and type: slab-taxed funds never turn long-term (longTermOn then shows the equity date, unused).
           term: shownTerm(sec, l.date, asOf, rules),
           longTermOn: longTermFrom(l.date, shownLongTermMonths(lotTaxType(sec, l.date, rules), sec.listed, rules) ?? rules.longTermMonths),
-          certain: isCertain(l, sec, rules),
+          certain: isDated(l, sec, rules),
+          ...(l.gift?.clubbedTo ? { clubbedTo: l.gift.clubbedTo } : {}),
+          ...(l.gift ? { giftId: l.gift.id } : {}),
           ...(l.approx ? { approx: true } : {}),
           ...(l.answered ? { answered: true as const } : {}),
           ...(locked ? { lockedUntil: locked } : {}),
@@ -666,7 +719,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         value: priced ? sum((x) => x.value ?? 0) : null,
         ltGain: sum((x) => (x.term === 'lt' ? x.gain ?? 0 : 0)),
         stGain: sum((x) => (x.term === 'st' ? x.gain ?? 0 : 0)),
-        lots: hl, accounts: qs.map((q) => q.account), uncertainLots: hl.filter((x) => !x.certain).length,
+        lots: hl, accounts: qs.map((q) => q.account), uncertainLots: qs.reduce((a, q) => a + q.lots.filter((l) => !isDated({ ...l, giftUnsure: undefined }, sec, rules)).length, 0),
       });
     }
     holdings.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
@@ -680,8 +733,10 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (!sec || sec.price == null) continue;
     plannedRealised.push(...sellAcrossAccounts(ledger, p.memberId, sec, p.qty, asOf, rules, true));
   }
+  // `plannedRealised` is under the holder, whose lots it takes; the tax on it is under the member taxed.
+  const plannedTaxed = plannedRealised.flatMap(taxedRows);
   for (const v of views) {
-    const mine = plannedRealised.filter((r) => r.memberId === v.member.id);
+    const mine = plannedTaxed.filter((r) => r.memberId === v.member.id);
     v.plan = mine.length ? summariseYear(v.member, [...booked, ...mine], rules, v.business) : v.year;
     v.planned = {
       gain: mine.reduce((a, r) => a + r.gain, 0),
@@ -690,7 +745,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     };
     v.roomAfterPlan = freeRoom(v.plan);
   }
-  for (const r of [...booked, ...plannedRealised]) if (r.taxType === 'check' && inRange(r.sellDate, rules.start, rules.end)) held.add(r.memberId);
+  for (const r of [...booked, ...plannedTaxed]) if (r.taxType === 'check' && inRange(r.sellDate, rules.start, rules.end)) held.add(r.memberId);
   const needSoon = (memberId: string, isin: string) => !!state.needSoon?.[`${memberId}|${isin}`];
 
   const usedQty = new Map<string, Qty>();
@@ -703,7 +758,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     moveGains.set(memberId, rows);
   };
   const summaryWith = (v: MemberView, rows: Realised[], keep: (r: Realised) => boolean = () => true, r: TaxRules = rules) => summariseYear(
-    v.member, [...booked, ...plannedRealised.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows].filter(keep), r, v.business);
+    v.member, [...booked, ...plannedTaxed.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? []), ...rows].filter(keep), r, v.business);
   /**
    * The loss carried forward that a long-term gain booked now would use up (#188): by law this year's leftover losses
    * and earlier years' are set off against it before the exemption. Call before the gain is booked (`bookLt`).
@@ -773,6 +828,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     if (made.has(id) || h.taxType !== 'equity' || noEquityMoves(h.isin) || !h.listed || h.price == null || needSoon(giver.member.id, h.isin) || isElssFund(sec) || isClosedScheme(sec)) return;
     if ((rec.roomAfterPlan < MIN_GAIN && !isDated) || !canGift(giver.member, rec.member, state.members, asOf)) return;
     if (held.has(giver.member.id) || held.has(rec.member.id)) return;
+    // The receiver's sale would take their own units first, and those are unsure (#31).
+    if (queues(ledger, rec.member.id, h.isin).some((x) => x.lots.some((l) => l.giftUnsure))) return;
     const key = lotKey(giver.member.id, h.isin, q.account);
     const r = harvestableQty(q.lots, sec, asOf, rules, rec.roomAfterPlan, usedQty.get(key) ?? 0);
     if (isDated ? r.qty === 0 : r.gain < MIN_GAIN) return;
@@ -843,7 +900,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       if (!isDated && taxAvoided - costs < MIN_NET_SAVING) return;
       if (onHold) {
         // Checked in every reading of the unknown sale, at the cushioned gain: a move never creates tax.
-        const base = [...booked, ...plannedRealised.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? [])];
+        const base = [...booked, ...plannedTaxed.filter((x) => x.memberId === v.member.id), ...(moveGains.get(v.member.id) ?? [])];
         const row: Realised = { memberId: v.member.id, isin: h.isin, account: '', buyDate: rules.start, sellDate: saleDay, qty: 0, proceeds: 0, cost: 0, gain: r.used, term: 'lt', taxType: 'equity' };
         if (extraTaxOf(v.member, base, [row], rules, v.business) > 0) return;
       }
@@ -947,7 +1004,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
           : d.when === 'wait'
             ? [`Waiting until ${plainDate(until!)} avoids short-term tax and an exit load`]
             : [`Better done next tax year, inside the new tax-free room, than paying ${rupees(d.taxNow)} of tax now`];
-        pushSwitch(v.member, sec, account, qty, value, gain, d.when === 'now' ? d.taxNow : 0, fee, taxAvoided, inRoom, d.when, until, why);
+        pushSwitch(v.member, sec, account, qty, value, gain, d.when === 'now' ? d.taxNow : 0, fee, taxAvoided, inRoom, d.when, until, [...why, ...giftWhy(rows.find((x) => x.gift)?.gift?.fromId)]);
         if (d.when === 'now') {
           const rowsOf = moveGains.get(v.member.id) ?? [];
           rowsOf.push(...rows);
@@ -988,7 +1045,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
     const lossRules: TaxRules = incomeKnown && !incomeTooVagueForRoom(v.member, rules) ? rules : { ...rules, surcharge: { ...rules.surcharge, bands: rules.surcharge.bands.map((b) => ({ ...b, rate: 0 })) } };
     // The member's booked, planned and move rows don't change in this step: summed once, so each of the many calls
     // while sizing loss lots doesn't walk every sale again (#198). `compactRows` gives the same year.
-    const fixedRows = compactRows(v.member, [...booked, ...plannedRealised, ...(moveGains.get(v.member.id) ?? [])].filter(keep), lossRules);
+    const fixedRows = compactRows(v.member, [...booked, ...plannedTaxed, ...(moveGains.get(v.member.id) ?? [])].filter(keep), lossRules);
     const lossSummary = (rows: Realised[], stacked = true) =>
       summariseYear(v.member, [...fixedRows, ...(stacked ? keptLossRows : []), ...rows].filter(keep), lossRules, v.business);
     let before: YearSummary | null = null, alone0: YearSummary | null = null;
@@ -1054,6 +1111,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
               ...(exitLoad ? { exitLoadCheck: true as const } : {}),
               reasons: [
                 `Books a ${rupees(lossTotal)} loss against gains ${nameOf(v.member.id)} is already paying tax on this year`,
+                ...giftWhy(rows.find((x) => x.gift)?.gift?.fromId),
                 ...(exitLoad ? ['Check the exit load in your fund statement before selling'] : []),
               ] } });
           }
@@ -1084,7 +1142,7 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
       if (gain >= MIN_GAIN && days > 0 && days <= WAIT_WINDOW_DAYS) {
         const taxAvoided = Math.round(gain * (ST - LT));
         push({ kind: 'wait', memberId: v.member.id, isin: h.isin, name: h.name, account, qty: front.qty, value: valueOf(sec, front.qty), gain, until, days, taxAvoided, costs: 0, saving: taxAvoided,
-          reasons: [`Turns long-term on ${plainDate(until)}: taxed at 12.5% instead of 20% if sold after that`] });
+          reasons: [`Turns long-term on ${plainDate(until)}: taxed at 12.5% instead of 20% if sold after that`, ...giftWhy(front.gift?.fromId)] });
         // A sale-and-buy-back needs a fund that can be bought again and money not needed soon, as for a harvest.
         if (until < rules.end && !isClosedScheme(sec) && !needSoon(v.member.id, h.isin)) waits.push({ move: moves.at(-1) as Extract<Move, { kind: 'wait' }>, front, sec });
       }
@@ -1198,7 +1256,8 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
         const first = lots.findIndex((l) => l.estimated);
         const guessed = first < 0 ? [] : lots.slice(first);
         const qty = guessed.reduce((a, l) => a + l.qty, 0);
-        if (qty === 0) continue;
+        // Tax on a clubbed gift is the giver's, so this member's figures would be wrong (#31).
+        if (qty === 0 || guessed.some((l) => l.gift?.clubbedTo || l.giftUnsure)) continue;
         const value = valueOf(sec, qty);
         const fee = feeSaved(sec, value);
         if (fee < MIN_NET_SAVING) continue;
@@ -1227,8 +1286,11 @@ export function computeFamily(state: FamilyState, asOf: ISODate, rules: TaxRules
   const sum = (f: (v: MemberView) => number) => views.reduce((a, v) => a + f(v), 0);
   const later = moves.filter(isLaterBenefit);
   const now = moves.filter((m) => !isLaterBenefit(m));
+  // A Tax P&L sale that is or may be a gift is not a tradebook sale gone missing.
+  const isGift = (t: Txn) => isTaxPnlSource(t.source) && [...gifts.open, ...gifts.used]
+    .some((g) => g.booked && g.fromId === t.memberId && g.isin === t.isin && g.date === t.date && normAccount(g.fromAccount) === normAccount(t.account));
   return {
-    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, oldAccounts, oldRoom, undatedSwitches, heldMembers: [...held], positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, tradebookAgain: tradebookSalesMissing(state.txns), booked, plannedRealised, securities: secs,
+    asOf, rules, members: views, moves, ledger, brokerAdjustments, holdingsNotes, gifts, oldAccounts, oldRoom, undatedSwitches, heldMembers: [...held], positions: countingPositions(state.positions ?? [], undefined, state.txns), tradebookFrom, tradebookAgain: tradebookSalesMissing(state.txns.filter((t) => !isGift(t))), booked, plannedRealised, securities: secs,
     totals: {
       freeRoom: sum((v) => v.plan.room.free),
       bonusFree: sum((v) => v.plan.bonus.free),
@@ -1255,6 +1317,8 @@ export interface SaleResult {
   available: Qty;
   /** Gain from units whose buy date is unknown: counted long-term for room, taxed the higher way in `extraTax`. */
   unknownTermGain: Paise;
+  /** The members the sale is taxed under: not the holder for a clubbed gift (`taxedRows`). `extraTax` and `roomUsed` add them up. */
+  taxedInIds: string[];
 }
 
 /**
@@ -1262,11 +1326,15 @@ export interface SaleResult {
  * accounts, units come from the account holding the oldest lot first, oldest-first within each account.
  */
 export function simulateSale(fam: FamilyView, memberId: string, isin: string, qty: Qty, asOf: ISODate, rules: TaxRules): SaleResult {
-  const v = fam.members.find((m) => m.member.id === memberId)!;
   const sec = fam.securities.get(isin)!;
   const available = queues(fam.ledger, memberId, isin).reduce((a, q) => a + q.lots.reduce((b, l) => b + l.qty, 0), 0);
   const sold = sellAcrossAccounts(fam.ledger, memberId, sec, Math.min(qty, available), asOf, rules, false);
-  const plannedMine = fam.plannedRealised.filter((r) => r.memberId === memberId);
+  const planned = fam.plannedRealised.flatMap(taxedRows), taxed = sold.flatMap(taxedRows);
+  const taxedInIds = [...new Set(taxed.map((r) => r.memberId))];
+  const each = (f: (m: MemberView, base: Realised[], rows: Realised[]) => Paise) => taxedInIds.reduce((a, id) => {
+    const v = fam.members.find((m) => m.member.id === id);
+    return v ? a + f(v, [...fam.booked, ...planned.filter((r) => r.memberId === id)], taxed.filter((r) => r.memberId === id)) : a;
+  }, 0);
   const s = (t: Term) => sold.filter((r) => r.term === t).reduce((a, r) => a + r.gain, 0);
   return {
     qty: Math.min(qty, available), available,
@@ -1275,7 +1343,8 @@ export function simulateSale(fam: FamilyView, memberId: string, isin: string, qt
     stGain: s('st'), ltGain: s('lt'),
     unknownTermGain: sold.filter((r) => r.termUnknown).reduce((a, r) => a + r.gain, 0),
     // Room as the rows are given; tax the higher way for units whose term is unknown (`previewTax`).
-    extraTax: previewTax(v.member, [...fam.booked, ...plannedMine], sold, fam.securities, rules, v.business),
-    roomUsed: extraRoomOf(v.member, [...fam.booked, ...plannedMine], sold, rules, v.business),
+    extraTax: each((v, base, rows) => previewTax(v.member, base, rows, fam.securities, rules, v.business)),
+    roomUsed: each((v, base, rows) => extraRoomOf(v.member, base, rows, rules, v.business)),
+    taxedInIds,
   };
 }

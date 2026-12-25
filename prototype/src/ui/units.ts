@@ -19,12 +19,13 @@ const TOLERANCE = 10;
  * Long-term units are compared only when nothing has traded since (the history cannot say which lots a later trade took).
  * A holding with a sale after the statement that the history could not match is skipped: the ledger never applied that
  * sale, so the count would be wrong, and its own warning already says older purchases are missing.
+ * Nor where some units came as a gift: the broker counts those from the day they arrived, the tax from the giver's purchase (#31).
  * A broker holdings file lists one account: with the holding's `lots`, it is checked against that account's units only.
  * Pass the positions that count (`FamilyView.positions`), not every stored import's rows.
  */
 export function unitMismatches(
   memberId: string,
-  holdings: Array<{ isin: string; qty: Qty; ltQty: Qty; lots?: Array<{ account: string; qty: Qty; term: 'st' | 'lt'; answered?: true }> }>,
+  holdings: Array<{ isin: string; qty: Qty; ltQty: Qty; lots?: Array<{ account: string; qty: Qty; term: 'st' | 'lt'; answered?: true; giftId?: string }> }>,
   txns: Txn[],
   positions: Array<{ memberId: string; isin: string; qty: Qty; ltQty?: Qty; asOf?: ISODate; source?: string; account?: string }>,
   oversold: Array<{ memberId: string; isin: string; date: ISODate }> = [],
@@ -44,7 +45,7 @@ export function unitMismatches(
       ? txns.filter((t) => t.memberId === memberId && t.isin === p.isin && t.date > p.asOf! && inAccount(t.account)).reduce((a, t) => a + (t.side === 'buy' ? t.qty : -t.qty), 0)
       : 0;
     const history = (h?.qty ?? 0) - since;
-    const ltOff = since === 0 && p.ltQty != null && Math.abs((h?.ltQty ?? 0) - p.ltQty) > TOLERANCE;
+    const ltOff = since === 0 && !lots.some((l) => l.giftId) && p.ltQty != null && Math.abs((h?.ltQty ?? 0) - p.ltQty) > TOLERANCE;
     if (Math.abs(history - p.qty) > TOLERANCE) out.push({ isin: p.isin, statement: p.qty, history, asOf: p.asOf });
     else if (ltOff) out.push({ isin: p.isin, statement: p.qty, history, asOf: p.asOf, lt: { statement: p.ltQty!, history: h?.ltQty ?? 0 } });
   }

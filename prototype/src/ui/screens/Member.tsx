@@ -7,6 +7,7 @@ import { useApp } from '../app-context';
 import { FundsToCheck, NewlyKnownFunds, TaxTypeChip } from './FundsToCheck';
 import { dateLabel, guessedByImport, importCounts, inr, possessive, RELATIONS, units } from '../format';
 import { Avatar, Disclaimer, Icon, RoomMeter, Section, Svg } from '../parts';
+import { Gifts } from './Gifts';
 import { MoveRow } from './Plan';
 import { reconcile } from '../../reconcile';
 import { effectiveTxns } from '../../engine/openingLots';
@@ -98,7 +99,8 @@ export function MemberScreen({ id }: { id: string }) {
   const [view, setView] = useState<'now' | 'plan'>('now');
   // Before any early return: hooks run in the same order every render.
   const expand = useExpandFrom(id);
-  const txns = useMemo(() => effectiveTxns(state.txns, state.positions, asOf, state.securities), [state.txns, state.positions, asOf, state.securities]);
+  const txns = useMemo(() => effectiveTxns(state.txns, state.positions, asOf, state.securities, [], { members: state.members, answers: state.giftAnswers, exits: state.pnlExits }),
+    [state.txns, state.positions, asOf, state.securities, state.members, state.giftAnswers, state.pnlExits]);
   // Guessed lots grouped by import once, not rescanned for every file row (#231).
   const guessed = useMemo(() => guessedByImport(state.txns), [state.txns]);
   const v = fam.members.find((m) => m.member.id === id);
@@ -165,6 +167,7 @@ export function MemberScreen({ id }: { id: string }) {
 
       <NewlyKnownFunds memberId={id} />
       <FundsToCheck memberId={id} />
+      <Gifts memberId={id} />
 
       <div className="grid-2">
         <section className="stack" aria-labelledby="room-h">
